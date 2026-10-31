@@ -1174,7 +1174,42 @@ export interface CandidateProfile {
   resume_filename: string;
   resume_uploaded_at: string | null;
   resume_parsed_by: "" | "ai" | "rules";
+  has_latex_resume: boolean; // LaTeX source saved for "Match this JD"
+  resume_latex_filename: string;
+  resume_latex_uploaded_at: string | null;
   updated_at: string;
+}
+
+export interface LatexResumeStatus {
+  has_latex_resume: boolean;
+  latex_resume_filename: string;
+  latex_resume_uploaded_at: string | null;
+  pdf_available: boolean; // server can compile LaTeX to PDF
+  warning: string; // saved, but e.g. it doesn't compile on our PDF builder
+}
+
+export interface TailorScore {
+  ats_score: number;
+  breakdown: AtsBreakdownPart[];
+  matched_keywords: string[];
+  missing_keywords: string[];
+}
+
+export interface TailoredResumeResult {
+  id: number;
+  job_id: number;
+  title: string;
+  company: string;
+  pdf_available: boolean;
+  created_at: string;
+  before: TailorScore;
+  after: TailorScore;
+  changes: string[]; // human-readable list of every edit made
+  added_skills: { skill: string; label: string; reason: string }[];
+  respelled: { from: string; to: string; count: number }[];
+  // Posting skills found nowhere on the resume or profile — only the candidate can say they have them.
+  confirmable: { skill: string; label: string; importance: AtsKeyword["importance"] }[];
+  unchanged_reasons: string[];
 }
 
 export interface TrackedJob {
@@ -1269,6 +1304,23 @@ async function postForm<T>(path: string, form: FormData): Promise<T> {
   return body;
 }
 
+// GET a file and save it under the server's filename (Content-Disposition).
+async function downloadFile(path: string, fallbackName: string) {
+  const access = tokens.getAccess();
+  const res = await fetch(`${API_URL}${path}`, { headers: access ? { Authorization: `Bearer ${access}` } : {} });
+  if (!res.ok) {
+    const body = await res.json().catch(() => undefined);
+    throw new ApiError(res.status, extractDetail(body) || "Download failed.", (body as any)?.code, body);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || fallbackName;
+  const href = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(href);
+}
+
 function jobQuery(f: JobFilters): string {
   const p = new URLSearchParams();
   p.set("page", String(f.page ?? 1));
@@ -1341,6 +1393,28 @@ export const careers = {
       body: JSON.stringify({ resume_text: resume.text ?? "" }),
     });
   },
+  // LaTeX source of the resume, used only by "Match this JD"; a file or pasted text.
+  uploadLatexResume: (source: File | string) => {
+    if (typeof source === "string") {
+      return request<LatexResumeStatus>("/api/careers/profile/resume-latex/", {
+        method: "POST",
+        body: JSON.stringify({ latex: source }),
+      });
+    }
+    const form = new FormData();
+    form.append("latex_file", source);
+    return postForm<LatexResumeStatus>("/api/careers/profile/resume-latex/", form);
+  },
+  deleteLatexResume: () => request<void>("/api/careers/profile/resume-latex/", { method: "DELETE" }),
+  downloadLatexResume: () => downloadFile("/api/careers/profile/resume-latex/", "resume.tex"),
+  // "Match this JD": a tailored copy of the profile's LaTeX resume (the original is never changed).
+  tailorResume: (jobId: number, confirmedSkills: string[] = []) =>
+    request<TailoredResumeResult>(`/api/careers/jobs/${jobId}/tailor-resume/`, {
+      method: "POST",
+      body: JSON.stringify({ confirmed_skills: confirmedSkills }),
+    }),
+  downloadTailored: (id: number, format: "pdf" | "tex") =>
+    downloadFile(`/api/careers/tailored/${id}/${format}/`, `resume.${format}`),
   practiceQuestions: (type = "") =>
     request<PracticeQuestion[]>(`/api/careers/practice/questions/${type ? `?type=${type}` : ""}`),
   rolePractice: (applicationId: number) =>

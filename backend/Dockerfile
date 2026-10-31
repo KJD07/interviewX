@@ -8,8 +8,14 @@ ENV MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 
+# TeX Live: compiles candidates' tailored LaTeX resumes to PDF locally for
+# "Match this JD" (apps/careers/latex_resume.py) — free, no external API.
+# These cover common pdflatex resume templates (e.g. Jake's Resume); icon
+# fonts like fontawesome5 live in texlive-fonts-extra (~1 GB) and are left
+# out — templates needing them (or XeLaTeX) get the .tex download instead.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev gcc \
+    texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

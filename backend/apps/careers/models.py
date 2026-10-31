@@ -146,6 +146,11 @@ class CandidateProfile(models.Model):
     resume_text = models.TextField(blank=True)
     resume_uploaded_at = models.DateTimeField(null=True, blank=True)
     resume_parsed_by = models.CharField(max_length=10, blank=True)  # "ai" | "rules"
+    # LaTeX source of the resume, for "Match this JD" (careers/latex_resume.py).
+    # Never modified by tailoring — each tailored copy is a TailoredResume row.
+    resume_latex = models.TextField(blank=True)
+    resume_latex_filename = models.CharField(max_length=200, blank=True)
+    resume_latex_uploaded_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
@@ -200,3 +205,24 @@ class JobApplication(JobSnapshot):
     class Meta:
         ordering = ["-applied_at"]
         constraints = [models.UniqueConstraint(fields=["user", "job"], name="uniq_application_user_job")]
+
+
+class TailoredResume(JobSnapshot):
+    """One "Match this JD" result: a tailored copy of the candidate's LaTeX
+    resume for one posting. The profile's own resume_latex is never changed."""
+
+    KEEP_PER_USER = 20
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tailored_resumes")
+    job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL, related_name="tailored_resumes")
+    latex = models.TextField()
+    original_score = models.PositiveSmallIntegerField()
+    tailored_score = models.PositiveSmallIntegerField()
+    report = models.JSONField(default=dict)  # changes, added skills, respellings, before/after breakdowns
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Tailored resume for {self.title} @ {self.company}"

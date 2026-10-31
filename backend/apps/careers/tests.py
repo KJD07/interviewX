@@ -1,5 +1,6 @@
+import shutil
 from datetime import date, timedelta
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -1108,3 +1109,185 @@ class RolePracticeTests(TestCase):
         self.assertEqual(bad.status_code, 404)
         self.assertEqual(self.c.post("/api/careers/practice/validate/", {"question_id": "abc", "answer": "x"},
                                      format="json").status_code, 404)
+
+
+LATEX_RESUME = r"""\documentclass[11pt]{article}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\newcommand{\resumeItem}[1]{\item\small{#1}}
+\begin{document}
+\begin{center}
+  \textbf{\Huge Jake Ryan} \\
+  123-456-7890 $|$ \href{mailto:jake@su.edu}{jake@su.edu} $|$ \href{https://github.com/jake}{github.com/jake}
+\end{center}
+\section{Education}
+Southwestern University, Bachelor of Science in Computer Science \hfill Aug. 2014 -- May 2018
+\section{Experience}
+\textbf{Software Developer}, Acme Corp \hfill June 2018 -- Present
+\begin{itemize}[leftmargin=0.15in]
+  \resumeItem{Built REST APIs in Django serving 10k users, backed by Postgres} % keep Postgres here
+  \resumeItem{Developed a ReactJS dashboard cutting report time 40\%}
+  \resumeItem{Trained ML models; deployed with Docker on AWS}
+\end{itemize}
+\section{Technical Skills}
+\textbf{Languages}{: Python, SQL} \\
+\textbf{Frameworks}{: Django, ReactJS}
+\end{document}
+"""
+
+TAILOR_JD = """Requirements:
+- 3+ years of experience with Python and Django
+- Strong JavaScript and React skills
+- PostgreSQL, Kubernetes and Redis
+- Machine Learning exposure
+Nice to have: GraphQL"""
+
+
+class LatexToTextTests(TestCase):
+    def test_reads_visible_text_only(self):
+        from .latex_resume import latex_to_text
+        text = latex_to_text(LATEX_RESUME)
+        self.assertIn("jake@su.edu", text)
+        self.assertNotIn("mailto", text)
+        self.assertNotIn("hidelinks", text)      # preamble dropped
+        self.assertNotIn("leftmargin", text)     # environment options dropped
+        self.assertNotIn("keep Postgres", text)  # comments dropped
+        self.assertIn("June 2018 – Present", text)
+        self.assertIn("Education", text.splitlines())  # headings on their own line, as ATS parsers see them
+        self.assertIn("40%", text)
+
+    def test_validate_rejects_fragments(self):
+        from .latex_resume import LatexError, validate_latex
+        with self.assertRaises(LatexError):
+            validate_latex(r"\section{Skills} Python")
+        self.assertTrue(validate_latex(LATEX_RESUME))
+
+
+class TailorTests(TestCase):
+    def setUp(self):
+        self.job = make_job(title="Backend Engineer", company="Zeta", description=TAILOR_JD)
+
+    def tailor(self, **kw):
+        from .latex_resume import tailor
+        return tailor(LATEX_RESUME, self.job, **kw)
+
+    def test_raises_score_without_inventing_skills(self):
+        r = self.tailor()
+        self.assertGreater(r["after"]["ats_score"], r["before"]["ats_score"])
+        added = {a["skill"] for a in r["added_skills"]}
+        self.assertEqual(added, {"javascript"})  # implied by React — the only evidenced gap
+        for unproven in ("Kubernetes", "Redis", "GraphQL"):
+            self.assertNotIn(unproven, r["latex"])
+        self.assertEqual({c["skill"] for c in r["confirmable"]}, {"kubernetes", "redis", "graphql"})
+
+    def test_respells_to_posting_wording(self):
+        r = self.tailor()
+        self.assertIn("backed by PostgreSQL", r["latex"])
+        self.assertIn("a React dashboard", r["latex"])
+        self.assertIn("Machine Learning (ML) models", r["latex"])
+        self.assertIn("% keep Postgres here", r["latex"])          # comments untouched
+        self.assertIn(r"\href{https://github.com/jake}", r["latex"])  # URLs untouched
+
+    def test_never_changes_facts(self):
+        r = self.tailor(confirmed=["kubernetes"])
+        for fact in ("June 2018 -- Present", "Aug. 2014 -- May 2018", r"\textbf{Software Developer}, Acme Corp",
+                     "Bachelor of Science in Computer Science", "10k users", r"40\%"):
+            self.assertIn(fact, r["latex"])
+
+    def test_profile_evidence_and_confirmed_skills_are_added(self):
+        r = self.tailor(evidence_text="Skills: Redis, Celery", confirmed=["kubernetes", "not-a-posting-skill"])
+        reasons = {a["skill"]: a["reason"] for a in r["added_skills"]}
+        self.assertIn("profile", reasons["redis"])
+        self.assertIn("confirmed", reasons["kubernetes"])
+        self.assertIn("Kubernetes", r["latex"])
+        self.assertNotIn("not-a-posting-skill", r["latex"])
+        self.assertEqual([c["skill"] for c in r["confirmable"]], ["graphql"])
+
+    def test_summary_names_role(self):
+        r = self.tailor()
+        self.assertIn(r"\section{Summary}", r["latex"])
+        self.assertIn("Backend Engineer candidate with 8+ years of experience", r["latex"])
+        title = next(b for b in r["after"]["breakdown"] if b["key"] == "title")
+        self.assertEqual(title["score"], 100)
+        # Inserted before the first section, inside the document.
+        self.assertLess(r["latex"].index(r"\section{Summary}"), r["latex"].index(r"\section{Education}"))
+
+    def test_special_characters_are_escaped(self):
+        self.job.description = "Requirements: C# and .NET"
+        from .latex_resume import tailor
+        r = tailor(LATEX_RESUME, self.job, confirmed=["c#"])
+        self.assertIn(r"C\#", r["latex"])
+
+    @skipUnless(shutil.which("pdflatex"), "pdflatex not installed")
+    def test_tailored_resume_compiles(self):
+        from .latex_resume import compile_pdf
+        pdf = compile_pdf(self.tailor(confirmed=["kubernetes"])["latex"])
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+    @skipUnless(shutil.which("pdflatex"), "pdflatex not installed")
+    def test_compile_is_sandboxed(self):
+        from .latex_resume import LatexCompileError, compile_pdf
+        with self.assertRaises(LatexCompileError):
+            compile_pdf(r"\documentclass{article}\begin{document}\input{/etc/passwd}\end{document}")
+
+
+@override_settings(PLATFORM_FREE=True)
+class TailorAPITests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="tex", email="tex@x.test", password="pw12345!")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.job = make_job(title="Backend Engineer", company="Zeta", description=TAILOR_JD)
+
+    def test_requires_latex_on_profile(self):
+        r = self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data["code"], "no_latex_resume")
+
+    @mock.patch("apps.careers.latex_resume.pdflatex_path", return_value=None)
+    def test_upload_tailor_download(self, _):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        up = self.client.post("/api/careers/profile/resume-latex/",
+                              {"latex_file": SimpleUploadedFile("cv.tex", LATEX_RESUME.encode())}, format="multipart")
+        self.assertEqual(up.status_code, 200, up.data)
+        self.assertTrue(up.data["has_latex_resume"])
+        self.assertTrue(self.client.get("/api/careers/profile/").data["has_latex_resume"])
+
+        r = self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/",
+                             {"confirmed_skills": ["redis"]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertGreater(r.data["after"]["ats_score"], r.data["before"]["ats_score"])
+        self.assertIn("redis", {a["skill"] for a in r.data["added_skills"]})
+
+        profile = CandidateProfile.objects.get(user=self.user)
+        self.assertEqual(profile.resume_latex, LATEX_RESUME)  # the original is never modified
+
+        tex = self.client.get(f"/api/careers/tailored/{r.data['id']}/tex/")
+        self.assertEqual(tex.status_code, 200)
+        self.assertIn(b"Redis", tex.content)
+        self.assertEqual(self.client.get(f"/api/careers/tailored/{r.data['id']}/pdf/").status_code, 503)
+
+        other = User.objects.create_user(username="other", email="other@x.test", password="pw12345!")
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.get(f"/api/careers/tailored/{r.data['id']}/tex/").status_code, 404)
+
+    @mock.patch("apps.careers.latex_resume.compile_pdf", return_value=b"%PDF-1.5 fake")
+    @mock.patch("apps.careers.latex_resume.pdflatex_path", return_value="/usr/bin/pdflatex")
+    def test_pdf_download(self, *_):
+        self.client.post("/api/careers/profile/resume-latex/", {"latex": LATEX_RESUME}, format="json")
+        r = self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
+        pdf = self.client.get(f"/api/careers/tailored/{r.data['id']}/pdf/")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertIn("zeta", pdf["Content-Disposition"])
+
+    def test_rejects_non_latex(self):
+        r = self.client.post("/api/careers/profile/resume-latex/", {"latex": "just some text " * 20}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_keeps_latest_rows_only(self):
+        from .models import TailoredResume
+        CandidateProfile.objects.create(user=self.user, resume_latex=LATEX_RESUME)
+        for _ in range(TailoredResume.KEEP_PER_USER + 2):
+            self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
+        self.assertEqual(TailoredResume.objects.filter(user=self.user).count(), TailoredResume.KEEP_PER_USER)

@@ -241,6 +241,118 @@ function ResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfi
   );
 }
 
+function LatexResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfile: (p: CandidateProfile) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pasting, setPasting] = useState(false);
+  const [source, setSource] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [warn, setWarn] = useState("");
+  const [err, setErr] = useState("");
+
+  const save = async (input: File | string | undefined) => {
+    if (!input) return;
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    setWarn("");
+    try {
+      const r = await careers.uploadLatexResume(input);
+      onProfile({
+        ...profile,
+        has_latex_resume: r.has_latex_resume,
+        resume_latex_filename: r.latex_resume_filename,
+        resume_latex_uploaded_at: r.latex_resume_uploaded_at,
+      });
+      trackEvent("latex_resume_uploaded");
+      setPasting(false);
+      setSource("");
+      if (r.warning) setWarn(r.warning);
+      else setMsg("Saved. Open any job on Live jobs and click Match this JD.");
+    } catch (e) {
+      setErr(errText(e, "Could not save that LaTeX."));
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Remove your LaTeX resume? Match this JD will stop working until you add it again.")) return;
+    await careers.deleteLatexResume();
+    onProfile({ ...profile, has_latex_resume: false, resume_latex_filename: "", resume_latex_uploaded_at: null });
+  };
+
+  return (
+    <div className={card}>
+      <SectionTitle>LaTeX resume · for Match this JD</SectionTitle>
+      <p className="text-[13px] mb-4" style={{ color: "var(--ink-dim)" }}>
+        Add your resume&apos;s LaTeX source (the main <code>.tex</code> file, e.g. from Overleaf). On any live job,{" "}
+        <strong style={{ color: "var(--ink)" }}>Match this JD</strong> makes a tailored copy for that posting — matching its
+        wording and adding skills you&apos;ve shown — that you can download as a PDF. It never invents experience, and
+        this original is never changed.
+      </p>
+      <input ref={fileRef} type="file" accept=".tex,text/x-tex,text/plain" className="hidden" onChange={(e) => save(e.target.files?.[0])} />
+      {profile.has_latex_resume && !pasting ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="w-11 h-11 rounded-[12px] flex items-center justify-center shrink-0" style={{ background: "var(--surface-2)", color: "var(--ink)" }}>
+              <IconDoc />
+            </span>
+            <div className="text-[13px] min-w-0" style={{ color: "var(--ink-dim)" }}>
+              <p className="text-sm font-semibold truncate" style={{ color: "var(--ink)" }}>{profile.resume_latex_filename || "resume.tex"}</p>
+              Added {fmtDate(profile.resume_latex_uploaded_at)}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button className="btn btn-secondary btn-sm"
+              onClick={() => careers.downloadLatexResume().catch((e) => setErr(errText(e, "Download failed.")))}>
+              Download .tex
+            </button>
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+              {busy ? "Saving…" : "Replace"}
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => setPasting(true)}>Paste new</button>
+            <button className="btn btn-danger btn-sm" onClick={remove}>Remove</button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {!pasting && (
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+                {busy ? "Saving…" : "Upload .tex file"}
+              </button>
+              <button className="btn btn-secondary btn-sm" onClick={() => setPasting(true)}>Paste LaTeX</button>
+            </div>
+          )}
+          {pasting && (
+            <>
+              <textarea
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                rows={10}
+                spellCheck={false}
+                placeholder={"\\documentclass{article}\n…\n\\begin{document}\n…\n\\end{document}"}
+                className={`${inputCls} font-mono text-[12px]`}
+              />
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-primary btn-sm" disabled={busy || source.trim().length < 100} onClick={() => save(source)}>
+                  {busy ? "Saving…" : "Save LaTeX"}
+                </button>
+                <button className="btn btn-secondary btn-sm" onClick={() => { setPasting(false); setSource(""); }}>Cancel</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {msg && <p className="text-sm mt-3" style={{ color: "var(--success)" }}>{msg}</p>}
+      {warn && <p className="text-sm mt-3" style={{ color: "var(--warn)" }}>{warn}</p>}
+      {err && <p className="text-sm mt-3" style={{ color: "var(--danger)" }}>{err}</p>}
+    </div>
+  );
+}
+
 function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfile: (p: CandidateProfile) => void }) {
   const [draft, setDraft] = useState(profile);
   const [saving, setSaving] = useState(false);
@@ -254,7 +366,10 @@ function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfi
     setSaving(true);
     setStatus("");
     try {
-      const { has_resume, resume_filename, resume_uploaded_at, resume_parsed_by, updated_at, ...editable } = draft;
+      const {
+        has_resume, resume_filename, resume_uploaded_at, resume_parsed_by,
+        has_latex_resume, resume_latex_filename, resume_latex_uploaded_at, updated_at, ...editable
+      } = draft;
       const years = editable.total_experience_years;
       onProfile(await careers.updateProfile({ ...editable, total_experience_years: years === "" ? null : years }));
       setStatus("Saved.");
@@ -277,6 +392,7 @@ function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfi
   return (
     <div className="space-y-4 pb-20">
       <ResumeCard profile={profile} onProfile={onProfile} />
+      <LatexResumeCard profile={profile} onProfile={onProfile} />
 
       <div className={card}>
         <SectionTitle>Basic details</SectionTitle>

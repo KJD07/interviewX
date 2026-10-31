@@ -3,7 +3,9 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Q, Window
 from django.db.models.functions import Lower, RowNumber
-from django.http import FileResponse
+from django.core.cache import cache
+from django.http import FileResponse, HttpResponse
+from django.utils.text import slugify
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -15,10 +17,10 @@ from rest_framework.views import APIView
 from apps.companies.models import InterviewQuestion
 from apps.subscriptions.plans import effective_plan
 
-from . import feeds
+from . import feeds, latex_resume
 from .graphs import quota, run_ats_check
 from .matching import candidate_filter, match_score, signals_for
-from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnapshot, SavedJob
+from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnapshot, SavedJob, TailoredResume
 from .practice import score_answer
 from .role_practice import build_practice_set, library_question, question_dict
 from .profile_parser import parse_resume
@@ -436,3 +438,173 @@ class PracticeValidateView(APIView):
         result = score_answer(answer, question.ideal_answer)
         result["ideal_answer"] = question.ideal_answer
         return Response(result)
+
+
+# ---------------------------------------------------------------------------
+# LaTeX resume + "Match this JD" (careers/latex_resume.py — no LLM / API cost)
+# ---------------------------------------------------------------------------
+
+def _latex_status(profile):
+    return {"has_latex_resume": bool(profile and profile.resume_latex),
+            "latex_resume_filename": profile.resume_latex_filename if profile else "",
+            "latex_resume_uploaded_at": profile.resume_latex_uploaded_at if profile else None,
+            "pdf_available": bool(latex_resume.pdflatex_path())}
+
+
+class ProfileLatexView(APIView):
+    """POST a .tex file (latex_file) or pasted source ({latex}) as the profile's
+    LaTeX resume; GET downloads it; DELETE removes it. Tailoring never edits it."""
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    throttle_scope = "careers_profile_latex"
+
+    def get_throttles(self):
+        return [ScopedRateThrottle()] if self.request.method == "POST" else []
+
+    def post(self, request):
+        upload = request.FILES.get("latex_file")
+        if upload:
+            if upload.size > latex_resume.MAX_LATEX_BYTES:
+                return Response({"detail": "That LaTeX file is too large (max 200 KB)."}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                source = upload.read().decode("utf-8")
+            except UnicodeDecodeError:
+                return Response({"detail": "Upload the .tex source file (UTF-8 text), not a PDF or zip."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            filename = upload.name
+        else:
+            source, filename = str(request.data.get("latex") or ""), "resume.tex"
+        try:
+            source = latex_resume.validate_latex(source)
+        except latex_resume.LatexError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        warning = ""
+        if latex_resume.pdflatex_path():  # tell the candidate now, not at download time
+            try:
+                latex_resume.compile_pdf(source)
+            except (latex_resume.LatexCompileError, latex_resume.LatexUnavailable) as exc:
+                warning = f"Saved, but {str(exc)[0].lower()}{str(exc)[1:]}"
+        profile, _ = CandidateProfile.objects.get_or_create(user=request.user, defaults={"email": request.user.email or ""})
+        profile.resume_latex = source
+        profile.resume_latex_filename = (filename or "resume.tex")[-200:]
+        profile.resume_latex_uploaded_at = timezone.now()
+        profile.save(update_fields=["resume_latex", "resume_latex_filename", "resume_latex_uploaded_at", "updated_at"])
+        return Response({**_latex_status(profile), "warning": warning})
+
+    def get(self, request):
+        profile = _profile(request.user)
+        if not profile or not profile.resume_latex:
+            return Response({"detail": "No LaTeX resume uploaded."}, status=status.HTTP_404_NOT_FOUND)
+        resp = HttpResponse(profile.resume_latex, content_type="application/x-tex; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="{_safe_name(profile.resume_latex_filename, "resume")}.tex"'
+        return resp
+
+    def delete(self, request):
+        profile = _profile(request.user)
+        if profile:
+            profile.resume_latex = profile.resume_latex_filename = ""
+            profile.resume_latex_uploaded_at = None
+            profile.save(update_fields=["resume_latex", "resume_latex_filename", "resume_latex_uploaded_at", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _safe_name(name, fallback):
+    stem = (name or "").rsplit(".", 1)[0] if "." in (name or "") else (name or "")
+    return slugify(stem)[:80] or fallback
+
+
+def _evidence(profile):
+    """Everything else the candidate has told us about their skills."""
+    parts = [", ".join(profile.skills or []), ", ".join(profile.certifications or []), profile.headline,
+             profile.summary, profile.resume_text]
+    for entry in (profile.experience or []) + (profile.projects or []):
+        if isinstance(entry, dict):
+            parts += [str(v) for v in entry.values()]
+    return "\n".join(p for p in parts if p)
+
+
+def _score_summary(result):
+    return {k: result.get(k) for k in ("ats_score", "breakdown", "matched_keywords", "missing_keywords")}
+
+
+class TailorResumeView(APIView):
+    """POST {confirmed_skills?: [...]}: a copy of the profile's LaTeX resume
+    tailored to this posting, scored before/after. Deterministic, free."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "careers_tailor"
+
+    def post(self, request, job_id):
+        profile = _profile(request.user)
+        if not profile or not profile.resume_latex:
+            return Response({"detail": "Add your resume's LaTeX source on your profile to use Match this JD.",
+                             "code": "no_latex_resume"}, status=status.HTTP_400_BAD_REQUEST)
+        job = Job.objects.filter(pk=job_id).first()
+        if not job:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+        feeds.ensure_description(job)
+        confirmed = request.data.get("confirmed_skills") or []
+        if not isinstance(confirmed, list):
+            return Response({"detail": "confirmed_skills must be a list."}, status=status.HTTP_400_BAD_REQUEST)
+
+        result = latex_resume.tailor(profile.resume_latex, job, evidence_text=_evidence(profile),
+                                     confirmed=[str(c)[:100] for c in confirmed[:50]])
+        if result["before"]["ats_score"] is None:
+            return Response({"detail": "This posting lists no recognisable skills to tailor your resume to."},
+                            status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        report = {
+            "before": _score_summary(result["before"]), "after": _score_summary(result["after"]),
+            "changes": result["changes"], "added_skills": result["added_skills"], "respelled": result["respelled"],
+            "confirmable": result["confirmable"], "unchanged_reasons": result["unchanged_reasons"],
+        }
+        row = TailoredResume.objects.create(
+            user=request.user, job=job, latex=result["latex"], original_score=result["before"]["ats_score"],
+            tailored_score=result["after"]["ats_score"], report=report, **JobSnapshot.snapshot_of(job))
+        stale = TailoredResume.objects.filter(user=request.user).values_list("pk", flat=True)[TailoredResume.KEEP_PER_USER:]
+        TailoredResume.objects.filter(pk__in=list(stale)).delete()
+        return Response({"id": row.id, "job_id": job.id, "title": row.title, "company": row.company,
+                         "pdf_available": bool(latex_resume.pdflatex_path()), "created_at": row.created_at, **report},
+                        status=status.HTTP_201_CREATED)
+
+
+class TailoredResumeFileView(APIView):
+    """GET the tailored resume as PDF (compiled with local pdflatex) or as .tex."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_throttles(self):
+        if self.kwargs.get("fmt") == "pdf":
+            self.throttle_scope = "careers_tailor_pdf"
+            return [ScopedRateThrottle()]
+        return []
+
+    def get(self, request, pk, fmt):
+        if fmt not in ("pdf", "tex"):
+            return Response({"detail": "Unknown format."}, status=status.HTTP_404_NOT_FOUND)
+        row = TailoredResume.objects.filter(user=request.user, pk=pk).first()
+        if not row:
+            return Response({"detail": "Tailored resume not found."}, status=status.HTTP_404_NOT_FOUND)
+        profile = _profile(request.user)
+        stem = "-".join(filter(None, [_safe_name(profile.full_name if profile else "", ""), "resume",
+                                      _safe_name(row.company, "")]))
+        if fmt == "tex":
+            resp = HttpResponse(row.latex, content_type="application/x-tex; charset=utf-8")
+            resp["Content-Disposition"] = f'attachment; filename="{stem}.tex"'
+            return resp
+        key = f"careers:tailored-pdf:{row.pk}"
+        pdf = cache.get(key)
+        if pdf is None:
+            try:
+                pdf = latex_resume.compile_pdf(row.latex)
+            except latex_resume.LatexUnavailable as exc:
+                return Response({"detail": str(exc), "code": "pdf_unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            except latex_resume.LatexCompileError as exc:
+                return Response({"detail": str(exc), "code": "latex_compile_error", "log": exc.log[-1500:]},
+                                status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            cache.set(key, pdf, 60 * 60)
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{stem}.pdf"'
+        return resp

@@ -32,6 +32,7 @@ def _entry_list(value, key):
 
 class CandidateProfileSerializer(serializers.ModelSerializer):
     has_resume = serializers.SerializerMethodField()
+    has_latex_resume = serializers.SerializerMethodField()
 
     class Meta:
         model = CandidateProfile
@@ -40,12 +41,17 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
             "linkedin_url", "github_url", "portfolio_url", "total_experience_years",
             "skills", "experience", "education", "projects", "certifications",
             "target_roles", "preferred_locations", "work_modes", "experience_level",
-            "has_resume", "resume_filename", "resume_uploaded_at", "resume_parsed_by", "updated_at",
+            "has_resume", "resume_filename", "resume_uploaded_at", "resume_parsed_by",
+            "has_latex_resume", "resume_latex_filename", "resume_latex_uploaded_at", "updated_at",
         ]
-        read_only_fields = ["resume_filename", "resume_uploaded_at", "resume_parsed_by", "updated_at"]
+        read_only_fields = ["resume_filename", "resume_uploaded_at", "resume_parsed_by", "resume_latex_filename",
+                            "resume_latex_uploaded_at", "updated_at"]
 
     def get_has_resume(self, obj):
         return bool(obj.resume_text)
+
+    def get_has_latex_resume(self, obj):
+        return bool(obj.resume_latex)
 
     def validate_skills(self, v):
         return _string_list(v, LIST_LIMITS["skills"], 60)
