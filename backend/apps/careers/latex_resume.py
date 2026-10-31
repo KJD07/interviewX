@@ -718,6 +718,9 @@ def compile_pdf(latex: str) -> bytes:
                                           timeout=COMPILE_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     raise LatexCompileError("Your LaTeX took too long to compile.")
+                except OSError:  # binary vanished or isn't executable
+                    raise LatexUnavailable("PDF export isn't available on this server right now. Download the .tex "
+                                           "file and compile it on Overleaf instead.")
                 log = proc.stdout.decode("utf-8", "replace")
                 if proc.returncode != 0:
                     break

@@ -482,7 +482,7 @@ class ProfileLatexView(APIView):
         warning = ""
         if latex_resume.pdflatex_path():  # tell the candidate now, not at download time
             try:
-                latex_resume.compile_pdf(source)
+                latex_resume.compile_cached(source)  # also warms the cache for Match this JD
             except (latex_resume.LatexCompileError, latex_resume.LatexUnavailable) as exc:
                 warning = f"Saved, but {str(exc)[0].lower()}{str(exc)[1:]}"
         profile, _ = CandidateProfile.objects.get_or_create(user=request.user, defaults={"email": request.user.email or ""})
