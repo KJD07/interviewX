@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from apps.companies.models import InterviewQuestion
 from apps.subscriptions.plans import effective_plan
 
-from . import feeds, latex_resume
+from . import feeds, latex_resume, search
 from .graphs import quota, run_ats_check
 from .matching import candidate_filter, match_score, signals_for
 from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnapshot, SavedJob, TailoredResume
@@ -70,10 +70,6 @@ def _filtered_jobs(params):
     qs = Job.objects.defer("description")  # list views never show it; it's most of each row
     if params.get("region") == "india":
         qs = qs.filter(in_india=True)
-    roles = Q()  # any of the roles / skills / companies
-    for t in _terms(params, "q"):
-        roles |= Q(title__icontains=t) | Q(company__icontains=t) | Q(skills__contains=[t.lower()])
-    qs = qs.filter(roles)
     places = Q()  # any of the locations
     for t in _terms(params, "location"):
         places |= Q(location__icontains=t)
@@ -99,6 +95,17 @@ def _filtered_jobs(params):
     if posted in POSTED_WITHIN:
         qs = qs.filter(posted_at__gte=timezone.now() - timedelta(days=int(posted)))
     return qs
+
+
+def _apply_search(qs, terms):
+    """Keyword search (careers/search.py): every keyword of a term must match; if that leaves
+    nothing, let one keyword miss. Returns (qs, relaxed)."""
+    if not terms:
+        return qs, False
+    strict = qs.filter(search.search_q(terms))
+    if search.can_relax(terms) and not strict.exists():
+        return qs.filter(search.search_q(terms, allow_missing=1)), True
+    return strict, False
 
 
 def _stack_key(job):
@@ -143,15 +150,19 @@ class JobListView(APIView):
         if exact_title:  # drilling into one stacked role shows all of its postings
             qs = qs.filter(title__iexact=exact_title)
         stacked = not exact_title
+        terms = _terms(params, "q")
+        qs, relaxed = _apply_search(qs, terms)
 
         if best_match or sort == "match":
-            scored = [(match_score(j, sig), j) for j in qs[:MATCH_POOL]]
+            pool = search.annotate_relevance(qs, terms).order_by("-relevance", "-posted_at")[:MATCH_POOL]
+            scored = [(match_score(j, sig), j) for j in pool]
             if best_match:
                 scored = [row for row in scored if row[0] >= MIN_MATCH]
+            # When searching, closer title matches come first; Sort orders within each tier.
             if sort == "match":
-                scored.sort(key=lambda p: (-p[0], -p[1].posted_at.timestamp()))
+                scored.sort(key=lambda p: (-p[1].relevance, -p[0], -p[1].posted_at.timestamp()))
             else:
-                scored.sort(key=lambda p: (-p[1].posted_at.timestamp(), -p[0]))
+                scored.sort(key=lambda p: (-p[1].relevance, -p[1].posted_at.timestamp(), -p[0]))
             more = {}
             if stacked:
                 seen, kept = set(), []
@@ -167,6 +178,8 @@ class JobListView(APIView):
             page_rows = scored[start:end]
         else:
             listing = _stack_same_role(qs) if stacked else qs
+            if terms:
+                listing = search.annotate_relevance(listing, terms).order_by("-relevance", "-posted_at")
             total = listing.count()
             page_rows = [(match_score(j, sig), j) for j in listing[start:end]]
             more = _stacked_counts(qs, page_rows) if stacked else {}
@@ -178,6 +191,7 @@ class JobListView(APIView):
             "results": [job_dict(j, saved=j.id in saved, application=applied.get(j.id), match=m, stack_more=more.get(_stack_key(j), 0))
                         for m, j in page_rows],
             "count": total, "page": page, "page_size": PAGE_SIZE, "sort": sort, "best_match": best_match,
+            "search_relaxed": relaxed,
             "last_refreshed_at": (state.last_finished_at or state.last_refreshed_at) if state else None,
             "refreshing": feeds.is_sweeping(state),
             "stats": {"jobs": state.jobs_count if state else 0, "companies": state.companies_count if state else 0,

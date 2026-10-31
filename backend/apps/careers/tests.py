@@ -971,6 +971,36 @@ class JobFilterAndMatchTests(TestCase):
         self.assertEqual(sorted(self._ids("?location=pune&location=bengaluru")), sorted([self.backend.id, self.fe.id]))
         self.assertEqual(self._ids("?q=backend&q=frontend&location=bengaluru"), [self.fe.id])  # AND across groups
 
+    def test_keyword_search_does_not_need_exact_titles(self):
+        now = timezone.now()
+        sfe = make_job(title="Senior Front-End Software Engineer", company="Acme", skills=["react"],
+                       posted_at=now - timedelta(days=1))
+        sde = make_job(title="Software Development Engineer II", company="Amazon", skills=["java"],
+                       posted_at=now - timedelta(days=2))
+        ml = make_job(title="Machine Learning Engineers", company="Labs", skills=["machine learning"],
+                      posted_at=now - timedelta(days=3))
+        js = make_job(title="JavaScript Developer", company="Web Co", skills=["javascript"],
+                      posted_at=now - timedelta(days=4))
+        ids = lambda q: set(self._ids(q))
+        self.assertEqual(ids("?q=frontend engineer"), {self.fe.id, sfe.id})       # word order / hyphen
+        self.assertEqual(ids("?q=sr front end developer"), {sfe.id})             # sr + front end + dev≈engineer
+        self.assertEqual(ids("?q=sde 2"), {sde.id})                              # abbreviation + roman level
+        self.assertEqual(ids("?q=ml engineer jobs"), {ml.id})                    # ml, plural, filler word
+        self.assertEqual(ids("?q=java"), {sde.id})                               # whole word: not JavaScript
+        self.assertEqual(ids("?q=amazon engineer"), {sde.id})                    # company + title keyword
+        self.assertNotIn(self.chef.id, ids("?q=engineer"))
+        self.assertIn(js.id, ids("?q=js developer"))
+
+    def test_search_ranks_closer_titles_first_and_relaxes_when_nothing_matches(self):
+        exact = make_job(title="Data Engineer", skills=[], posted_at=timezone.now() - timedelta(days=30))
+        make_job(title="Engineer, Data Platform", skills=[], posted_at=timezone.now())
+        r = self.c.get("/api/careers/jobs/?q=data engineer&sort=recent").data
+        self.assertEqual(r["results"][0]["id"], exact.id)  # whole phrase in title beats newer posting
+        self.assertFalse(r["search_relaxed"])
+        r = self.c.get("/api/careers/jobs/?q=backend engineer golang&sort=recent").data
+        self.assertTrue(r["search_relaxed"])  # no Go backend job: one keyword may miss
+        self.assertEqual([j["id"] for j in r["results"]], [self.backend.id])
+
     def test_experience_range_overlaps(self):
         Job.objects.filter(pk=self.fe.pk).update(exp_min=0, exp_max=1)
         Job.objects.filter(pk=self.backend.pk).update(exp_min=3, exp_max=5)
