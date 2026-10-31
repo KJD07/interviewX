@@ -11,7 +11,9 @@ import { PageContainer, PageHeader, Card, EmptyState, Notice, ScoreBar, IconBrie
 import Link from "next/link";
 import { careers, ApiError } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
-import type { AtsKeyword, AtsQuota, CandidateProfile, Job, JobFilters, ResumeCheckResult, WorkMode } from "@/lib/api";
+import type {
+  AtsKeyword, AtsQuota, CandidateProfile, Job, JobFilters, ResumeCheckResult, TailoredResumeResult, WorkMode,
+} from "@/lib/api";
 
 const WORK_MODES: { id: WorkMode; label: string }[] = [
   { id: "remote", label: "Remote" },
@@ -298,6 +300,173 @@ function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePro
   );
 }
 
+// "Match this JD": a tailored copy of the profile's LaTeX resume for this posting (rule-based, free).
+function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | null }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<TailoredResumeResult | null>(null);
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [addSummary, setAddSummary] = useState(false);
+  const [ranWithSummary, setRanWithSummary] = useState(false);
+  const [downloading, setDownloading] = useState<"" | "pdf" | "tex">("");
+
+  if (!profile?.has_latex_resume) {
+    return (
+      <div className="rounded-[14px] p-4 sm:p-5 space-y-2" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+        <div className="font-label">Match this JD</div>
+        <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
+          Get a copy of your resume tailored to this posting, ready to download as a PDF. Add your resume&apos;s LaTeX source
+          on your <Link href="/profile" className="underline font-medium" style={{ color: "var(--ink)" }}>profile</Link> to use it.
+        </p>
+      </div>
+    );
+  }
+
+  const run = async (skills: string[], summary: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await careers.tailorResume(job.id, skills, summary);
+      setResult(r);
+      setRanWithSummary(summary);
+      setConfirmed(skills.filter((s) => r.confirmable.some((c) => c.skill === s)));
+      trackEvent("resume_tailored", { job_id: job.id, before: r.before.ats_score, after: r.after.ats_score, confirmed: skills.length });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async (format: "pdf" | "tex") => {
+    if (!result) return;
+    setDownloading(format);
+    setError("");
+    try {
+      await careers.downloadTailored(result.id, format);
+      trackEvent("tailored_resume_downloaded", { job_id: job.id, format });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.detail : "Download failed.");
+    } finally {
+      setDownloading("");
+    }
+  };
+
+  const toggle = (skill: string) =>
+    setConfirmed((c) => (c.includes(skill) ? c.filter((s) => s !== skill) : [...c, skill]));
+  const gain = result ? result.after.ats_score - result.before.ats_score : 0;
+  // Ticked skills already applied in this result vs ones waiting for a re-run.
+  const applied = new Set(result?.added_skills.map((a) => a.skill) ?? []);
+  const pending = confirmed.some((s) => !applied.has(s)) || (!!result && addSummary !== ranWithSummary);
+
+  return (
+    <div className="rounded-[14px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+      <div className="font-label">Match this JD</div>
+      <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
+        Tailors a copy of <strong style={{ color: "var(--ink)" }}>{profile.resume_latex_filename || "your LaTeX resume"}</strong> to
+        this posting: uses its wording and adds skills you&apos;ve already shown, keeping your layout as it is. It never
+        changes your titles, dates or experience, and your original stays as it is.
+      </p>
+      <button onClick={() => run(confirmed, addSummary)} disabled={busy} className="btn btn-primary btn-sm w-full sm:w-auto">
+        {busy ? "Tailoring…" : result ? (pending ? "Update" : "Run again") : "Match this JD"}
+      </button>
+      {error && <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
+      {result && (
+        <div className="space-y-3 pt-1">
+          <div className="ui-card p-4">
+            <div className="flex items-baseline justify-between gap-3 mb-2.5">
+              <span className="font-display text-[28px] font-bold leading-none tracking-[-0.03em] tabular-nums" style={{ color: "var(--ink)" }}>
+                <span style={{ color: "var(--ink-faint)" }}>{result.before.ats_score}</span>
+                <span className="text-[18px] mx-1.5" style={{ color: "var(--ink-faint)" }}>→</span>
+                {result.after.ats_score}
+                <span className="text-[14px] font-medium" style={{ color: "var(--ink-faint)" }}>/100</span>
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: gain > 0 ? "var(--success)" : "var(--ink-faint)" }}>
+                {gain > 0 ? `+${gain} ATS` : "ATS score"}
+              </span>
+            </div>
+            <ScoreBar value={result.after.ats_score} outOf={100} />
+            {result.layout && (
+              <p className="text-xs mt-2.5" style={{ color: result.layout.unreadable.length || result.layout.pages_after > result.layout.pages_before ? "var(--warn)" : "var(--success)" }}>
+                Layout check: {result.layout.pages_before} → {result.layout.pages_after} page{result.layout.pages_after === 1 ? "" : "s"} ·{" "}
+                {result.layout.unreadable.length
+                  ? `${result.layout.unreadable.length} word${result.layout.unreadable.length === 1 ? "" : "s"} not readable as text`
+                  : `all ${result.layout.words_checked} words read back from the PDF`}
+                {!result.layout.unreadable.length && result.layout.pages_after <= result.layout.pages_before && " ✓"}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-primary btn-sm" disabled={!!downloading || pending} onClick={() => download("pdf")}>
+              {downloading === "pdf" ? "Building PDF…" : "Download PDF"}
+            </button>
+            <button className="btn btn-secondary btn-sm" disabled={!!downloading || pending} onClick={() => download("tex")}>
+              Download .tex
+            </button>
+          </div>
+          {pending && (
+            <p className="text-xs" style={{ color: "var(--warn)" }}>Click &ldquo;Update&rdquo; to apply your choices before downloading.</p>
+          )}
+          {result.changes.length > 0 ? (
+            <div>
+              <p className="text-xs mb-1.5" style={{ color: "var(--ink-dim)" }}>What changed</p>
+              <ul className="space-y-1.5 text-[13px] list-disc pl-4" style={{ color: "var(--ink)" }}>
+                {result.changes.map((t) => <li key={t}>{t}</li>)}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
+              Your resume already uses this posting&apos;s wording for every skill you&apos;ve shown — nothing to change honestly.
+            </p>
+          )}
+          {(result.suggested_summary || ranWithSummary) && (
+            <label className="flex items-start gap-2 text-[13px] cursor-pointer" style={{ color: "var(--ink)" }}>
+              <input type="checkbox" className="mt-0.5" checked={addSummary} onChange={(e) => setAddSummary(e.target.checked)} />
+              <span>
+                Add a Summary section naming the role
+                <span className="block text-xs" style={{ color: "var(--ink-dim)" }}>
+                  Your resume has no summary, so the job title isn&apos;t on it. This adds one new section at the top (it changes
+                  your layout){result.suggested_summary && <>: &ldquo;{result.suggested_summary}&rdquo;</>}
+                </span>
+              </span>
+            </label>
+          )}
+          {result.confirmable.length > 0 && (
+            <div>
+              <p className="text-xs mb-1.5" style={{ color: "var(--ink-dim)" }}>
+                The posting also asks for these. Tick only the ones you have genuinely used — they&apos;ll be added to your skills.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {result.confirmable.map((c) => {
+                  const on = confirmed.includes(c.skill);
+                  return (
+                    <button
+                      key={c.skill}
+                      onClick={() => toggle(c.skill)}
+                      className={`tag ${on ? "tag-success" : c.importance === "required" ? "tag-danger" : "tag-outline"}`}
+                      aria-pressed={on}
+                    >
+                      {on ? "✓ " : "+ "}{c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {result.unchanged_reasons.filter((r) => !r.startsWith("Some posting skills")).length > 0 && (
+            <div>
+              <p className="text-xs mb-1.5" style={{ color: "var(--ink-dim)" }}>Left as is — only you can change these</p>
+              <ul className="space-y-1.5 text-[13px] list-disc pl-4" style={{ color: "var(--ink-dim)" }}>
+                {result.unchanged_reasons.filter((r) => !r.startsWith("Some posting skills")).map((t) => <li key={t}>{t}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: (q: AtsQuota) => void }) {
   const [description, setDescription] = useState<string | null>(job.description ?? null);
 
@@ -324,8 +493,9 @@ function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidatePro
           </p>
         )}
       </div>
-      <div className="lg:sticky lg:top-6">
+      <div className="lg:sticky lg:top-6 space-y-4">
         <CheckPanel job={job} profile={profile} onQuota={onQuota} />
+        <TailorPanel job={job} profile={profile} />
       </div>
     </div>
   );

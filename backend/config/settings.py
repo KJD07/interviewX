@@ -193,6 +193,9 @@ REST_FRAMEWORK = {
         "careers_ats": "30/min",
         "careers_practice": "30/min",
         "careers_profile_resume": "10/hour",
+        "careers_profile_latex": "20/hour",
+        "careers_tailor": "30/hour",
+        "careers_tailor_pdf": "60/hour",
         # Tighter scope applied explicitly to auth endpoints (register,
         # verify-OTP, resend-OTP, login, google-auth) to block brute-force /
         # credential-stuffing / OTP-spam attacks.
@@ -217,6 +220,8 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = (
     os.environ.get("CORS_ALLOWED_ORIGINS") or "http://localhost:3000,http://127.0.0.1:3000"
 ).split(",")
+# Lets the frontend read download filenames (e.g. tailored resume PDFs).
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 # Needed for POST/PUT/etc. from the frontend origin to pass Django's CSRF
 # checks in production (session/admin auth). Defaults to the CORS origins
