@@ -1,4 +1,3 @@
-import shutil
 from datetime import date, timedelta
 from unittest import mock, skipUnless
 
@@ -9,7 +8,7 @@ from rest_framework.test import APIClient
 
 from apps.companies.models import Company, InterviewQuestion, Role, Round
 
-from . import ats, discovery, feeds, skillgraph
+from . import ats, discovery, feeds, latex_resume, skillgraph
 from .ats import ats_check
 from .models import CandidateProfile, Job, JobApplication, JobBoard, JobFeedState, JobSnapshot, ResumeCheck, SavedJob
 from .practice import score_answer
@@ -1189,7 +1188,7 @@ class TailorTests(TestCase):
         self.assertIn(r"\href{https://github.com/jake}", r["latex"])  # URLs untouched
 
     def test_never_changes_facts(self):
-        r = self.tailor(confirmed=["kubernetes"])
+        r = self.tailor(confirmed=["kubernetes"], add_summary_section=True)
         for fact in ("June 2018 -- Present", "Aug. 2014 -- May 2018", r"\textbf{Software Developer}, Acme Corp",
                      "Bachelor of Science in Computer Science", "10k users", r"40\%"):
             self.assertIn(fact, r["latex"])
@@ -1203,14 +1202,69 @@ class TailorTests(TestCase):
         self.assertNotIn("not-a-posting-skill", r["latex"])
         self.assertEqual([c["skill"] for c in r["confirmable"]], ["graphql"])
 
-    def test_summary_names_role(self):
-        r = self.tailor()
+    def test_layout_kept_no_new_sections(self):
+        r = self.tailor(confirmed=["kubernetes"])
+        self.assertEqual(r["latex"].count(r"\section{"), LATEX_RESUME.count(r"\section{"))
+        # Added skills go into a copy of the template's own skills row (same markup = same fonts/spacing).
+        self.assertIn("\\textbf{Frameworks}{: Django, React} \\\\\n\\textbf{Additional}{: JavaScript, Kubernetes}",
+                      r["latex"].replace("  ", ""))
+        self.assertNotIn("Summary", r["latex"])
+        self.assertIn("Backend Engineer candidate", r["suggested_summary"])  # offered, not inserted
+
+    def test_summary_section_only_when_asked(self):
+        r = self.tailor(add_summary_section=True)
         self.assertIn(r"\section{Summary}", r["latex"])
         self.assertIn("Backend Engineer candidate with 8+ years of experience", r["latex"])
-        title = next(b for b in r["after"]["breakdown"] if b["key"] == "title")
-        self.assertEqual(title["score"], 100)
-        # Inserted before the first section, inside the document.
+        self.assertEqual(next(b for b in r["after"]["breakdown"] if b["key"] == "title")["score"], 100)
         self.assertLess(r["latex"].index(r"\section{Summary}"), r["latex"].index(r"\section{Education}"))
+
+    def test_existing_summary_gets_role_inline(self):
+        latex = LATEX_RESUME.replace(r"\section{Education}",
+                                     "\\section{Summary}\n{\\small Developer who ships web products.}\n\\section{Education}")
+        from .latex_resume import tailor
+        r = tailor(latex, self.job)
+        self.assertIn("{\\small Developer who ships web products. Targeting Backend Engineer roles; hands-on with",
+                      r["latex"])
+        self.assertEqual(r["latex"].count(r"\section{"), latex.count(r"\section{"))
+
+    def test_no_skills_section_adds_nothing_structural(self):
+        latex = LATEX_RESUME[:LATEX_RESUME.index(r"\section{Technical Skills}")] + "\\end{document}\n"
+        from .latex_resume import tailor
+        r = tailor(latex, self.job, verify_pdf=False)
+        self.assertEqual(r["added_skills"], [])
+        self.assertEqual(r["latex"].count(r"\section{"), latex.count(r"\section{"))
+        self.assertTrue(any("no Skills section" in t for t in r["unchanged_reasons"]))
+
+    def test_page_count_is_kept(self):
+        from . import latex_resume
+        def pages(latex, pdf):  # pretend the summary sentence pushes onto page 2
+            return (2 if "Targeting" in latex else 1), "text", []
+        latex = LATEX_RESUME.replace(r"\section{Education}",
+                                     "\\section{Summary}\nDeveloper who ships web products.\n\\section{Education}")
+        with mock.patch.object(latex_resume, "pdflatex_path", return_value="/x"), \
+                mock.patch.object(latex_resume, "compile_cached", return_value=b"%PDF"), \
+                mock.patch.object(latex_resume, "check_pdf", side_effect=pages):
+            r = latex_resume.tailor(latex, self.job)
+        self.assertNotIn("Targeting", r["latex"])
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+
+    def test_split_words_turn_off_hyphenation(self):
+        from . import latex_resume
+        def read_back(latex, pdf):
+            return 1, "text", ([] if "hyphenpenalty=10000" in latex else ["kubernetes"])
+        with mock.patch.object(latex_resume, "pdflatex_path", return_value="/x"), \
+                mock.patch.object(latex_resume, "compile_cached", return_value=b"%PDF"), \
+                mock.patch.object(latex_resume, "check_pdf", side_effect=read_back):
+            r = latex_resume.tailor(LATEX_RESUME, self.job)
+        self.assertIn("hyphenpenalty=10000", r["latex"])
+        self.assertEqual(r["layout"]["unreadable"], [])
+
+    @skipUnless(latex_resume.pdflatex_path(), "pdflatex not installed")
+    def test_every_word_reads_back_from_pdf(self):
+        r = self.tailor(confirmed=["kubernetes"])
+        self.assertEqual(r["layout"]["unreadable"], [])
+        self.assertEqual(r["layout"]["pages_after"], r["layout"]["pages_before"])
+        self.assertIn("kubernetes", r["after"]["matched_keywords"])
 
     def test_special_characters_are_escaped(self):
         self.job.description = "Requirements: C# and .NET"
@@ -1218,13 +1272,13 @@ class TailorTests(TestCase):
         r = tailor(LATEX_RESUME, self.job, confirmed=["c#"])
         self.assertIn(r"C\#", r["latex"])
 
-    @skipUnless(shutil.which("pdflatex"), "pdflatex not installed")
+    @skipUnless(latex_resume.pdflatex_path(), "pdflatex not installed")
     def test_tailored_resume_compiles(self):
         from .latex_resume import compile_pdf
-        pdf = compile_pdf(self.tailor(confirmed=["kubernetes"])["latex"])
+        pdf = compile_pdf(self.tailor(confirmed=["kubernetes"], add_summary_section=True)["latex"])
         self.assertTrue(pdf.startswith(b"%PDF"))
 
-    @skipUnless(shutil.which("pdflatex"), "pdflatex not installed")
+    @skipUnless(latex_resume.pdflatex_path(), "pdflatex not installed")
     def test_compile_is_sandboxed(self):
         from .latex_resume import LatexCompileError, compile_pdf
         with self.assertRaises(LatexCompileError):
@@ -1271,7 +1325,7 @@ class TailorAPITests(TestCase):
         self.client.force_authenticate(other)
         self.assertEqual(self.client.get(f"/api/careers/tailored/{r.data['id']}/tex/").status_code, 404)
 
-    @mock.patch("apps.careers.latex_resume.compile_pdf", return_value=b"%PDF-1.5 fake")
+    @mock.patch("apps.careers.latex_resume.compile_cached", return_value=b"%PDF-1.5 fake")
     @mock.patch("apps.careers.latex_resume.pdflatex_path", return_value="/usr/bin/pdflatex")
     def test_pdf_download(self, *_):
         self.client.post("/api/careers/profile/resume-latex/", {"latex": LATEX_RESUME}, format="json")

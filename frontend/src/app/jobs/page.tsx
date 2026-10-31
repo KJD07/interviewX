@@ -306,6 +306,8 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
   const [error, setError] = useState("");
   const [result, setResult] = useState<TailoredResumeResult | null>(null);
   const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [addSummary, setAddSummary] = useState(false);
+  const [ranWithSummary, setRanWithSummary] = useState(false);
   const [downloading, setDownloading] = useState<"" | "pdf" | "tex">("");
 
   if (!profile?.has_latex_resume) {
@@ -320,12 +322,13 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
     );
   }
 
-  const run = async (skills: string[]) => {
+  const run = async (skills: string[], summary: boolean) => {
     setBusy(true);
     setError("");
     try {
-      const r = await careers.tailorResume(job.id, skills);
+      const r = await careers.tailorResume(job.id, skills, summary);
       setResult(r);
+      setRanWithSummary(summary);
       setConfirmed(skills.filter((s) => r.confirmable.some((c) => c.skill === s)));
       trackEvent("resume_tailored", { job_id: job.id, before: r.before.ats_score, after: r.after.ats_score, confirmed: skills.length });
     } catch (e) {
@@ -354,18 +357,18 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
   const gain = result ? result.after.ats_score - result.before.ats_score : 0;
   // Ticked skills already applied in this result vs ones waiting for a re-run.
   const applied = new Set(result?.added_skills.map((a) => a.skill) ?? []);
-  const pending = confirmed.some((s) => !applied.has(s));
+  const pending = confirmed.some((s) => !applied.has(s)) || (!!result && addSummary !== ranWithSummary);
 
   return (
     <div className="rounded-[14px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
       <div className="font-label">Match this JD</div>
       <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
         Tailors a copy of <strong style={{ color: "var(--ink)" }}>{profile.resume_latex_filename || "your LaTeX resume"}</strong> to
-        this posting: uses its wording and adds skills you&apos;ve already shown. It never changes your titles, dates or
-        experience, and your original stays as it is.
+        this posting: uses its wording and adds skills you&apos;ve already shown, keeping your layout as it is. It never
+        changes your titles, dates or experience, and your original stays as it is.
       </p>
-      <button onClick={() => run(confirmed)} disabled={busy} className="btn btn-primary btn-sm w-full sm:w-auto">
-        {busy ? "Tailoring…" : result ? (pending ? "Update with ticked skills" : "Run again") : "Match this JD"}
+      <button onClick={() => run(confirmed, addSummary)} disabled={busy} className="btn btn-primary btn-sm w-full sm:w-auto">
+        {busy ? "Tailoring…" : result ? (pending ? "Update" : "Run again") : "Match this JD"}
       </button>
       {error && <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
       {result && (
@@ -383,6 +386,15 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
               </span>
             </div>
             <ScoreBar value={result.after.ats_score} outOf={100} />
+            {result.layout && (
+              <p className="text-xs mt-2.5" style={{ color: result.layout.unreadable.length || result.layout.pages_after > result.layout.pages_before ? "var(--warn)" : "var(--success)" }}>
+                Layout check: {result.layout.pages_before} → {result.layout.pages_after} page{result.layout.pages_after === 1 ? "" : "s"} ·{" "}
+                {result.layout.unreadable.length
+                  ? `${result.layout.unreadable.length} word${result.layout.unreadable.length === 1 ? "" : "s"} not readable as text`
+                  : `all ${result.layout.words_checked} words read back from the PDF`}
+                {!result.layout.unreadable.length && result.layout.pages_after <= result.layout.pages_before && " ✓"}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary btn-sm" disabled={!!downloading || pending} onClick={() => download("pdf")}>
@@ -393,7 +405,7 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
             </button>
           </div>
           {pending && (
-            <p className="text-xs" style={{ color: "var(--warn)" }}>Click &ldquo;Update with ticked skills&rdquo; to add them before downloading.</p>
+            <p className="text-xs" style={{ color: "var(--warn)" }}>Click &ldquo;Update&rdquo; to apply your choices before downloading.</p>
           )}
           {result.changes.length > 0 ? (
             <div>
@@ -406,6 +418,18 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
             <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
               Your resume already uses this posting&apos;s wording for every skill you&apos;ve shown — nothing to change honestly.
             </p>
+          )}
+          {(result.suggested_summary || ranWithSummary) && (
+            <label className="flex items-start gap-2 text-[13px] cursor-pointer" style={{ color: "var(--ink)" }}>
+              <input type="checkbox" className="mt-0.5" checked={addSummary} onChange={(e) => setAddSummary(e.target.checked)} />
+              <span>
+                Add a Summary section naming the role
+                <span className="block text-xs" style={{ color: "var(--ink-dim)" }}>
+                  Your resume has no summary, so the job title isn&apos;t on it. This adds one new section at the top (it changes
+                  your layout){result.suggested_summary && <>: &ldquo;{result.suggested_summary}&rdquo;</>}
+                </span>
+              </span>
+            </label>
           )}
           {result.confirmable.length > 0 && (
             <div>

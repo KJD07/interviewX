@@ -1210,6 +1210,9 @@ export interface TailoredResumeResult {
   // Posting skills found nowhere on the resume or profile — only the candidate can say they have them.
   confirmable: { skill: string; label: string; importance: AtsKeyword["importance"] }[];
   unchanged_reasons: string[];
+  // Compiled-PDF check (null when the server can't compile): same page count, every word readable.
+  layout: { verified: boolean; pages_before: number; pages_after: number; words_checked: number; unreadable: string[] } | null;
+  suggested_summary: string; // set when the resume has no summary section to name the role in
 }
 
 export interface TrackedJob {
@@ -1408,10 +1411,11 @@ export const careers = {
   deleteLatexResume: () => request<void>("/api/careers/profile/resume-latex/", { method: "DELETE" }),
   downloadLatexResume: () => downloadFile("/api/careers/profile/resume-latex/", "resume.tex"),
   // "Match this JD": a tailored copy of the profile's LaTeX resume (the original is never changed).
-  tailorResume: (jobId: number, confirmedSkills: string[] = []) =>
+  // add_summary_section adds a new Summary section, i.e. changes the layout — off unless the candidate opts in.
+  tailorResume: (jobId: number, confirmedSkills: string[] = [], addSummarySection = false) =>
     request<TailoredResumeResult>(`/api/careers/jobs/${jobId}/tailor-resume/`, {
       method: "POST",
-      body: JSON.stringify({ confirmed_skills: confirmedSkills }),
+      body: JSON.stringify({ confirmed_skills: confirmedSkills, add_summary_section: addSummarySection }),
     }),
   downloadTailored: (id: number, format: "pdf" | "tex") =>
     downloadFile(`/api/careers/tailored/${id}/${format}/`, `resume.${format}`),

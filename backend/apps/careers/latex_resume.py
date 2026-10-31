@@ -12,11 +12,16 @@ What the tailoring is allowed to do (it never invents experience):
     have really used;
   * respell skills the resume already has into the posting's wording
     (ReactJS -> React, Postgres -> PostgreSQL, ML -> Machine Learning (ML));
-  * add a one-line summary naming the target role and the skills it matched,
-    plus the years the resume's own dates add up to.
+  * name the target role in an existing summary.
 It never edits job titles, employers, dates, degrees, numbers or bullet
 points. The candidate's saved LaTeX is never modified: every run returns a
 new copy (careers.TailoredResume).
+
+Layout is preserved: no section is added (unless the candidate opts into a
+Summary section), added skills go into a copy of the template's own last
+skills row so fonts and spacing match, and the result is compiled and read
+back like an ATS would — it must keep the original's page count and every
+word must come out of the PDF's text layer intact.
 """
 
 import os
@@ -33,7 +38,7 @@ from .ats import _resume_heading, _short_title, ats_check, resume_years
 MAX_LATEX_BYTES = 200_000
 MIN_TEXT_CHARS = 100
 COMPILE_TIMEOUT = 20          # seconds per pdflatex run
-MAX_SUMMARY_SKILLS = 8
+MAX_SUMMARY_SKILLS = 6
 
 # ---------------------------------------------------------------------------
 # LaTeX -> plain text (what an ATS would read from the compiled PDF)
@@ -301,152 +306,352 @@ def _respelling(have, want):
     return None
 
 
-# Hyphenating a keyword ("Learn-ing") breaks it for ATS text extraction.
-_NO_HYPHENS = "\\hyphenpenalty=10000\\exhyphenpenalty=10000 "
-
-
 def _join(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# ---------------------------------------------------------------------------
+# Layout-preserving edits
+# ---------------------------------------------------------------------------
+
+_VISIBLE_END = re.compile(r"[A-Za-z0-9.,;:!?)\"']")
+
+
+def _text_spans(latex, start, end):
+    """(a, b) ranges of visible text in latex[start:end] (outside commands, comments, math, URLs)."""
+    pos = start
+    for m in _PROTECTED.finditer(latex, start, end):
+        if m.start() > pos:
+            yield pos, m.start()
+        pos = m.end()
+    if end > pos:
+        yield pos, end
+
+
+def _last_text_pos(latex, start, end):
+    """Index just after the last visible character in latex[start:end], or None."""
+    best = None
+    for a, b in _text_spans(latex, start, end):
+        for m in _VISIBLE_END.finditer(latex, a, b):
+            best = m.end()
+    return best
+
+
+_LIST_RUN = re.compile(r"[^\\{}\n%&]*,[^\\{}\n%&]*")
+_ROW_LABEL = re.compile(r"\\(?:textbf|textit|emph|textsc|underline|bf|it)\s*\{([^{}]*)\}")
+
+
+def _skills_row_clone(latex, start, end, labels):
+    """Insert a copy of the skills section's last list row ("Languages: Python, SQL"),
+    relabelled "Additional" and listing `labels`, so the new row uses the template's
+    exact fonts, spacing and indentation. Returns new latex, or None if no row is found."""
+    escaped = tex_escape(", ".join(labels))
+    rows = []  # (row_start, row_end) pieces separated by newlines or \\ line breaks
+    pos = start
+    for m in re.finditer(r"\n|\\\\", latex[start:end]):
+        rows.append((pos, start + m.start()))
+        pos = start + m.end()
+    rows.append((pos, end))
+    for a, b in reversed(rows):
+        row = latex[a:b]
+        if row.lstrip().startswith("%"):
+            continue
+        runs = [m for m in _LIST_RUN.finditer(row) if "," in m.group(0)]
+        if not runs:
+            continue
+        m = runs[-1]
+        items = m.group(0)
+        lead = re.match(r"\s*:?\s*", items).group(0)
+        trail = re.search(r"\s*$", items).group(0)
+        head = ""
+        if re.match(r"\s*[^\s:,][^:,]*:", items):  # plain "Languages: Python, SQL" — the label is inside the run
+            label, _, _rest = items.partition(":")
+            head = re.sub(r"[^\s].*[^\s]|[^\s]", "Additional", label, count=1) + ":"
+            lead = re.match(r"\s*", _rest).group(0)
+        clone = row[:m.start()] + head + lead + escaped + trail + row[m.end():]
+        label_m = _ROW_LABEL.search(clone[:m.start()])
+        if label_m and not head:
+            clone = clone[:label_m.start(1)] + "Additional" + clone[label_m.end(1):]
+        uses_item = "\\item" in row or "\\resumeItem" in row
+        sep = "\n" if uses_item else " \\\\\n"
+        return latex[:b] + sep + clone.strip("\n") + latex[b:]
+    return None
+
+
+def _insert_inline(latex, start, end, text):
+    """Append `text` to the last visible sentence of latex[start:end], inside the same
+    group so it inherits the font. Returns new latex, or None."""
+    at = _last_text_pos(latex, start, end)
+    if at is None:
+        return None
+    return latex[:at] + text + latex[at:]
+
+
+def _ensure_text_layer(latex):
+    """\\pdfgentounicode makes ligatures (fi, fl) and symbols copy out of the PDF as
+    real text, so ATS parsers read every word. Invisible in the layout."""
+    if "pdfgentounicode" in latex:
+        return latex, False
+    m = re.search(r"\\begin\s*\{document\}", latex)
+    if not m:
+        return latex, False
+    block = "\\input{glyphtounicode}\\pdfgentounicode=1\n"
+    return latex[:m.start()] + block + latex[m.start():], True
+
+
+def _no_hyphenation(latex):
+    """Stop TeX splitting words across lines ("Kuber-netes"), which breaks ATS keyword
+    matching. emergencystretch keeps every line inside the margins."""
+    m = re.search(r"\\begin\s*\{document\}", latex)
+    block = "\\hyphenpenalty=10000\\exhyphenpenalty=10000\\emergencystretch=3em\n"
+    return latex[:m.end()] + "\n" + block + latex[m.end():]
 
 
 # ---------------------------------------------------------------------------
 # Tailoring
 # ---------------------------------------------------------------------------
 
-def tailor(latex: str, job, evidence_text: str = "", confirmed=()) -> dict:
-    """Tailored copy of `latex` for `job` plus a report of every change.
-
-    evidence_text — other things the candidate has told us about themselves
-    (profile skills, projects, ...); a missing posting skill found there is
-    added. confirmed — skill ids from the missing list the candidate ticked.
-    """
+def _plan(latex, job, evidence_text, confirmed):
+    """Score the original and decide which skills may honestly be added."""
     original_text = latex_to_text(latex)
     before = ats_check(original_text, job.title, job.description, job.tags, company=job.company)
-    if before["ats_score"] is None:
-        return {"before": before, "after": before, "latex": latex, "changes": [], "added_skills": [],
-                "respelled": [], "confirmable": [], "unchanged_reasons": []}
-
     jd_forms = _surfaces(f"{job.title}\n{job.description}\n" + "\n".join(map(str, job.tags or [])))
+
     def display(skill):
         forms = jd_forms.get(skill)
         if forms:
             best = max(forms.items(), key=lambda kv: (kv[1], any(ch.isupper() for ch in kv[0])))[0]
-            if best.islower():
-                return skillgraph.label(skill)
-            return best
+            if not best.islower():
+                return best
         return skillgraph.label(skill)
 
-    resume_explicit = skillgraph.extract_skills(original_text)
-    evidence = skillgraph.extract_skills(evidence_text or "")
-    evidence_all = skillgraph.expand(evidence | resume_explicit)
+    plan = {"original_text": original_text, "before": before, "jd_forms": jd_forms, "display": display,
+            "added": [], "reasons": {}, "confirmable": []}
+    if before["ats_score"] is None:
+        return plan
+    evidence_all = skillgraph.expand(skillgraph.extract_skills(evidence_text or "")
+                                     | skillgraph.extract_skills(original_text))
     confirmed = {str(c).strip().lower() for c in confirmed or () if str(c).strip()}
-
-    changes, added, add_reasons = [], [], {}
-    confirmable = []
     for kw in before["keywords"]:
         options = kw["skill"].split(" or ")
         if kw["status"] == "implied":
-            skill = kw["skill"]
-            add_reasons[skill] = "implied by skills already on your resume"
+            skill, reason = kw["skill"], "implied by skills already on your resume"
         elif kw["status"] == "missing":
             have = [s for s in options if s in evidence_all]
             if have:
-                skill = have[0]
-                add_reasons[skill] = "listed on your candidate profile"
+                skill, reason = have[0], "listed on your candidate profile"
             elif kw["skill"] in confirmed or any(s in confirmed for s in options):
-                skill = next((s for s in options if s in confirmed), options[0])
-                add_reasons[skill] = "you confirmed you have used it"
+                skill, reason = next((s for s in options if s in confirmed), options[0]), "you confirmed you have used it"
             else:
-                confirmable.append({"skill": kw["skill"], "label": kw["label"], "importance": kw["importance"]})
+                plan["confirmable"].append({"skill": kw["skill"], "label": kw["label"], "importance": kw["importance"]})
                 continue
         else:
             continue
-        if skill not in added:
-            added.append(skill)
+        if skill not in plan["added"]:
+            plan["added"].append(skill)
+            plan["reasons"][skill] = reason
+    return plan
 
+
+def _apply(latex, job, plan, summary=True, expand_abbr=True, add_summary_section=False):
+    """One tailored variant: (latex, changes, respelled, placed skills, notes)."""
+    display, before = plan["display"], plan["before"]
     m = re.search(r"\\begin\s*\{document\}", latex)
     body_start = m.end() if m else 0
     end_doc = latex.find("\\end{document}", body_start)
     body_end = end_doc if end_doc != -1 else len(latex)
-    out = latex
+    out, changes, notes = latex, [], []
 
-    # 1. Respell skills the resume already has into the posting's words.
+    # 1. Respell skills the resume already has into the posting's words (same place, same font).
     respelled = []
-    resume_forms = _surfaces(original_text)
-    for skill, forms in resume_forms.items():
-        if skill not in jd_forms or skill not in before["matched_keywords"]:
+    for skill, forms in _surfaces(plan["original_text"]).items():
+        if skill not in plan["jd_forms"] or skill not in before["matched_keywords"]:
             continue
         want = display(skill)
         for have in sorted(forms, key=len, reverse=True):
             mode = _respelling(have, want)
-            if not mode:
+            if not mode or (mode == "abbr" and not expand_abbr):
                 continue
             pattern = re.compile(rf"(?<![A-Za-z0-9+#.]){re.escape(have)}(?![A-Za-z0-9+#])")
-            if mode == "all":
-                new_out, n = _replace_in_text(out, body_start, body_end, pattern, tex_escape(want))
-            else:
-                new_out, n = _replace_in_text(out, body_start, body_end, pattern,
-                                              tex_escape(f"{want} ({have})"), count=1)
+            new_text = want if mode == "all" else f"{want} ({have})"
+            new_out, n = _replace_in_text(out, body_start, body_end, pattern, tex_escape(new_text),
+                                          count=0 if mode == "all" else 1)
             if n:
                 body_end += len(new_out) - len(out)
                 out = new_out
-                respelled.append({"from": have, "to": want if mode == "all" else f"{want} ({have})", "count": n})
+                respelled.append({"from": have, "to": new_text, "count": n})
     if respelled:
         changes.append("Matched the posting's wording for skills you already list: " +
                        ", ".join(f"{r['from']} → {r['to']}" for r in respelled[:8]) + ".")
 
     sections = _sections(out, body_start, body_end)
-    kinds = [s for s in sections if s[0]]
-    cmd = max({s[1] for s in kinds} or {"section"}, key=lambda c: sum(1 for s in kinds if s[1] == c))
-    # The section command a template uses may take extra arguments; only plain ones are safe to reuse.
-    if not re.fullmatch(r"section\*?|[A-Za-z]*section\*?", cmd):
-        cmd = "section"
+    skills_sec = next((s for s in sections if s[0] == "skills"), None)
+    summary_sec = next((s for s in sections if s[0] == "summary"), None)
 
-    # 2. Skills section: add the skills the candidate demonstrably has.
-    if added:
-        labels = [display(s) for s in added]
-        block = "\n\\par\\noindent{\\small" + _NO_HYPHENS + "\\textbf{Additional skills:} " + tex_escape(", ".join(labels)) + "\\par}\n"
-        skills_sec = next((s for s in sections if s[0] == "skills"), None)
+    def section_end(sec):
+        later = [s[2] for s in _sections(out, body_start, body_end) if s[2] > sec[2]]
+        return later[0] if later else body_end
+
+    # 2. Skills: a copy of the template's own last skills row, so fonts/spacing match exactly.
+    placed, unplaced = [], []
+    labels = [display(s) for s in plan["added"]]
+    if plan["added"]:
+        new_out = None
         if skills_sec:
-            following = [s for s in sections if s[2] > skills_sec[2]]
-            insert_at = following[0][2] if following else body_end
+            sec_start, sec_end = skills_sec[3], section_end(skills_sec)
+            new_out = _skills_row_clone(out, sec_start, sec_end, labels)
+            if new_out is None:  # free-text skills section: extend its last list instead
+                new_out = _insert_inline(out, sec_start, sec_end, tex_escape(", " + ", ".join(labels)))
+        if new_out is not None:
+            body_end += len(new_out) - len(out)
+            out, placed = new_out, list(plan["added"])
         else:
-            block = f"\n\\{cmd}{{Skills}}" + block
-            insert_at = body_end
-        insert_at = _before_trailing_space(out, insert_at)
-        out = out[:insert_at] + block + out[insert_at:]
-        body_end += len(block)
+            unplaced = list(plan["added"])
+    if placed:
         by_reason = {}
-        for s in added:
-            by_reason.setdefault(add_reasons[s], []).append(display(s))
+        for s in placed:
+            by_reason.setdefault(plan["reasons"][s], []).append(display(s))
         for reason, names in by_reason.items():
-            changes.append(f"Added {_join(names)} to Skills — {reason}.")
+            changes.append(f"Added {_join(names)} to your Skills section — {reason}.")
 
-    # 3. A one-line targeted summary, so the role title and top skills sit at the top.
-    after_text = latex_to_text(out)
-    mid = ats_check(after_text, job.title, job.description, job.tags, company=job.company)
+    # 3. Role title + top skills: appended to an existing summary, in its own font. A new
+    #    Summary section is only added when the candidate opts in (it changes the layout).
+    mid = ats_check(latex_to_text(out), job.title, job.description, job.tags, company=job.company)
     title_part = next((b for b in mid["breakdown"] if b["key"] == "title"), None)
-    if title_part and title_part["score"] < 100:
-        role = _short_title(job.title).strip()
-        top = [display(k["skill"]) for k in mid["keywords"] if k["status"] == "matched"
-               and " or " not in k["skill"] and k["importance"] != "preferred"][:MAX_SUMMARY_SKILLS]
-        years = resume_years(original_text)
-        yrs = f" with {int(years)}+ years of experience" if years and years >= 1 else ""
-        sentence = f"{role} candidate{yrs}" + (f", hands-on with {_join(top)}." if top else ".")
-        para = "\n\\noindent{\\small" + _NO_HYPHENS + tex_escape(sentence) + "\\par}\n"
-        summary = next((s for s in _sections(out, body_start, body_end) if s[0] == "summary"), None)
-        if summary:
-            insert_at, block = summary[3], para
-        else:
+    role = _short_title(job.title).strip()
+    top = [display(k["skill"]) for k in mid["keywords"] if k["status"] == "matched"
+           and " or " not in k["skill"] and k["importance"] != "preferred"][:MAX_SUMMARY_SKILLS]
+    top += [display(s) for s in unplaced if display(s) not in top]
+    years = resume_years(plan["original_text"])
+    yrs = f" with {int(years)}+ years of experience" if years and years >= 1 else ""
+    suggested = f"{role} candidate{yrs}" + (f", hands-on with {_join(top)}." if top else ".")
+    needs_title = bool(title_part and title_part["score"] < 100)
+    if summary and (needs_title or unplaced):
+        if summary_sec:
+            sentence = f"Targeting {role} roles" + (f"; hands-on with {_join(top)}." if top else ".")
+            at = _last_text_pos(out, summary_sec[3], section_end(summary_sec))
+            if at is not None:
+                prev = out[at - 1]
+                text = (" " if prev in ".!?" else ". ") + tex_escape(sentence)
+                out = out[:at] + text + out[at:]
+                changes.append(f"Added a sentence to your summary naming the role (\"{role}\") and your matching skills.")
+                placed += unplaced
+                unplaced = []
+        elif add_summary_section:
             first = _sections(out, body_start, body_end)
             insert_at = first[0][2] if first else body_end
-            block = f"\n\\{cmd}{{Summary}}" + para
-        out = out[:insert_at] + block + out[insert_at:]
-        changes.append(f"Added a summary line naming the role (\"{role}\") and the posting skills you have.")
+            cmd = max({s[1] for s in sections if s[0]} or {"section"},
+                      key=lambda c: sum(1 for s in sections if s[1] == c))
+            if not re.fullmatch(r"[A-Za-z]*section\*?", cmd):
+                cmd = "section"
+            block = f"\\{cmd}{{Summary}}\n\\noindent{{\\small " + tex_escape(suggested) + "\\par}\n"
+            out = out[:insert_at] + block + out[insert_at:]
+            changes.append(f"Added a Summary section naming the role (\"{role}\") and your matching skills.")
+            placed += unplaced
+            unplaced = []
+    if unplaced:
+        notes.append(f"Your resume has no Skills section, so {_join([display(s) for s in unplaced])} "
+                     f"couldn't be added without changing its layout. Add them to your own resume, or turn on "
+                     f"\"Add a summary section\".")
+    return out, changes, respelled, placed, notes, (suggested if (needs_title and not summary_sec) else "")
 
-    after = ats_check(latex_to_text(out), job.title, job.description, job.tags, company=job.company)
 
-    unchanged = []
+def _pdf_words(text):
+    # Rejoin words the PDF split across lines ("Kuber-\nnetes") only to *count* them;
+    # anything still missing after that genuinely can't be read back.
+    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9+#]+", text or "")}
+
+
+def check_pdf(latex, pdf):
+    """Read the compiled PDF back the way an ATS does: (pages, extracted text, unreadable words)."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from .resume_parser import ResumeParseError, extract_text
+    pages = len(PdfReader(BytesIO(pdf)).pages)
+    try:
+        text = extract_text("resume.pdf", pdf)
+    except ResumeParseError:
+        text = ""
+    unreadable = sorted(_pdf_words(latex_to_text(latex)) - _pdf_words(text))
+    return pages, text, unreadable
+
+
+def tailor(latex: str, job, evidence_text: str = "", confirmed=(), add_summary_section=False,
+           verify_pdf=True) -> dict:
+    """Tailored copy of `latex` for `job` plus a report of every change.
+
+    Layout rules: no new sections unless `add_summary_section`; added skills go into a
+    copy of the template's own skills row; when pdflatex is available the result is
+    compiled and must stay within the original's page count (the summary sentence,
+    then abbreviation expansions, are dropped until it does) and every word must read
+    back from the PDF text layer (hyphenation is turned off if a word was split).
+    """
+    plan = _plan(latex, job, evidence_text, confirmed)
+    before = plan["before"]
+    if before["ats_score"] is None:
+        return {"before": before, "after": before, "latex": latex, "changes": [], "added_skills": [],
+                "respelled": [], "confirmable": [], "unchanged_reasons": [], "layout": None,
+                "suggested_summary": "", "pdf": None}
+
+    can_compile = verify_pdf and bool(pdflatex_path())
+    orig_pages, orig_pdf_text = None, ""
+    if can_compile:
+        try:
+            orig_pages, orig_pdf_text, _ = check_pdf(latex, compile_cached(latex))
+        except Exception:  # original doesn't compile here (e.g. missing package) or unreadable PDF
+            can_compile = False
+
+    variants = [dict(summary=True, expand_abbr=True), dict(summary=False, expand_abbr=True),
+                dict(summary=False, expand_abbr=False)]
+    pdf = layout = None
+    for i, opts in enumerate(variants):
+        out, changes, respelled, placed, notes, suggested = _apply(
+            latex, job, plan, add_summary_section=add_summary_section, **opts)
+        out, text_layer = _ensure_text_layer(out)
+        if not can_compile:
+            break
+        try:
+            pdf = compile_cached(out)
+            pages, pdf_text, unreadable = check_pdf(out, pdf)
+        except Exception:
+            pdf = None
+            break
+        if unreadable:  # a word split across lines (or a ligature) — try without hyphenation
+            alt = _no_hyphenation(out)
+            try:
+                alt_pdf = compile_cached(alt)
+                alt_pages, alt_text, alt_unreadable = check_pdf(alt, alt_pdf)
+                if alt_pages <= max(pages, orig_pages) and len(alt_unreadable) < len(unreadable):
+                    out, pdf, pages, pdf_text, unreadable = alt, alt_pdf, alt_pages, alt_text, alt_unreadable
+                    changes.append("Stopped words from being split across lines, so an ATS reads each one whole.")
+            except Exception:
+                pass
+        layout = {"verified": True, "pages_before": orig_pages, "pages_after": pages,
+                  "words_checked": len(_pdf_words(latex_to_text(out))), "unreadable": unreadable[:20]}
+        if pages <= orig_pages or i == len(variants) - 1:
+            if i:
+                notes.append("Some wording changes were left out so your resume keeps its page count.")
+            break
+    if text_layer:
+        changes.append("Made the PDF's text layer exact (ligatures like \"fi\" read as text) — no visible change.")
+
+    # Score both versions the way an ATS sees them: text read back from the compiled PDFs.
+    if pdf and layout and pdf_text.strip() and orig_pdf_text.strip():
+        before = ats_check(orig_pdf_text, job.title, job.description, job.tags, company=job.company)
+        after_text = pdf_text
+    else:
+        after_text = latex_to_text(out)
+    after = ats_check(after_text, job.title, job.description, job.tags, company=job.company)
+
+    unchanged = list(notes)
+    if layout and layout["pages_after"] > layout["pages_before"]:
+        unchanged.append(f"The tailored copy runs to {layout['pages_after']} pages (your original is "
+                         f"{layout['pages_before']}). Trim a bullet or two in the .tex if you need to keep it shorter.")
+    if layout and layout["unreadable"]:
+        unchanged.append("These words don't come out of the PDF as plain text (often icons or special fonts): "
+                         + ", ".join(layout["unreadable"][:10]) + ".")
     parts = {b["key"]: b["score"] for b in after["breakdown"]}
     if parts.get("experience", 100) < 100:
         unchanged.append("Experience: the role asks for more years than your resume's dates show. We never change dates.")
@@ -455,27 +660,14 @@ def tailor(latex: str, job, evidence_text: str = "", confirmed=()) -> dict:
     if parts.get("structure", 100) < 100:
         unchanged.append("Structure: add numbers to your bullets (e.g. \"cut load time 40%\") and keep email, phone "
                          "and standard headings in plain text — only you know the real figures.")
-    if confirmable:
+    if plan["confirmable"]:
         unchanged.append("Some posting skills aren't anywhere on your resume or profile. Tick the ones you have "
                          "genuinely used and run Match this JD again to add them.")
+    display = plan["display"]
     return {"before": before, "after": after, "latex": out, "changes": changes,
-            "added_skills": [{"skill": s, "label": display(s), "reason": add_reasons[s]} for s in added],
-            "respelled": respelled, "confirmable": confirmable, "unchanged_reasons": unchanged}
-
-
-def _before_trailing_space(s, i):
-    """Step back over whitespace and comment lines so an insert lands right after the content."""
-    j = i
-    while j > 0:
-        line_start = s.rfind("\n", 0, j - 1) + 1
-        line = s[line_start:j].strip()
-        if line == "" or line.startswith("%"):
-            if line_start == 0 or line_start >= j:
-                break
-            j = line_start
-            continue
-        break
-    return j
+            "added_skills": [{"skill": s, "label": display(s), "reason": plan["reasons"][s]} for s in placed],
+            "respelled": respelled, "confirmable": plan["confirmable"], "unchanged_reasons": unchanged,
+            "layout": layout, "suggested_summary": suggested, "pdf": pdf}
 
 
 # ---------------------------------------------------------------------------
@@ -537,6 +729,20 @@ def compile_pdf(latex: str) -> bytes:
             return pdf.read_bytes()
     finally:
         _COMPILE_SLOTS.release()
+
+
+def compile_cached(latex: str) -> bytes:
+    """compile_pdf, memoised for an hour by source hash (tailoring compiles a copy
+    to check its layout; the download then reuses that PDF)."""
+    import hashlib
+
+    from django.core.cache import cache
+    key = "careers:latex-pdf:" + hashlib.sha256(latex.encode("utf-8")).hexdigest()
+    pdf = cache.get(key)
+    if pdf is None:
+        pdf = compile_pdf(latex)
+        cache.set(key, pdf, 60 * 60)
+    return pdf
 
 
 def _compile_error(log):

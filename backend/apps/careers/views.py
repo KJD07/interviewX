@@ -3,7 +3,6 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Q, Window
 from django.db.models.functions import Lower, RowNumber
-from django.core.cache import cache
 from django.http import FileResponse, HttpResponse
 from django.utils.text import slugify
 from django.utils import timezone
@@ -551,7 +550,8 @@ class TailorResumeView(APIView):
             return Response({"detail": "confirmed_skills must be a list."}, status=status.HTTP_400_BAD_REQUEST)
 
         result = latex_resume.tailor(profile.resume_latex, job, evidence_text=_evidence(profile),
-                                     confirmed=[str(c)[:100] for c in confirmed[:50]])
+                                     confirmed=[str(c)[:100] for c in confirmed[:50]],
+                                     add_summary_section=request.data.get("add_summary_section") is True)
         if result["before"]["ats_score"] is None:
             return Response({"detail": "This posting lists no recognisable skills to tailor your resume to."},
                             status=status.HTTP_422_UNPROCESSABLE_ENTITY)
@@ -559,6 +559,7 @@ class TailorResumeView(APIView):
             "before": _score_summary(result["before"]), "after": _score_summary(result["after"]),
             "changes": result["changes"], "added_skills": result["added_skills"], "respelled": result["respelled"],
             "confirmable": result["confirmable"], "unchanged_reasons": result["unchanged_reasons"],
+            "layout": result["layout"], "suggested_summary": result["suggested_summary"],
         }
         row = TailoredResume.objects.create(
             user=request.user, job=job, latex=result["latex"], original_score=result["before"]["ats_score"],
@@ -594,17 +595,13 @@ class TailoredResumeFileView(APIView):
             resp = HttpResponse(row.latex, content_type="application/x-tex; charset=utf-8")
             resp["Content-Disposition"] = f'attachment; filename="{stem}.tex"'
             return resp
-        key = f"careers:tailored-pdf:{row.pk}"
-        pdf = cache.get(key)
-        if pdf is None:
-            try:
-                pdf = latex_resume.compile_pdf(row.latex)
-            except latex_resume.LatexUnavailable as exc:
-                return Response({"detail": str(exc), "code": "pdf_unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            except latex_resume.LatexCompileError as exc:
-                return Response({"detail": str(exc), "code": "latex_compile_error", "log": exc.log[-1500:]},
-                                status=status.HTTP_422_UNPROCESSABLE_ENTITY)
-            cache.set(key, pdf, 60 * 60)
+        try:  # usually already built (and layout-checked) by TailorResumeView
+            pdf = latex_resume.compile_cached(row.latex)
+        except latex_resume.LatexUnavailable as exc:
+            return Response({"detail": str(exc), "code": "pdf_unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except latex_resume.LatexCompileError as exc:
+            return Response({"detail": str(exc), "code": "latex_compile_error", "log": exc.log[-1500:]},
+                            status=status.HTTP_422_UNPROCESSABLE_ENTITY)
         resp = HttpResponse(pdf, content_type="application/pdf")
         resp["Content-Disposition"] = f'attachment; filename="{stem}.pdf"'
         return resp
