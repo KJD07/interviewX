@@ -1278,6 +1278,52 @@ class TailorTests(TestCase):
         self.assertNotIn("Targeting", r["latex"])
         self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
 
+    def _tailor_with_pages(self, pages_of, **kw):
+        from . import latex_resume
+        with mock.patch.object(latex_resume, "pdflatex_path", return_value="/x"), \
+                mock.patch.object(latex_resume, "compile_cached", side_effect=lambda tex: tex.encode()), \
+                mock.patch.object(latex_resume, "check_pdf", side_effect=lambda tex, pdf: (pages_of(tex), "text", [])):
+            return latex_resume.tailor(LATEX_RESUME, self.job, **kw)
+
+    def test_tighter_spacing_is_tried_before_dropping_content(self):
+        r = self._tailor_with_pages(lambda tex: 1 if tex == LATEX_RESUME or "linespread" in tex else 2,
+                                    add_summary_section=True)
+        self.assertIn(r"\section{Summary}", r["latex"])
+        self.assertIn("linespread{0.97}", r["latex"])
+        self.assertTrue(any("Tightened spacing" in c for c in r["changes"]))
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+
+    def test_least_important_skills_dropped_last_to_keep_pages(self):
+        extra = ("Kubernetes", "Redis", "GraphQL")
+        r = self._tailor_with_pages(lambda tex: 1 if sum(n in tex for n in extra) <= 1 else 2,
+                                    confirmed=["kubernetes", "redis", "graphql"])
+        self.assertEqual(r["layout"]["pages_after"], 1)
+        self.assertEqual(sum(n in r["latex"] for n in extra), 1)
+        self.assertIn("javascript", {a["skill"] for a in r["added_skills"]})
+        self.assertTrue(any("didn't fit without adding a page" in t for t in r["unchanged_reasons"]))
+
+    def test_never_more_pages_than_original_even_if_nothing_fits(self):
+        r = self._tailor_with_pages(lambda tex: 4 if tex == LATEX_RESUME else 5, confirmed=["kubernetes"])
+        self.assertEqual(r["latex"], LATEX_RESUME)
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (4, 4))
+        self.assertEqual(r["added_skills"], [])
+        self.assertTrue(any("original resume" in t for t in r["unchanged_reasons"]))
+
+    @skipUnless(latex_resume.pdflatex_path(), "pdflatex not installed")
+    def test_full_page_stays_one_page_with_real_pdflatex(self):
+        from .latex_resume import check_pdf, compile_pdf
+        pages = lambda tex: check_pdf(tex, compile_pdf(tex))[0]
+        pad = lambda cm: LATEX_RESUME.replace(r"\end{document}", f"\\vspace*{{{cm:.2f}cm}}\nlast line\n\\end{{document}}")
+        lo, hi = 0.0, 30.0
+        while hi - lo > 0.1:  # pad until page 1 is exactly full
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if pages(pad(mid)) == 1 else (lo, mid)
+        from .latex_resume import tailor
+        r = tailor(pad(lo), self.job, confirmed=["kubernetes", "redis", "graphql"], add_summary_section=True)
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+        self.assertEqual(pages(r["latex"]), 1)
+        self.assertTrue(r["added_skills"])
+
     def test_split_words_turn_off_hyphenation(self):
         from . import latex_resume
         def read_back(latex, pdf):
