@@ -318,7 +318,7 @@ class CompanyBoardTests(TestCase):
         self.assertEqual(self._sweep(self._client()), (4, 0))
         senior = Job.objects.get(external_id="acme:1")
         self.assertEqual((senior.level, senior.work_mode, senior.board, senior.company),
-                         ("senior", "onsite", self.gh, "Acme"))
+                         ("senior", "", self.gh, "Acme"))  # board doesn't say: unknown, not a guessed onsite
         intern = Job.objects.get(external_id="acme:2")
         self.assertEqual((intern.level, intern.work_mode), ("entry", "remote"))
         analyst = Job.objects.get(source="lever")
@@ -396,6 +396,20 @@ class CompanyBoardTests(TestCase):
         job.refresh_from_db()
         self.assertIn("kubernetes", job.skills)
 
+    @override_settings(JOB_FETCH_CONCURRENCY=1)
+    def test_backfill_fills_descriptions_and_keeps_what_they_say(self):
+        self._sweep(self._client())
+        job = Job.objects.get(external_id="acme:1")
+        self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (None, None, ""))  # list payload says neither
+        body = {"content": "&lt;p&gt;On-site in Bengaluru. Years of Experience: 10 to 14 years.&lt;/p&gt;"}
+        with mock.patch.object(feeds.httpx, "get", return_value=_resp(body)):
+            self.assertGreaterEqual(feeds.backfill_descriptions(limit=10), 1)
+        job.refresh_from_db()
+        self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (10, 14, "onsite"))
+        self._sweep(self._client())  # re-sweep: list has no description, must not undo it
+        job.refresh_from_db()
+        self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (10, 14, "onsite"))
+
     def test_boards_file_seeds_once(self):
         self.assertGreaterEqual(feeds.sync_boards_from_file(), 900)
         self.assertEqual(feeds.sync_boards_from_file(), 0)
@@ -462,7 +476,7 @@ class IndiaBoardTests(TestCase):
         self.assertEqual(len(rows), 1)  # the placeholder "Sample Job Posting" is dropped
         r = rows[0]
         self.assertEqual((r["location"], r["in_india"], r["tags"], r["work_mode"]),
-                         ("Mumbai, India", True, ["Engineering"], "onsite"))
+                         ("Mumbai, India", True, ["Engineering"], ""))
         self.assertEqual(r["description"], "Go and Kafka")
 
     def test_workday_uses_india_facet_and_lazy_description(self):
@@ -1010,6 +1024,19 @@ class JobFilterAndMatchTests(TestCase):
         self.assertEqual(self._ids("?exp_min=6&exp_max=15"), [self.chef.id])  # open-ended job, 15 = no cap
         self.assertEqual(len(self._ids("?exp_min=0&exp_max=15")), 3)
 
+    def test_experience_filter_excludes_jobs_that_dont_state_it(self):
+        Job.objects.filter(pk=self.fe.pk).update(exp_min=0, exp_max=3)
+        Job.objects.filter(pk=self.backend.pk).update(exp_min=None, exp_max=None)  # posting doesn't say
+        Job.objects.filter(pk=self.chef.pk).update(exp_min=10, exp_max=14)
+        self.assertEqual(self._ids("?exp_min=0&exp_max=3"), [self.fe.id])
+        self.assertEqual(self._ids("?exp_min=5&exp_max=15"), [self.chef.id])
+        self.assertEqual(len(self._ids("")), 3)  # no range set: everything, stated or not
+
+    def test_location_matches_other_city_spellings(self):
+        Job.objects.filter(pk=self.backend.pk).update(location="Bangalore, India")
+        self.assertEqual(sorted(self._ids("?location=bengaluru")), sorted([self.backend.id, self.fe.id]))
+        self.assertEqual(sorted(self._ids("?location=Bangalore")), sorted([self.backend.id, self.fe.id]))
+
     def test_same_role_stacks_but_different_roles_list_separately(self):
         for i in range(4):
             make_job(title="AI Native Engineer", company="Accenture", skills=[], location=f"City {i}",
@@ -1060,8 +1087,19 @@ class InferYearsTests(TestCase):
         self.assertEqual(infer_years("Software Intern", "anything"), (0, 1))
         self.assertEqual(infer_years("Engineer", "You have 3-5 years of experience in Python."), (3, 5))
         self.assertEqual(infer_years("Engineer", "Minimum 7+ years experience required."), (7, None))
-        self.assertEqual(infer_years("Engineer", "Great team, great perks."), (2, 5))  # no marker: mid default
-        self.assertEqual(infer_years("Senior Engineer", ""), (5, None))
+        # Not stated -> unknown, never a guess from the seniority level.
+        self.assertEqual(infer_years("Engineer", "Great team, great perks."), (None, None))
+        self.assertEqual(infer_years("Senior Engineer", ""), (None, None))
+        self.assertEqual(infer_years("AI/ML Computational Science Assoc Mgr",
+                                     "Designation: AI/ML Assoc Mgr\nYears of Experience: 10 to 14 years"), (10, 14))
+
+    def test_work_mode_only_when_stated(self):
+        from apps.careers.feeds import infer_work_mode
+        self.assertEqual(infer_work_mode("", "Bengaluru, India", "Backend Engineer"), "")
+        self.assertEqual(infer_work_mode("", "Bengaluru", "Engineer", "This is an on-site role."), "onsite")
+        self.assertEqual(infer_work_mode("", "Pune", "Work from office, 5 days a week"), "onsite")
+        self.assertEqual(infer_work_mode("onsite", "Pune"), "onsite")
+        self.assertEqual(infer_work_mode("", "Remote - India"), "remote")
 
 
 class RolePracticeTests(TestCase):

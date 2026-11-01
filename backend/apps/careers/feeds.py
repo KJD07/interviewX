@@ -141,12 +141,13 @@ LEVEL_YEARS = {Job.Level.ENTRY: (0, 1), Job.Level.MID: (2, 5), Job.Level.SENIOR:
 OPEN_ENDED_YEARS = 15  # the slider's top stop means "15+"; also the cap on parsed values
 
 
-def infer_years(title: str, description: str = "", level: str = "") -> tuple[int, int | None]:
-    """(min, max) years of experience a posting asks for; max None = open-ended.
-    Intern/fresher titles are always 0–1. Otherwise the first "N-M years" / "N+ years"
-    near the word "experience" in the description wins, else the level's typical range."""
-    level = level or infer_level(title, description)
-    if level == Job.Level.ENTRY and _ENTRY_RE.search(title.lower()):
+def infer_years(title: str, description: str = "", level: str = "") -> tuple[int | None, int | None]:
+    """(min, max) years of experience the posting itself states; max None = open-ended.
+    Intern/fresher titles are 0–1. Otherwise the first "N-M years" / "N+ years" near
+    the word "experience" in the description. (None, None) when the posting doesn't
+    say: a guess from the seniority level used to sit here, and the experience filter
+    then matched on the guess (a "Mgr" role asking 10-14 years showed up for 0-3)."""
+    if _ENTRY_RE.search((title or "").lower()):
         return LEVEL_YEARS[Job.Level.ENTRY]
     text = (description or "").lower()[:6000]
     for rx in (_YEARS_RANGE_RE, _YEARS_PLUS_RE):
@@ -160,10 +161,16 @@ def infer_years(title: str, description: str = "", level: str = "") -> tuple[int
                     return lo, min(hi, OPEN_ENDED_YEARS)
             else:
                 return lo, None
-    return LEVEL_YEARS.get(level, LEVEL_YEARS[Job.Level.MID])
+    return None, None
+
+
+_ONSITE_RE = re.compile(r"\bon[- ]?site\b|\bin[- ]office\b|\bwork from (?:the )?office\b|\boffice[- ]based\b|\bwfo\b")
 
 
 def infer_work_mode(explicit: str = "", *texts: str) -> str:
+    """Remote / hybrid / onsite only when the board or the posting says so, else ""
+    (unknown). Unknown used to default to onsite, so the On-site filter matched
+    postings that never said where the work happens."""
     e = (explicit or "").lower().replace("-", "").replace("_", "")
     if "remote" in e:
         return Job.WorkMode.REMOTE
@@ -171,12 +178,12 @@ def infer_work_mode(explicit: str = "", *texts: str) -> str:
         return Job.WorkMode.HYBRID
     if "onsite" in e or "office" in e:
         return Job.WorkMode.ONSITE
-    blob = " ".join(texts).lower()
+    blob = " ".join(t for t in texts if t).lower()
     if "hybrid" in blob:
         return Job.WorkMode.HYBRID
     if "remote" in blob or "anywhere" in blob:
         return Job.WorkMode.REMOTE
-    return Job.WorkMode.ONSITE if blob.strip() else ""
+    return Job.WorkMode.ONSITE if _ONSITE_RE.search(blob) else ""
 
 
 def is_india_job(location: str, work_mode: str) -> bool:
@@ -487,6 +494,8 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     objs = []
     for r in rows:
         old_board, skills, old = known.get(r["external_id"], (None, None, None))
+        if old is not None and source in LAZY_DESCRIPTION_SOURCES and not r["work_mode"]:
+            r["work_mode"] = old["work_mode"]  # learned from the description, which the list lacks
         if old is not None and old_board == board_id and all(old[f] == r[f] for f in compared):
             continue
         if old is None or old["title"] != r["title"]:  # skill extraction is the costly step
@@ -595,6 +604,10 @@ def _run_sweep() -> None:
     _, errors = refresh_jobs()
     ok, failed = refresh_boards()
     Job.objects.filter(posted_at__lt=_max_age_cutoff()).delete()
+    try:
+        backfill_descriptions()
+    except Exception:
+        logger.exception("description backfill failed")
     india = Job.objects.filter(in_india=True)
     JobFeedState.objects.update_or_create(pk=1, defaults={
         "last_finished_at": timezone.now(),
@@ -673,7 +686,8 @@ def _fetch_description_html(job: Job) -> str:
 
 
 def ensure_description(job: Job) -> Job:
-    """Greenhouse/SmartRecruiters/Workday list payloads carry no description; fetch it on first open."""
+    """Greenhouse/SmartRecruiters/Workday list payloads carry no description; fetch it
+    (on first open, or by the sweep's backfill) and re-derive what depends on it."""
     if job.description or job.source not in LAZY_DESCRIPTION_SOURCES or not job.board_id:
         return job
     try:
@@ -685,5 +699,32 @@ def ensure_description(job: Job) -> Job:
     job.skills = job_skills(job.title, job.tags, job.description)
     job.level = infer_level(job.title, job.description) or job.level
     job.exp_min, job.exp_max = infer_years(job.title, job.description, job.level)
-    job.save(update_fields=["description", "skills", "level", "exp_min", "exp_max"])
+    if not job.work_mode:
+        job.work_mode = infer_work_mode("", job.location, job.title, job.description)
+    job.save(update_fields=["description", "skills", "level", "exp_min", "exp_max", "work_mode"])
     return job
+
+
+def backfill_descriptions(limit: int | None = None) -> int:
+    """Fetch missing descriptions for lazy-source jobs, newest (and India) first, so
+    their experience and work mode come from the posting before anyone filters on
+    them. Bounded per sweep; the rest are picked up by later sweeps. Returns the
+    number of jobs that now have a description."""
+    limit = settings.JOB_DESCRIPTION_BACKFILL if limit is None else limit
+    if limit <= 0:
+        return 0
+    jobs = list(Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__isnull=False)
+                .order_by("-in_india", "-posted_at")[:limit])
+
+    workers = max(1, settings.JOB_FETCH_CONCURRENCY)
+    if workers == 1:
+        return sum(bool(ensure_description(job).description) for job in jobs)
+
+    def fill(job):
+        try:
+            return bool(ensure_description(job).description)
+        finally:
+            close_old_connections()  # each worker thread opened its own connection
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return sum(pool.map(fill, jobs))
