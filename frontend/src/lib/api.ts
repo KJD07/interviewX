@@ -1139,6 +1139,7 @@ export interface JobListResponse {
   page_size: number;
   sort: "recent" | "match";
   best_match: boolean;
+  search_relaxed?: boolean;  // nothing matched every keyword, so one keyword was allowed to miss
   last_refreshed_at: string | null;
   refreshing: boolean;
   stats: { jobs: number; companies: number; india_jobs: number; india_companies: number };

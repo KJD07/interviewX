@@ -639,8 +639,8 @@ export default function JobsPage() {
   const [count, setCount] = useState(0);
   const [filters, setFilters] = useState<JobFilters>({ page: 1, sort: "match", region: "india", best_match: true });
   const [quota, setQuota] = useState<AtsQuota | null>(null);
-  const [meta, setMeta] = useState<{ refreshed: string | null; refreshing: boolean; jobs: number; companies: number; hasProfile: boolean; sort: string }>(
-    { refreshed: null, refreshing: false, jobs: 0, companies: 0, hasProfile: true, sort: "match" }
+  const [meta, setMeta] = useState<{ refreshed: string | null; refreshing: boolean; jobs: number; companies: number; hasProfile: boolean; sort: string; relaxed: boolean }>(
+    { refreshed: null, refreshing: false, jobs: 0, companies: 0, hasProfile: true, sort: "match", relaxed: false }
   );
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -660,7 +660,7 @@ export default function JobsPage() {
         refreshed: r.last_refreshed_at, refreshing: r.refreshing,
         jobs: india ? r.stats.india_jobs : r.stats.jobs,
         companies: india ? r.stats.india_companies : r.stats.companies,
-        hasProfile: r.has_profile, sort: r.sort,
+        hasProfile: r.has_profile, sort: r.sort, relaxed: !!r.search_relaxed,
       });
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : "Could not load jobs.");
@@ -773,7 +773,7 @@ export default function JobsPage() {
 
             <Card className="mb-5">
               <div className="flex flex-col sm:flex-row gap-2.5">
-                <TagInput values={filters.q ?? []} onChange={(v) => set({ q: v })} placeholder="Job titles, skills or companies — press Enter to add" className="w-full sm:flex-1" />
+                <TagInput values={filters.q ?? []} onChange={(v) => set({ q: v })} placeholder="Job title keywords, skills or companies (e.g. sde java) — press Enter to add" className="w-full sm:flex-1" />
                 <TagInput values={filters.location ?? []} onChange={(v) => set({ location: v })} placeholder="Locations (e.g. Bengaluru)" className="w-full sm:w-80" />
               </div>
 
@@ -850,6 +850,9 @@ export default function JobsPage() {
             </div>
 
             {error && <Notice tone="error" className="mb-4">{error}</Notice>}
+            {!loading && !error && meta.relaxed && jobs.length > 0 && (
+              <Notice className="mb-4">No posting matched every word of your search, so these are the closest matches.</Notice>
+            )}
             {!loading && !error && jobs.length === 0 && !shared && (
               <EmptyState
                 icon={<IconBriefcase />}

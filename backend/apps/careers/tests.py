@@ -971,6 +971,36 @@ class JobFilterAndMatchTests(TestCase):
         self.assertEqual(sorted(self._ids("?location=pune&location=bengaluru")), sorted([self.backend.id, self.fe.id]))
         self.assertEqual(self._ids("?q=backend&q=frontend&location=bengaluru"), [self.fe.id])  # AND across groups
 
+    def test_keyword_search_does_not_need_exact_titles(self):
+        now = timezone.now()
+        sfe = make_job(title="Senior Front-End Software Engineer", company="Acme", skills=["react"],
+                       posted_at=now - timedelta(days=1))
+        sde = make_job(title="Software Development Engineer II", company="Amazon", skills=["java"],
+                       posted_at=now - timedelta(days=2))
+        ml = make_job(title="Machine Learning Engineers", company="Labs", skills=["machine learning"],
+                      posted_at=now - timedelta(days=3))
+        js = make_job(title="JavaScript Developer", company="Web Co", skills=["javascript"],
+                      posted_at=now - timedelta(days=4))
+        ids = lambda q: set(self._ids(q))
+        self.assertEqual(ids("?q=frontend engineer"), {self.fe.id, sfe.id})       # word order / hyphen
+        self.assertEqual(ids("?q=sr front end developer"), {sfe.id})             # sr + front end + dev≈engineer
+        self.assertEqual(ids("?q=sde 2"), {sde.id})                              # abbreviation + roman level
+        self.assertEqual(ids("?q=ml engineer jobs"), {ml.id})                    # ml, plural, filler word
+        self.assertEqual(ids("?q=java"), {sde.id})                               # whole word: not JavaScript
+        self.assertEqual(ids("?q=amazon engineer"), {sde.id})                    # company + title keyword
+        self.assertNotIn(self.chef.id, ids("?q=engineer"))
+        self.assertIn(js.id, ids("?q=js developer"))
+
+    def test_search_ranks_closer_titles_first_and_relaxes_when_nothing_matches(self):
+        exact = make_job(title="Data Engineer", skills=[], posted_at=timezone.now() - timedelta(days=30))
+        make_job(title="Engineer, Data Platform", skills=[], posted_at=timezone.now())
+        r = self.c.get("/api/careers/jobs/?q=data engineer&sort=recent").data
+        self.assertEqual(r["results"][0]["id"], exact.id)  # whole phrase in title beats newer posting
+        self.assertFalse(r["search_relaxed"])
+        r = self.c.get("/api/careers/jobs/?q=backend engineer golang&sort=recent").data
+        self.assertTrue(r["search_relaxed"])  # no Go backend job: one keyword may miss
+        self.assertEqual([j["id"] for j in r["results"]], [self.backend.id])
+
     def test_experience_range_overlaps(self):
         Job.objects.filter(pk=self.fe.pk).update(exp_min=0, exp_max=1)
         Job.objects.filter(pk=self.backend.pk).update(exp_min=3, exp_max=5)
@@ -1247,6 +1277,52 @@ class TailorTests(TestCase):
             r = latex_resume.tailor(latex, self.job)
         self.assertNotIn("Targeting", r["latex"])
         self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+
+    def _tailor_with_pages(self, pages_of, **kw):
+        from . import latex_resume
+        with mock.patch.object(latex_resume, "pdflatex_path", return_value="/x"), \
+                mock.patch.object(latex_resume, "compile_cached", side_effect=lambda tex: tex.encode()), \
+                mock.patch.object(latex_resume, "check_pdf", side_effect=lambda tex, pdf: (pages_of(tex), "text", [])):
+            return latex_resume.tailor(LATEX_RESUME, self.job, **kw)
+
+    def test_tighter_spacing_is_tried_before_dropping_content(self):
+        r = self._tailor_with_pages(lambda tex: 1 if tex == LATEX_RESUME or "linespread" in tex else 2,
+                                    add_summary_section=True)
+        self.assertIn(r"\section{Summary}", r["latex"])
+        self.assertIn("linespread{0.97}", r["latex"])
+        self.assertTrue(any("Tightened spacing" in c for c in r["changes"]))
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+
+    def test_least_important_skills_dropped_last_to_keep_pages(self):
+        extra = ("Kubernetes", "Redis", "GraphQL")
+        r = self._tailor_with_pages(lambda tex: 1 if sum(n in tex for n in extra) <= 1 else 2,
+                                    confirmed=["kubernetes", "redis", "graphql"])
+        self.assertEqual(r["layout"]["pages_after"], 1)
+        self.assertEqual(sum(n in r["latex"] for n in extra), 1)
+        self.assertIn("javascript", {a["skill"] for a in r["added_skills"]})
+        self.assertTrue(any("didn't fit without adding a page" in t for t in r["unchanged_reasons"]))
+
+    def test_never_more_pages_than_original_even_if_nothing_fits(self):
+        r = self._tailor_with_pages(lambda tex: 4 if tex == LATEX_RESUME else 5, confirmed=["kubernetes"])
+        self.assertEqual(r["latex"], LATEX_RESUME)
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (4, 4))
+        self.assertEqual(r["added_skills"], [])
+        self.assertTrue(any("original resume" in t for t in r["unchanged_reasons"]))
+
+    @skipUnless(latex_resume.pdflatex_path(), "pdflatex not installed")
+    def test_full_page_stays_one_page_with_real_pdflatex(self):
+        from .latex_resume import check_pdf, compile_pdf
+        pages = lambda tex: check_pdf(tex, compile_pdf(tex))[0]
+        pad = lambda cm: LATEX_RESUME.replace(r"\end{document}", f"\\vspace*{{{cm:.2f}cm}}\nlast line\n\\end{{document}}")
+        lo, hi = 0.0, 30.0
+        while hi - lo > 0.1:  # pad until page 1 is exactly full
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if pages(pad(mid)) == 1 else (lo, mid)
+        from .latex_resume import tailor
+        r = tailor(pad(lo), self.job, confirmed=["kubernetes", "redis", "graphql"], add_summary_section=True)
+        self.assertEqual((r["layout"]["pages_before"], r["layout"]["pages_after"]), (1, 1))
+        self.assertEqual(pages(r["latex"]), 1)
+        self.assertTrue(r["added_skills"])
 
     def test_split_words_turn_off_hyphenation(self):
         from . import latex_resume

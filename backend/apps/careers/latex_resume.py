@@ -20,8 +20,9 @@ new copy (careers.TailoredResume).
 Layout is preserved: no section is added (unless the candidate opts into a
 Summary section), added skills go into a copy of the template's own last
 skills row so fonts and spacing match, and the result is compiled and read
-back like an ATS would — it must keep the original's page count and every
-word must come out of the PDF's text layer intact.
+back like an ATS would — it never has more pages than the original (changes
+are scaled back until it fits, down to returning the original) and every word
+must come out of the PDF's text layer intact.
 """
 
 import os
@@ -453,8 +454,29 @@ def _plan(latex, job, evidence_text, confirmed):
     return plan
 
 
-def _apply(latex, job, plan, summary=True, expand_abbr=True, add_summary_section=False):
-    """One tailored variant: (latex, changes, respelled, placed skills, notes)."""
+def _squeeze(latex, level):
+    """Win back a line or two without touching content: level 1 lets page 1 hold one more
+    line; level 2 also tightens line spacing by 3%. Used only when the tailored copy would
+    otherwise run onto an extra page."""
+    m = re.search(r"\\begin\s*\{document\}", latex)
+    if not level or not m:
+        return latex
+    block = SQUEEZES[level]
+    return latex[:m.end()] + "\n" + block + "\n" + latex[m.end():]
+
+
+SQUEEZES = {1: "\\enlargethispage{\\baselineskip}",
+            2: "\\linespread{0.97}\\selectfont\\enlargethispage{2\\baselineskip}"}
+
+
+def _apply(latex, job, plan, summary=True, expand_abbr=True, add_summary_section=False,
+           added=None, inline_skills=False, respell=True):
+    """One tailored variant: (latex, changes, respelled, placed skills, notes, suggested).
+
+    `added` limits which planned skills are placed (default: all); `inline_skills` appends
+    them to the last skills row instead of a new row (saves a line); `respell=False` leaves
+    the resume's own wording alone."""
+    added = plan["added"] if added is None else added
     display, before = plan["display"], plan["before"]
     m = re.search(r"\\begin\s*\{document\}", latex)
     body_start = m.end() if m else 0
@@ -464,7 +486,7 @@ def _apply(latex, job, plan, summary=True, expand_abbr=True, add_summary_section
 
     # 1. Respell skills the resume already has into the posting's words (same place, same font).
     respelled = []
-    for skill, forms in _surfaces(plan["original_text"]).items():
+    for skill, forms in (_surfaces(plan["original_text"]).items() if respell else ()):
         if skill not in plan["jd_forms"] or skill not in before["matched_keywords"]:
             continue
         want = display(skill)
@@ -494,19 +516,19 @@ def _apply(latex, job, plan, summary=True, expand_abbr=True, add_summary_section
 
     # 2. Skills: a copy of the template's own last skills row, so fonts/spacing match exactly.
     placed, unplaced = [], []
-    labels = [display(s) for s in plan["added"]]
-    if plan["added"]:
+    labels = [display(s) for s in added]
+    if added:
         new_out = None
         if skills_sec:
             sec_start, sec_end = skills_sec[3], section_end(skills_sec)
-            new_out = _skills_row_clone(out, sec_start, sec_end, labels)
+            new_out = None if inline_skills else _skills_row_clone(out, sec_start, sec_end, labels)
             if new_out is None:  # free-text skills section: extend its last list instead
                 new_out = _insert_inline(out, sec_start, sec_end, tex_escape(", " + ", ".join(labels)))
         if new_out is not None:
             body_end += len(new_out) - len(out)
-            out, placed = new_out, list(plan["added"])
+            out, placed = new_out, list(added)
         else:
-            unplaced = list(plan["added"])
+            unplaced = list(added)
     if placed:
         by_reason = {}
         for s in placed:
@@ -584,9 +606,11 @@ def tailor(latex: str, job, evidence_text: str = "", confirmed=(), add_summary_s
 
     Layout rules: no new sections unless `add_summary_section`; added skills go into a
     copy of the template's own skills row; when pdflatex is available the result is
-    compiled and must stay within the original's page count (the summary sentence,
-    then abbreviation expansions, are dropped until it does) and every word must read
-    back from the PDF text layer (hyphenation is turned off if a word was split).
+    compiled and never has more pages than the original — versions with progressively
+    fewer changes are tried (skills onto the last row, slightly tighter spacing, no
+    summary sentence, no abbreviation expansions, fewer added skills) and if none fits
+    the original comes back unchanged. Every word must read back from the PDF text
+    layer (hyphenation is turned off if a word was split).
     """
     plan = _plan(latex, job, evidence_text, confirmed)
     before = plan["before"]
@@ -603,37 +627,97 @@ def tailor(latex: str, job, evidence_text: str = "", confirmed=(), add_summary_s
         except Exception:  # original doesn't compile here (e.g. missing package) or unreadable PDF
             can_compile = False
 
-    variants = [dict(summary=True, expand_abbr=True), dict(summary=False, expand_abbr=True),
-                dict(summary=False, expand_abbr=False)]
-    pdf = layout = None
-    for i, opts in enumerate(variants):
+    def build(opts):
+        squeeze = opts.get("squeeze", 0)
+        args = {k: v for k, v in opts.items() if k != "squeeze"}
         out, changes, respelled, placed, notes, suggested = _apply(
-            latex, job, plan, add_summary_section=add_summary_section, **opts)
-        out, text_layer = _ensure_text_layer(out)
-        if not can_compile:
-            break
+            latex, job, plan, add_summary_section=add_summary_section, **args)
+        out, text_layer = _ensure_text_layer(_squeeze(out, squeeze))
+        return {"opts": opts, "latex": out, "changes": changes, "respelled": respelled, "placed": placed,
+                "notes": notes, "suggested": suggested, "text_layer": text_layer, "pdf": None, "layout": None}
+
+    def measure(v):
+        """Compile + read back; None if it doesn't compile. Tries no-hyphenation if a word split."""
         try:
-            pdf = compile_cached(out)
-            pages, pdf_text, unreadable = check_pdf(out, pdf)
+            pdf = compile_cached(v["latex"])
+            pages, pdf_text, unreadable = check_pdf(v["latex"], pdf)
         except Exception:
-            pdf = None
-            break
+            return None
         if unreadable:  # a word split across lines (or a ligature) — try without hyphenation
-            alt = _no_hyphenation(out)
+            alt = _no_hyphenation(v["latex"])
             try:
                 alt_pdf = compile_cached(alt)
                 alt_pages, alt_text, alt_unreadable = check_pdf(alt, alt_pdf)
                 if alt_pages <= max(pages, orig_pages) and len(alt_unreadable) < len(unreadable):
-                    out, pdf, pages, pdf_text, unreadable = alt, alt_pdf, alt_pages, alt_text, alt_unreadable
-                    changes.append("Stopped words from being split across lines, so an ATS reads each one whole.")
+                    v["latex"], pdf, pages, pdf_text, unreadable = alt, alt_pdf, alt_pages, alt_text, alt_unreadable
+                    v["changes"].append("Stopped words from being split across lines, so an ATS reads each one whole.")
             except Exception:
                 pass
-        layout = {"verified": True, "pages_before": orig_pages, "pages_after": pages,
-                  "words_checked": len(_pdf_words(latex_to_text(out))), "unreadable": unreadable[:20]}
-        if pages <= orig_pages or i == len(variants) - 1:
-            if i:
-                notes.append("Some wording changes were left out so your resume keeps its page count.")
-            break
+        v["pdf"], v["pdf_text"] = pdf, pdf_text
+        v["layout"] = {"verified": True, "pages_before": orig_pages, "pages_after": pages,
+                       "words_checked": len(_pdf_words(latex_to_text(v["latex"]))), "unreadable": unreadable[:20]}
+        return pages
+
+    def fits(v):
+        pages = measure(v)
+        return pages is not None and pages <= orig_pages
+
+    def first_fit(ladder):
+        return next((v for v in map(build, ladder) if fits(v)), None)
+
+    full = dict(summary=True, expand_abbr=True)
+    if not can_compile:
+        chosen = build(full)
+    else:
+        # Most-tailored first; the first version within the original's page count wins.
+        # Content is kept as long as possible: added skills move onto the last skills row
+        # and spacing tightens a touch before the summary sentence or abbreviation
+        # expansions are dropped, and the least important added skills go last.
+        lean = dict(summary=False, expand_abbr=False, inline_skills=True, squeeze=2)
+        chosen = first_fit([
+            full, dict(full, inline_skills=True), dict(full, inline_skills=True, squeeze=1),
+            dict(full, inline_skills=True, squeeze=2), dict(lean, expand_abbr=True), lean,
+        ])
+        if chosen is None:  # largest set of added skills (ordered by importance) that fits
+            lo, hi = 1, len(plan["added"]) - 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                v = build(dict(lean, added=plan["added"][:mid]))
+                if fits(v):
+                    chosen, lo = v, mid + 1
+                else:
+                    hi = mid - 1
+        if chosen is None:  # respellings only, then just the invisible text-layer fix
+            chosen = first_fit([dict(summary=False, expand_abbr=False, added=[]),
+                                dict(summary=False, expand_abbr=False, added=[], respell=False)])
+        if chosen is None:  # nothing fits (or nothing compiles): hand back the original untouched
+            chosen = {"opts": {}, "latex": latex, "changes": [], "respelled": [], "placed": [],
+                      "notes": ["We couldn't make any change without adding a page, so this is your original resume."],
+                      "suggested": "", "text_layer": False, "pdf": None, "layout": None}
+            measure(chosen)
+
+    out, changes, respelled, placed = chosen["latex"], chosen["changes"], chosen["respelled"], chosen["placed"]
+    notes, suggested, text_layer, pdf, layout = (chosen["notes"], chosen["suggested"], chosen["text_layer"],
+                                                 chosen["pdf"], chosen["layout"])
+    pdf_text = chosen.get("pdf_text", "")
+    opts = chosen["opts"]
+    if layout and chosen["opts"] != full:
+        wanted = build(full)  # what full tailoring would have changed, to say what was held back
+        if opts.get("squeeze"):
+            changes.append("Tightened spacing very slightly so everything fits on your original "
+                           f"{orig_pages} page{'s' if orig_pages != 1 else ''}.")
+        if any("summary" in c.lower() for c in wanted["changes"]) and \
+                not any("summary" in c.lower() for c in changes):
+            what = "Summary section" if add_summary_section and any("Summary section" in c for c in wanted["changes"]) \
+                else "summary sentence"
+            notes.append(f"The {what} was left out so your resume keeps its page count.")
+        if len(respelled) < len(wanted["respelled"]) or \
+                sum(r["to"].endswith(")") for r in respelled) < sum(r["to"].endswith(")") for r in wanted["respelled"]):
+            notes.append("Some wording changes were left out so your resume keeps its page count.")
+        dropped = [plan["display"](s) for s in wanted["placed"] if s not in placed]
+        if dropped:
+            notes.append(f"{_join(dropped)} didn't fit without adding a page, so they weren't added. "
+                         "Trim a bullet in your .tex to make room, then run Match this JD again.")
     if text_layer:
         changes.append("Made the PDF's text layer exact (ligatures like \"fi\" read as text) — no visible change.")
 
