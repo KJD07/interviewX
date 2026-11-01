@@ -8,7 +8,9 @@ admin.site.register(JobBoard, list_display=("company", "ats", "token", "is_activ
                                             "consecutive_failures", "last_fetched_at"),
                     list_filter=("ats", "is_active"), search_fields=("company", "token"))
 admin.site.register(ResumeCheck, list_display=("user", "job", "ats_score", "created_at"))
-admin.site.register(CandidateProfile, list_display=("user", "full_name", "headline", "resume_parsed_by", "updated_at"),
+admin.site.register(CandidateProfile, list_display=("user", "full_name", "headline", "open_to_recruiters",
+                                                  "resume_parsed_by", "updated_at"),
+                    list_filter=("open_to_recruiters",),
                     search_fields=("user__email", "full_name"), exclude=("resume_text", "resume_latex"))
 admin.site.register(SavedJob, list_display=("user", "title", "company", "created_at"))
 admin.site.register(JobApplication, list_display=("user", "title", "company", "status", "applied_at"),

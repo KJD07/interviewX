@@ -40,7 +40,7 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
             "full_name", "headline", "email", "phone", "location", "summary",
             "linkedin_url", "github_url", "portfolio_url", "total_experience_years",
             "skills", "experience", "education", "projects", "certifications",
-            "target_roles", "preferred_locations", "work_modes", "experience_level", "open_to_recruiters",
+            "target_roles", "preferred_locations", "work_modes", "experience_level",
             "has_resume", "resume_filename", "resume_uploaded_at", "resume_parsed_by",
             "has_latex_resume", "resume_latex_filename", "resume_latex_uploaded_at", "updated_at",
         ]

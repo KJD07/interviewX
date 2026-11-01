@@ -1462,11 +1462,12 @@ class TailorAPITests(TestCase):
 
 
 class OpenToRecruitersProfileTests(TestCase):
-    def test_candidate_can_toggle_visibility(self):
+    def test_visible_by_default_and_not_candidate_editable(self):
         user = User.objects.create_user(username="v", email="v@ex.com", password="pw12345!")
         c = APIClient()
         c.force_authenticate(user)
-        self.assertFalse(c.get("/api/careers/profile/").data.get("open_to_recruiters", False))
-        res = c.patch("/api/careers/profile/", {"open_to_recruiters": True}, format="json")
-        self.assertEqual(res.status_code, 200, res.data)
+        data = c.get("/api/careers/profile/").data
+        self.assertNotIn("open_to_recruiters", data)
+        self.assertTrue(CandidateProfile.objects.get(user=user).open_to_recruiters)
+        c.patch("/api/careers/profile/", {"open_to_recruiters": False}, format="json")  # ignored: not a profile field
         self.assertTrue(CandidateProfile.objects.get(user=user).open_to_recruiters)

@@ -504,8 +504,8 @@ TALENT_JD_MAX_CHARS = 20000
 class TalentSearchView(APIView):
     """POST /api/enterprise/talent-search/ {title?, description} — the org's
     recruiters paste a JD and get the best-fitting EvaluLabs candidates, ranked
-    by apps.careers.talent. Only candidates who opted in (open_to_recruiters)
-    are searched. 404 for non-members, 403 once the org's contract lapses."""
+    by apps.careers.talent. Searches every candidate profile except ones staff
+    hid in admin (open_to_recruiters). 404 for non-members, 403 once the org's contract lapses."""
 
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]

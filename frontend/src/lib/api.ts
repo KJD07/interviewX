@@ -1200,7 +1200,6 @@ export interface CandidateProfile {
   preferred_locations: string[];
   work_modes: WorkMode[];
   experience_level: JobLevel | "";
-  open_to_recruiters: boolean; // lets enterprise recruiters find this profile from a JD
   has_resume: boolean;
   resume_filename: string;
   resume_uploaded_at: string | null;

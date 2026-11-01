@@ -346,10 +346,13 @@ class TalentSearchTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.recruiter)
 
-        def profile(name, skills, open_=True, **kw):
+        def profile(name, skills, hidden=False, **kw):
             user = User.objects.create_user(username=name, email=f"{name}@mail.test", password="pw12345!")
-            return CandidateProfile.objects.create(user=user, full_name=name.title(), skills=skills,
-                                                   open_to_recruiters=open_, **kw)
+            p = CandidateProfile.objects.create(user=user, full_name=name.title(), skills=skills, **kw)
+            if hidden:  # staff hid this profile in admin
+                p.open_to_recruiters = False
+                p.save()
+            return p
 
         self.strong = profile("asha", ["Python", "Django", "PostgreSQL", "Docker", "AWS"], headline="Backend Engineer",
                               total_experience_years=4,
@@ -357,7 +360,7 @@ class TalentSearchTests(TestCase):
                                            "end": "Present", "description": "Django APIs on AWS"}])
         self.partial = profile("ravi", ["Python", "Flask"], headline="Python Developer")
         self.unrelated = profile("meera", ["Figma", "Illustrator"], headline="Designer")
-        self.hidden = profile("kabir", ["Python", "Django", "PostgreSQL", "Docker", "AWS"], open_=False)
+        self.hidden = profile("kabir", ["Python", "Django", "PostgreSQL", "Docker", "AWS"], hidden=True)
 
     def _search(self, **data):
         return self.client.post("/api/enterprise/talent-search/", {"description": self.JD, **data}, format="json")
@@ -369,7 +372,7 @@ class TalentSearchTests(TestCase):
         self.assertEqual(names[0], "Asha")
         self.assertIn("Ravi", names)
         self.assertNotIn("Meera", names)   # no overlap with the JD's skills
-        self.assertNotIn("Kabir", names)   # didn't opt in
+        self.assertNotIn("Kabir", names)   # hidden by staff
         self.assertEqual(res.data["pool_size"], 3)
         top = res.data["results"][0]
         self.assertGreater(top["score"], res.data["results"][1]["score"])
@@ -377,7 +380,14 @@ class TalentSearchTests(TestCase):
         self.assertEqual(top["contact"]["email"], "asha@mail.test")
         self.assertEqual(top["current_role"], "Backend Engineer at Shop")
 
-    def test_turning_visibility_off_hides_the_profile(self):
+    def test_new_profiles_are_searchable_by_default(self):
+        from apps.careers.models import CandidateProfile
+
+        user = User.objects.create_user(username="dev", email="dev@mail.test", password="pw12345!")
+        CandidateProfile.objects.create(user=user, full_name="Dev", skills=["Python", "Django", "AWS"])
+        self.assertIn("Dev", [r["name"] for r in self._search().data["results"]])
+
+    def test_staff_hiding_a_profile_removes_it(self):
         self.strong.open_to_recruiters = False
         self.strong.save()
         names = [r["name"] for r in self._search().data["results"]]

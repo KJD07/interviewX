@@ -1,7 +1,8 @@
 """
 Recruiter talent search: paste a JD, get the best-fitting candidate profiles.
 
-Only profiles whose owners turned on `open_to_recruiters` are searched. Ranking
+Every candidate profile is searched, except ones staff have hidden in Django
+admin (`open_to_recruiters` unticked; it defaults to on). Ranking
 is deterministic and local, the same ATS scoring candidates see for themselves
 (careers/ats.py), run with each candidate's resume against the recruiter's JD:
 
