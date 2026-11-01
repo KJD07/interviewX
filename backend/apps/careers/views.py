@@ -66,13 +66,30 @@ def _int_param(params, key, lo, hi):
         return None
 
 
+# Cities that boards spell more than one way; a location filter matches any spelling.
+PLACE_ALIASES = [
+    {"bengaluru", "bangalore"}, {"gurugram", "gurgaon"}, {"mumbai", "bombay"}, {"chennai", "madras"},
+    {"kolkata", "calcutta"}, {"pune", "poona"}, {"thiruvananthapuram", "trivandrum"}, {"kochi", "cochin"},
+    {"mysuru", "mysore"}, {"vadodara", "baroda"}, {"new delhi", "delhi"},
+]
+
+
+def _place_names(term):
+    t = term.lower()
+    for names in PLACE_ALIASES:
+        if t in names:
+            return sorted(names)
+    return [term]
+
+
 def _filtered_jobs(params):
     qs = Job.objects.defer("description")  # list views never show it; it's most of each row
     if params.get("region") == "india":
         qs = qs.filter(in_india=True)
-    places = Q()  # any of the locations
+    places = Q()  # any of the locations, under any of the city's names
     for t in _terms(params, "location"):
-        places |= Q(location__icontains=t)
+        for name in _place_names(t):
+            places |= Q(location__icontains=name)
     qs = qs.filter(places)
     company = params.get("company", "").strip()
     if company:
@@ -83,14 +100,19 @@ def _filtered_jobs(params):
     levels = [lv for lv in params.get("level", "").split(",") if lv in Job.Level.values]
     if levels:
         qs = qs.filter(level__in=levels)
-    # Experience range in years: keep jobs whose asked-for range overlaps it.
+    # Experience range in years: keep jobs whose stated range overlaps it. Jobs that
+    # don't state their experience (exp_min NULL) are left out once the range is
+    # narrowed: we can't tell whether they fit. exp_max NULL means "N+ years".
     lo, hi = _int_param(params, "exp_min", 0, EXP_TOP), _int_param(params, "exp_max", 0, EXP_TOP)
     if lo is not None and hi is not None and lo > hi:
         lo, hi = hi, lo
+    capped = hi is not None and hi < EXP_TOP
+    if lo or capped:
+        qs = qs.filter(exp_min__isnull=False)
     if lo:
         qs = qs.filter(Q(exp_max__isnull=True) | Q(exp_max__gte=lo))
-    if hi is not None and hi < EXP_TOP:
-        qs = qs.filter(Q(exp_min__isnull=True) | Q(exp_min__lte=hi))
+    if capped:
+        qs = qs.filter(exp_min__lte=hi)
     posted = params.get("posted", "")
     if posted in POSTED_WITHIN:
         qs = qs.filter(posted_at__gte=timezone.now() - timedelta(days=int(posted)))

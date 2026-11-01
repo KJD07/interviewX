@@ -409,3 +409,33 @@ a, button {
   background: var(--surface); border: 2px solid var(--accent);
 }
 .range-dual input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Landing-page company strip (components/CompanyMarquee.tsx). The track holds
+   two identical groups and slides by exactly one group, so the loop is seamless. */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.marquee-mask {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 40s linear infinite;
+}
+.marquee-reverse { animation-direction: reverse; }
+.marquee-mask:hover .marquee-track { animation-play-state: paused; }
+.marquee-group {
+  display: flex;
+  align-items: center;
+  gap: 2.5rem;
+  padding-right: 2.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-mask { -webkit-mask-image: none; mask-image: none; }
+  .marquee-track { animation: none; width: auto; }
+  .marquee-group { flex-wrap: wrap; row-gap: 0.75rem; padding-right: 0; }
+  .marquee-group + .marquee-group { display: none; }
+}

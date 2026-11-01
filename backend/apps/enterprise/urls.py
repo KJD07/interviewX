@@ -14,12 +14,14 @@ from .views import (
     OrgQuestionTemplateView,
     OrgQuestionUploadView,
     ProctoringEventCreateView,
+    TalentSearchView,
 )
 
 urlpatterns = [
     path("dashboard/", OrgDashboardView.as_view(), name="enterprise-dashboard"),
     path("question-bank/upload/", OrgQuestionUploadView.as_view(), name="enterprise-question-upload"),
     path("question-bank/template/", OrgQuestionTemplateView.as_view(), name="enterprise-question-template"),
+    path("talent-search/", TalentSearchView.as_view(), name="enterprise-talent-search"),
     path("invites/", OrgCandidateInviteListCreateView.as_view(), name="enterprise-invite-list-create"),
     path("invites/bulk/", OrgCandidateInviteBulkCreateView.as_view(), name="enterprise-invite-bulk-create"),
     path("invites/<str:token>/start/", OrgInviteStartView.as_view(), name="enterprise-invite-start"),

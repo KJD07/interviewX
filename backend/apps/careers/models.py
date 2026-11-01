@@ -60,8 +60,9 @@ class Job(models.Model):
     skills = models.JSONField(default=list, blank=True)
     work_mode = models.CharField(max_length=10, choices=WorkMode.choices, blank=True, db_index=True)
     level = models.CharField(max_length=10, choices=Level.choices, blank=True, db_index=True)
-    # Years of experience asked for, for the jobs page's range slider. exp_max
-    # is null when open-ended ("5+ years"); both are derived at ingest (feeds.infer_years).
+    # Years of experience the posting states, for the jobs page's range slider.
+    # exp_max is null when open-ended ("5+ years"); both are null when the posting
+    # doesn't say (never a guess). Derived at ingest (feeds.infer_years).
     exp_min = models.PositiveSmallIntegerField(null=True, blank=True)
     exp_max = models.PositiveSmallIntegerField(null=True, blank=True)
     # Located in India, or remote and open to India/APAC/anywhere (feeds.is_india_job).
@@ -151,6 +152,11 @@ class CandidateProfile(models.Model):
     resume_latex = models.TextField(blank=True)
     resume_latex_filename = models.CharField(max_length=200, blank=True)
     resume_latex_uploaded_at = models.DateTimeField(null=True, blank=True)
+    # Every profile is searchable by enterprise recruiters by default
+    # (careers/talent.py), contact details included. There is no candidate-facing
+    # switch; staff can untick this in Django admin to hide a profile, e.g. when
+    # a candidate asks to be removed from recruiter searches.
+    open_to_recruiters = models.BooleanField(default=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:

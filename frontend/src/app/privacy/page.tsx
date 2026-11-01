@@ -44,6 +44,14 @@ export default function PrivacyPage() {
         These providers process data only as needed to deliver their service. We do not sell your
         personal data.
       </p>
+      <p>
+        <strong>Recruiter search.</strong> Members of organizations using EvaluLabs Enterprise can find your candidate
+        profile when they search with a job description, and see your name, headline, location, experience,
+        education, skills and the contact details on your profile (email, phone and profile links) so they can
+        contact you about roles. Your mock interview transcripts and scores are not shared. To be removed from
+        recruiter searches, email us at{" "}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-4 hover:opacity-70">{SUPPORT_EMAIL}</a>.
+      </p>
 
       <h2>4. Data retention</h2>
       <p>

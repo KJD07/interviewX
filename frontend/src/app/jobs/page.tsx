@@ -153,6 +153,11 @@ function ExperienceRange({ min, max, onCommit }: { min: number; max: number; onC
         <input type="range" min={0} max={EXP_TOP} step={1} value={hi} aria-label="Maximum years of experience"
           onChange={(e) => setRange([lo, Math.max(Number(e.target.value), lo)])} />
       </div>
+      {(lo > 0 || hi < EXP_TOP) && (
+        <div className="mt-1.5 text-[11px] leading-snug" style={{ color: "var(--ink-faint)" }}>
+          Showing only jobs that state their required experience.
+        </div>
+      )}
     </div>
   );
 }

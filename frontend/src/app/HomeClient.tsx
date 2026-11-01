@@ -12,6 +12,7 @@ import { ATS_FREE_DAILY_LIMIT, PLANS } from "@/lib/plans";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import LiveCodeFeature from "@/components/LiveCodeFeature";
 import FaqSection from "@/components/FaqSection";
+import CompanyMarquee from "@/components/CompanyMarquee";
 import icon from "@/app/icon.png";
 
 /* The candidate portal, in the order a job search actually happens. */
@@ -199,6 +200,8 @@ export default function Home() {
           ))}
         </div>
       </section>
+
+      <CompanyMarquee />
 
       <section id="product" className="mx-auto max-w-[1180px] scroll-mt-24 px-6 pt-[88px] sm:px-8">
         <ScrollReveal className="flex flex-wrap items-end justify-between gap-10">

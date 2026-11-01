@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
         "careers_profile_latex": "20/hour",
         "careers_tailor": "30/hour",
         "careers_tailor_pdf": "60/hour",
+        # Recruiter JD -> candidate search (apps.enterprise TalentSearchView).
+        "enterprise_talent_search": "60/hour",
         # Tighter scope applied explicitly to auth endpoints (register,
         # verify-OTP, resend-OTP, login, google-auth) to block brute-force /
         # credential-stuffing / OTP-spam attacks.
@@ -263,6 +265,10 @@ JOB_REFRESH_HOURS = int(os.environ.get("JOB_REFRESH_HOURS", "5"))
 JOB_MAX_AGE_DAYS = int(os.environ.get("JOB_MAX_AGE_DAYS", "60"))
 # Parallel HTTP fetches per sweep over the ~1000 company boards (apps.careers.feeds).
 JOB_FETCH_CONCURRENCY = int(os.environ.get("JOB_FETCH_CONCURRENCY", "8"))
+# Greenhouse/SmartRecruiters/Workday list payloads have no description; each sweep
+# fetches up to this many missing ones (newest first) so experience and work mode
+# come from the posting. 0 = only fetch when a candidate opens the job.
+JOB_DESCRIPTION_BACKFILL = int(os.environ.get("JOB_DESCRIPTION_BACKFILL", "1500"))
 # Run the sweep inline in the request that finds the feed stale (tests);
 # otherwise it runs on a background thread.
 JOB_REFRESH_SYNC = os.environ.get("JOB_REFRESH_SYNC", "").lower() in ("1", "true", "yes")
