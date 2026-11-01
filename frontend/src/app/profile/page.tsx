@@ -467,6 +467,63 @@ function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfi
   );
 }
 
+function RecruiterVisibilityCard({ profile, onProfile }: { profile: CandidateProfile; onProfile: (p: CandidateProfile) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const on = profile.open_to_recruiters;
+
+  const toggle = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const next = await careers.updateProfile({ open_to_recruiters: !on });
+      onProfile(next);
+      setStatus(next.open_to_recruiters ? "You're visible to recruiters." : "You're hidden from recruiters.");
+    } catch (e) {
+      setStatus(errText(e, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${card} mb-4`}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className="font-display text-base font-semibold" style={{ color: "var(--ink)" }}>Let recruiters find me</h3>
+          <p className="mt-1 text-sm" style={{ color: "var(--ink-dim)" }}>
+            Hiring teams on EvaluLabs Enterprise paste a job description and see the candidates whose resume fits it
+            best. When this is on, you can appear in their results with your name, headline, location, experience,
+            education, skills and contact details (email, phone and profile links), so they can reach out to you.
+            Your mock interview scores are never shown. Turn it off any time to disappear from searches straight away.
+          </p>
+          {on && !profile.has_resume && profile.skills.length === 0 && (
+            <p className="mt-2 text-sm" style={{ color: "var(--warn)" }}>
+              Upload your resume or add skills so recruiters can match you.
+            </p>
+          )}
+          {status && <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>{status}</p>}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Let recruiters find me"
+          onClick={toggle}
+          disabled={busy}
+          className="relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50"
+          style={{ background: on ? "var(--success)" : "var(--border-mid)" }}
+        >
+          <span
+            className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left]"
+            style={{ left: on ? "1.375rem" : "0.125rem" }}
+          />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PreferencesTab({ profile, onProfile }: { profile: CandidateProfile; onProfile: (p: CandidateProfile) => void }) {
   const [roles, setRoles] = useState(profile.target_roles);
   const [locs, setLocs] = useState(profile.preferred_locations);
@@ -484,6 +541,8 @@ function PreferencesTab({ profile, onProfile }: { profile: CandidateProfile; onP
   };
 
   return (
+    <>
+    <RecruiterVisibilityCard profile={profile} onProfile={onProfile} />
     <div className={`${card} space-y-5`}>
       <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
         These drive the <strong>Best match</strong> ranking on Live jobs, together with the skills on your profile.
@@ -523,6 +582,7 @@ function PreferencesTab({ profile, onProfile }: { profile: CandidateProfile; onP
         {status && <span className="text-sm" style={{ color: "var(--ink-dim)" }}>{status}</span>}
       </div>
     </div>
+    </>
   );
 }
 

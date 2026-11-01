@@ -152,6 +152,10 @@ class CandidateProfile(models.Model):
     resume_latex = models.TextField(blank=True)
     resume_latex_filename = models.CharField(max_length=200, blank=True)
     resume_latex_uploaded_at = models.DateTimeField(null=True, blank=True)
+    # Opt-in: lets members of enterprise organizations find this profile by
+    # pasting a JD (careers/talent.py) and see its contact details. Off until
+    # the candidate turns it on; turning it off hides the profile at once.
+    open_to_recruiters = models.BooleanField(default=False, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:

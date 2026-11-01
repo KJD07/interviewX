@@ -11,7 +11,10 @@ from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+
+from apps.careers import talent
 
 from apps.companies.models import Role, Round
 from apps.interviews.models import InterviewSession
@@ -493,3 +496,42 @@ class ProctoringEventCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save(session=session)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+TALENT_JD_MAX_CHARS = 20000
+
+
+class TalentSearchView(APIView):
+    """POST /api/enterprise/talent-search/ {title?, description} — the org's
+    recruiters paste a JD and get the best-fitting EvaluLabs candidates, ranked
+    by apps.careers.talent. Only candidates who opted in (open_to_recruiters)
+    are searched. 404 for non-members, 403 once the org's contract lapses."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "enterprise_talent_search"
+
+    def post(self, request):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
+        if not membership.organization.is_covered:
+            return Response({"detail": "Your organization's contract has ended. Contact us to renew."},
+                            status=status.HTTP_403_FORBIDDEN)
+        title = str(request.data.get("title") or "")[:200]
+        description = str(request.data.get("description") or "")
+        if len(description.strip()) < 50:
+            return Response({"detail": "Paste the full job description (at least a few lines)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(description) > TALENT_JD_MAX_CHARS:
+            return Response({"detail": f"Job description is too long (max {TALENT_JD_MAX_CHARS:,} characters)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            limit = int(request.data.get("limit") or 20)
+        except (TypeError, ValueError):
+            limit = 20
+        try:
+            data = talent.search(title, description, exclude_user=request.user, limit=limit)
+        except talent.NothingToMatch as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(data)

@@ -73,6 +73,15 @@ function UserIcon() {
   );
 }
 
+function SearchIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <circle cx="8.75" cy="8.75" r="5.25" />
+      <path d="m13 13 4 4" />
+    </svg>
+  );
+}
+
 function LogoutIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
@@ -232,6 +241,7 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
     ? [
         { href: "/enterprise/dashboard", label: "Dashboard", icon: GridIcon },
         { href: "/enterprise/candidate", label: "Candidate", icon: UserIcon },
+        { href: "/enterprise/talent", label: "Find candidates", icon: SearchIcon },
         { href: "/enterprise/questions", label: "Question bank", icon: QuestionsIcon },
       ]
     : [

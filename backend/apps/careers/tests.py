@@ -1459,3 +1459,14 @@ class TailorAPITests(TestCase):
         for _ in range(TailoredResume.KEEP_PER_USER + 2):
             self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
         self.assertEqual(TailoredResume.objects.filter(user=self.user).count(), TailoredResume.KEEP_PER_USER)
+
+
+class OpenToRecruitersProfileTests(TestCase):
+    def test_candidate_can_toggle_visibility(self):
+        user = User.objects.create_user(username="v", email="v@ex.com", password="pw12345!")
+        c = APIClient()
+        c.force_authenticate(user)
+        self.assertFalse(c.get("/api/careers/profile/").data.get("open_to_recruiters", False))
+        res = c.patch("/api/careers/profile/", {"open_to_recruiters": True}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(CandidateProfile.objects.get(user=user).open_to_recruiters)

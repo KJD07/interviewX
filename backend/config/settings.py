@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
         "careers_profile_latex": "20/hour",
         "careers_tailor": "30/hour",
         "careers_tailor_pdf": "60/hour",
+        # Recruiter JD -> candidate search (apps.enterprise TalentSearchView).
+        "enterprise_talent_search": "60/hour",
         # Tighter scope applied explicitly to auth endpoints (register,
         # verify-OTP, resend-OTP, login, google-auth) to block brute-force /
         # credential-stuffing / OTP-spam attacks.

@@ -326,3 +326,74 @@ class OrgDashboardActivityTests(TestCase):
                 organization=self.org, candidate_email="candidate@local.test"
             ).exists()
         )
+
+
+class TalentSearchTests(TestCase):
+    JD = (
+        "Backend Engineer\n\nRequirements:\n- 3+ years of experience building APIs with Python and Django\n"
+        "- Strong PostgreSQL and Docker skills\n- Experience with AWS\n\nNice to have:\n- Kubernetes"
+    )
+
+    def setUp(self):
+        from apps.careers.models import CandidateProfile
+
+        self.recruiter = User.objects.create_user(username="rec", email="rec@acme.test", password="pw12345!")
+        self.org = Organization.objects.create(
+            name="Acme", contact_email="h@acme.test", contract_ends=timezone.now() + timedelta(days=30)
+        )
+        OrganizationMember.objects.create(organization=self.org, user=self.recruiter,
+                                          role=OrganizationMember.Role.RECRUITER)
+        self.client = APIClient()
+        self.client.force_authenticate(self.recruiter)
+
+        def profile(name, skills, open_=True, **kw):
+            user = User.objects.create_user(username=name, email=f"{name}@mail.test", password="pw12345!")
+            return CandidateProfile.objects.create(user=user, full_name=name.title(), skills=skills,
+                                                   open_to_recruiters=open_, **kw)
+
+        self.strong = profile("asha", ["Python", "Django", "PostgreSQL", "Docker", "AWS"], headline="Backend Engineer",
+                              total_experience_years=4,
+                              experience=[{"title": "Backend Engineer", "company": "Shop", "start": "Jan 2021",
+                                           "end": "Present", "description": "Django APIs on AWS"}])
+        self.partial = profile("ravi", ["Python", "Flask"], headline="Python Developer")
+        self.unrelated = profile("meera", ["Figma", "Illustrator"], headline="Designer")
+        self.hidden = profile("kabir", ["Python", "Django", "PostgreSQL", "Docker", "AWS"], open_=False)
+
+    def _search(self, **data):
+        return self.client.post("/api/enterprise/talent-search/", {"description": self.JD, **data}, format="json")
+
+    def test_ranks_opted_in_candidates_by_fit(self):
+        res = self._search(title="Backend Engineer")
+        self.assertEqual(res.status_code, 200, res.data)
+        names = [r["name"] for r in res.data["results"]]
+        self.assertEqual(names[0], "Asha")
+        self.assertIn("Ravi", names)
+        self.assertNotIn("Meera", names)   # no overlap with the JD's skills
+        self.assertNotIn("Kabir", names)   # didn't opt in
+        self.assertEqual(res.data["pool_size"], 3)
+        top = res.data["results"][0]
+        self.assertGreater(top["score"], res.data["results"][1]["score"])
+        self.assertIn("Django", top["matched_skills"])
+        self.assertEqual(top["contact"]["email"], "asha@mail.test")
+        self.assertEqual(top["current_role"], "Backend Engineer at Shop")
+
+    def test_turning_visibility_off_hides_the_profile(self):
+        self.strong.open_to_recruiters = False
+        self.strong.save()
+        names = [r["name"] for r in self._search().data["results"]]
+        self.assertNotIn("Asha", names)
+
+    def test_non_member_gets_404_and_lapsed_org_403(self):
+        outsider = User.objects.create_user(username="x", email="x@x.test", password="pw12345!")
+        c = APIClient()
+        c.force_authenticate(outsider)
+        self.assertEqual(c.post("/api/enterprise/talent-search/", {"description": self.JD}, format="json")
+                         .status_code, 404)
+        self.org.contract_ends = timezone.now() - timedelta(days=1)
+        self.org.save()
+        self.assertEqual(self._search().status_code, 403)
+
+    def test_rejects_short_or_skill_less_descriptions(self):
+        self.assertEqual(self._search(description="python").status_code, 400)
+        res = self._search(description="We are a friendly team that values kindness and growth. " * 3)
+        self.assertEqual(res.status_code, 400)

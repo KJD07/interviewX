@@ -873,8 +873,37 @@ export interface OrgCandidateInvite {
   expires_at: string;
 }
 
+export interface TalentCandidate {
+  id: number;
+  name: string;
+  headline: string;
+  location: string;
+  experience_years: number | null;
+  current_role: string;
+  education: string;
+  score: number; // 0–100 ATS fit against the pasted JD
+  matched_skills: string[];
+  missing_skills: string[];
+  breakdown: { key: string; label: string; score: number; weight: number }[];
+  contact: { email: string; phone: string; linkedin_url: string; github_url: string; portfolio_url: string };
+  updated_at: string;
+}
+
+export interface TalentSearchResult {
+  results: TalentCandidate[];
+  matched_count: number; // candidates with any fit
+  pool_size: number; // candidates open to recruiters
+  required_skills: string[];
+}
+
 export const organizations = {
   dashboard: () => request<OrgDashboard>("/api/enterprise/dashboard/"),
+
+  talentSearch: (description: string, title = "", limit = 20) =>
+    request<TalentSearchResult>("/api/enterprise/talent-search/", {
+      method: "POST",
+      body: JSON.stringify({ description, title, limit }),
+    }),
 
   // Bypasses the shared request() wrapper: it always sets
   // Content-Type: application/json, which breaks a multipart file upload
@@ -1171,6 +1200,7 @@ export interface CandidateProfile {
   preferred_locations: string[];
   work_modes: WorkMode[];
   experience_level: JobLevel | "";
+  open_to_recruiters: boolean; // lets enterprise recruiters find this profile from a JD
   has_resume: boolean;
   resume_filename: string;
   resume_uploaded_at: string | null;

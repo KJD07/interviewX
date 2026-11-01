@@ -44,6 +44,14 @@ export default function PrivacyPage() {
         These providers process data only as needed to deliver their service. We do not sell your
         personal data.
       </p>
+      <p>
+        <strong>Recruiter visibility (opt-in).</strong> If you turn on &ldquo;Let recruiters find me&rdquo; in your
+        profile, members of organizations using EvaluLabs Enterprise can find your profile when they search with a
+        job description, and see your name, headline, location, experience, education, skills and the contact details
+        on your profile (email, phone and profile links) so they can contact you about roles. It is off unless you
+        turn it on. Your mock interview transcripts and scores are not shared. You can turn it off at any time in your
+        profile, and your profile stops appearing in searches right away.
+      </p>
 
       <h2>4. Data retention</h2>
       <p>
