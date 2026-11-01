@@ -160,11 +160,77 @@ function completeness(p: CandidateProfile) {
   return Math.round((100 * checks.filter(Boolean).length) / checks.length);
 }
 
+// Remembers "Not now" on the post-upload recruiter prompt, per account, so it isn't shown again.
+const RECRUITER_PROMPT_KEY = "ix_recruiter_prompt_dismissed";
+
+function RecruiterPrompt({ profile, onProfile, onDone }: {
+  profile: CandidateProfile;
+  onProfile: (p: CandidateProfile) => void;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [turnedOn, setTurnedOn] = useState(false);
+
+  const yes = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      onProfile(await careers.updateProfile({ open_to_recruiters: true }));
+      trackEvent("recruiter_visibility_prompt", { choice: "on" });
+      setTurnedOn(true);
+    } catch (e) {
+      setErr(errText(e, "Could not save. Try again from Job preferences."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const notNow = () => {
+    try {
+      localStorage.setItem(`${RECRUITER_PROMPT_KEY}:${profile.email || "me"}`, "1");
+    } catch {}
+    trackEvent("recruiter_visibility_prompt", { choice: "not_now" });
+    onDone();
+  };
+
+  if (turnedOn) {
+    return (
+      <div className="mt-4 rounded-[14px] p-4" role="status" style={{ background: "var(--success-bg)" }}>
+        <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>You&apos;re now visible to recruiters.</p>
+        <p className="mt-1 text-[13px]" style={{ color: "var(--ink-dim)" }}>
+          You can turn this off any time under <strong>Job preferences → Let recruiters find me</strong>.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 rounded-[14px] p-4" style={{ border: "1px solid var(--border-mid)", background: "var(--surface-alt)" }}>
+      <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>Want recruiters to find you?</p>
+      <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--ink-dim)" }}>
+        Companies hiring on EvaluLabs paste their job description and see the candidates whose resume fits it best.
+        Turn this on to appear in their results with your name, headline, experience, education, skills and contact
+        details, so they can reach out about roles. Your mock interview scores are never shared, and you can turn it
+        off any time.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button className="btn btn-primary btn-sm" disabled={busy} onClick={yes}>
+          {busy ? "Turning on…" : "Yes, let recruiters find me"}
+        </button>
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={notNow}>Not now</button>
+      </div>
+      {err && <p className="mt-2 text-sm" style={{ color: "var(--danger)" }}>{err}</p>}
+    </div>
+  );
+}
+
 function ResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfile: (p: CandidateProfile) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [askVisibility, setAskVisibility] = useState(false);
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
@@ -176,6 +242,11 @@ function ResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfi
       const p = await careers.uploadResume(file);
       onProfile(p);
       trackEvent("resume_uploaded");
+      let dismissed = false;
+      try {
+        dismissed = !!localStorage.getItem(`${RECRUITER_PROMPT_KEY}:${p.email || "me"}`);
+      } catch {}
+      setAskVisibility(!p.open_to_recruiters && !dismissed);
       setMsg("Profile filled in from your resume — review each section below and save any edits.");
     } catch (e) {
       setErr(errText(e, "Could not read that resume."));
@@ -237,6 +308,7 @@ function ResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfi
       )}
       {msg && <p className="text-sm mt-3" style={{ color: "var(--success)" }}>{msg}</p>}
       {err && <p className="text-sm mt-3" style={{ color: "var(--danger)" }}>{err}</p>}
+      {askVisibility && <RecruiterPrompt profile={profile} onProfile={onProfile} onDone={() => setAskVisibility(false)} />}
     </div>
   );
 }
@@ -368,7 +440,9 @@ function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfi
     try {
       const {
         has_resume, resume_filename, resume_uploaded_at, resume_parsed_by,
-        has_latex_resume, resume_latex_filename, resume_latex_uploaded_at, updated_at, ...editable
+        has_latex_resume, resume_latex_filename, resume_latex_uploaded_at, updated_at,
+        open_to_recruiters, // has its own switch (Job preferences / resume prompt); never resent from this form
+        ...editable
       } = draft;
       const years = editable.total_experience_years;
       onProfile(await careers.updateProfile({ ...editable, total_experience_years: years === "" ? null : years }));
