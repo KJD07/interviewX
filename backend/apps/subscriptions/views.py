@@ -33,6 +33,8 @@ from .models import PaymentOrder
 from .plans import (
     TOPUP_PACKS,
     amount_for,
+    billing_days,
+    billing_periods_for,
     plan_label,
     purchasable_plans,
     topup_amount_for,
@@ -82,9 +84,15 @@ def _settle_order(order_id, payment_id, payment_hash=""):
                 bonus_interviews=F("bonus_interviews") + order.topup_credits
             )
         else:
+            # Buying the plan you already have extends it instead of throwing
+            # away the days left (e.g. switching from monthly to yearly).
+            start = now
+            if (user.subscription_plan == order.plan and user.subscription_end_date
+                    and user.subscription_end_date > now):
+                start = user.subscription_end_date
             type(user).objects.filter(pk=user.pk).update(
                 subscription_plan=order.plan,
-                subscription_end_date=now + timedelta(days=30),
+                subscription_end_date=start + timedelta(days=billing_days(order.billing)),
                 interviews_this_month=0,
                 current_cycle_start=now,
             )
@@ -165,7 +173,7 @@ def _build_payu_payload(user, amount_paise: int, productinfo: str) -> dict:
 class CreateOrderView(APIView):
     """
     POST /api/subscriptions/create-order/
-    Body: {"plan": "pro" | "premium" | "max"}
+    Body: {"plan": "pro" | "premium" | "max", "billing"?: "monthly" | "yearly"}
     Creates a PayU transaction and returns hosted-checkout form fields.
     """
 
@@ -180,6 +188,13 @@ class CreateOrderView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        billing = request.data.get("billing") or "monthly"
+        if billing not in billing_periods_for(plan):
+            return Response(
+                {"detail": f"Invalid billing period. Choose one of: {', '.join(sorted(billing_periods_for(plan)))}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if not settings.PAYU_MERCHANT_KEY or not settings.PAYU_MERCHANT_SALT:
             return Response(
                 {"detail": "Payment gateway is not configured."},
@@ -188,7 +203,7 @@ class CreateOrderView(APIView):
 
         _reconcile_stuck_orders(request.user)
 
-        list_amount_paise = amount_for(plan)
+        list_amount_paise = amount_for(plan, billing)
         try:
             amount_paise, discount_percent, applied_code = _resolve_partner_pricing(
                 list_amount_paise,
@@ -200,7 +215,7 @@ class CreateOrderView(APIView):
         payload = _build_payu_payload(
             request.user,
             amount_paise,
-            f"EvaluLabs {plan_label(plan)} Plan — 1 Month",
+            f"EvaluLabs {plan_label(plan)} Plan — {'1 Year' if billing == 'yearly' else '1 Month'}",
         )
 
         PaymentOrder.objects.create(
@@ -211,12 +226,14 @@ class CreateOrderView(APIView):
             partner_code=applied_code,
             discount_percent=discount_percent,
             plan=plan,
+            billing=billing,
         )
 
         return Response(
             {
                 **payload,
                 "plan": plan,
+                "billing": billing,
                 "list_amount_paise": list_amount_paise,
                 "discount_percent": discount_percent,
                 "partner_code": applied_code,

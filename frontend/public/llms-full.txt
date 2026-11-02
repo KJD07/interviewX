@@ -8,8 +8,9 @@ web app. It is not Evalulab (evalulab.com), a cosmetics testing lab in Montreal.
 ## Candidate portal
 
 Free for candidates while the platform-free setting is on (the default). The
-only paid candidate option is ATS Unlimited, 199 INR per month, which removes
-the daily ATS check limit.
+only paid candidate option is ATS Unlimited, 199 INR per month or 1990 INR
+per year, which removes the daily ATS check and Match this JD limits (5 jobs a
+day each on the free account).
 
 - Profile: built once from an uploaded resume (one model call when configured,
   deterministic parsing otherwise), then edited by hand. Tabs for profile,
@@ -26,7 +27,7 @@ the daily ATS check limit.
   required. Skills and keywords 60, experience 15, job title 10, education 5,
   resume structure 10 (parts a posting does not mention are dropped and the
   rest re-weighted). Returns matched, implied and missing keywords and
-  suggestions. 15 checks per day free. An optional second-opinion model may
+  suggestions. Free on 5 jobs per day. An optional second-opinion model may
   run when configured; any failure falls back to the keyword result.
 - Apply kit: profile details as copy-ready fields next to the company's own
   application form, optionally in an always-on-top floating panel. EvaluLabs

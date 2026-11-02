@@ -26,6 +26,12 @@ class PaymentOrder(models.Model):
         blank=True,
         help_text="Plan this order is for: pro | premium | max. Blank for top-up orders.",
     )
+    billing = models.CharField(
+        max_length=10,
+        default="monthly",
+        blank=True,
+        help_text="monthly | yearly — how long a plan order's subscription runs. Ignored for top-ups.",
+    )
     topup_pack = models.CharField(
         max_length=20,
         blank=True,

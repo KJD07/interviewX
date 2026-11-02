@@ -9,6 +9,7 @@ Careers ATS check expressed as a graph (see core/graph.py).
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from apps.subscriptions.plans import ats_daily_limit
@@ -35,17 +36,32 @@ def _reply(body, status=200):
 # ATS check
 # ---------------------------------------------------------------------------
 
-def quota(user):
-    """(limit|None, used_today)"""
-    today = timezone.localdate()
-    used = ResumeCheck.objects.filter(user=user, created_at__date=today).count()
-    return ats_daily_limit(user), used
+def jobs_used_today(rows, job_id=None):
+    """(distinct jobs in today's `rows`, whether `job_id` is one of them).
+
+    The free cap counts jobs, not runs: re-checking a job you already checked
+    today is free. Rows whose job has since closed (job=NULL) each count once.
+    """
+    today = rows.filter(created_at__date=timezone.localdate())
+    agg = today.aggregate(jobs=Count("job_id", distinct=True), orphans=Count("pk", filter=Q(job__isnull=True)))
+    used = agg["jobs"] + agg["orphans"]
+    return used, bool(job_id) and today.filter(job_id=job_id).exists()
+
+
+def quota(user, job_id=None):
+    """(limit|None, jobs_used_today, job_id_already_used_today)"""
+    used, seen = jobs_used_today(ResumeCheck.objects.filter(user=user), job_id)
+    return ats_daily_limit(user), used, seen
+
+
+def over_quota(limit, used, seen):
+    return limit is not None and used >= limit and not seen
 
 
 def _limit_reply(limit, used):
     return _reply(
-        {"detail": f"Daily limit of {limit} resume checks reached. Get ATS Unlimited (₹199/month) "
-                   f"for unlimited checks.",
+        {"detail": f"You've checked {limit} jobs today, the free daily limit. Get ATS Unlimited "
+                   f"(₹199/month or ₹1,990/year) for unlimited checks.",
          "code": "ats_daily_limit", "ats_quota": {"limit": limit, "used": used}},
         429,
     )
@@ -86,8 +102,8 @@ def _ats_keyword_score(state):
 
 def _quota_precheck(state):
     # Cheap un-locked pre-check so over-quota users never trigger a paid Jev call.
-    limit, used = quota(state["user"])
-    if limit is not None and used >= limit:
+    limit, used, seen = quota(state["user"], state["job"].pk)
+    if over_quota(limit, used, seen):
         return _limit_reply(limit, used)
 
 
@@ -111,14 +127,14 @@ def _save(state):
     # Serialise per user so parallel requests can't slip past the daily cap.
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=state["user"].pk)
-        limit, used = quota(user)
-        if limit is not None and used >= limit:
+        limit, used, seen = quota(user, job.pk)
+        if over_quota(limit, used, seen):
             return _limit_reply(limit, used)
         ResumeCheck.objects.create(
             user=user, job=job, ats_score=result["ats_score"],
             matched_keywords=result["matched_keywords"], missing_keywords=result["missing_keywords"],
         )
-    result["ats_quota"] = {"limit": limit, "used": used + 1}
+    result["ats_quota"] = {"limit": limit, "used": used if seen else used + 1}
     return _reply(result)
 
 

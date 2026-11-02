@@ -1,4 +1,4 @@
-import { ATS_FREE_DAILY_LIMIT, ATS_UNLIMITED_LABEL, PLANS } from "@/lib/plans";
+import { ATS_FREE_DAILY_LIMIT, ATS_UNLIMITED_LABEL, ATS_UNLIMITED_YEARLY_RUPEES, PLANS, TAILOR_FREE_DAILY_LIMIT } from "@/lib/plans";
 
 /** Visible homepage FAQ copy. JSON-LD on the server page must use this same list. */
 export const HOME_FAQS = [
@@ -9,7 +9,7 @@ export const HOME_FAQS = [
   },
   {
     question: "Is EvaluLabs free?",
-    answer: `Yes. Everything for candidates is free, with no card needed: live jobs, the application tracker, role practice, ${PLANS.max.monthlyLimit} AI mock interviews a month with full scoring and insights, and ${ATS_FREE_DAILY_LIMIT} ATS resume checks a day. The only paid option is ${ATS_UNLIMITED_LABEL} at ₹${PLANS.pro.priceRupees} a month, which removes the daily ATS check limit.`,
+    answer: `Yes. Everything for candidates is free, with no card needed: live jobs, the application tracker, role practice, ${PLANS.max.monthlyLimit} AI mock interviews a month with full scoring and insights, and ATS resume checks and Match this JD on ${ATS_FREE_DAILY_LIMIT} jobs a day each. The only paid option is ${ATS_UNLIMITED_LABEL} at ₹${PLANS.pro.priceRupees} a month or ₹${ATS_UNLIMITED_YEARLY_RUPEES.toLocaleString("en-IN")} a year, which removes both daily limits.`,
   },
   {
     question: "Where do the jobs on EvaluLabs come from?",
