@@ -322,6 +322,7 @@ export const Backdrop: React.FC = () => (
 );
 
 export const TOTAL_FEATURES = 13;
+export const CARD_SCALE = 0.8;
 
 /** Row of progress dots; the current one is a long olive pill. */
 export const Dots: React.FC<{ index: number }> = ({ index }) => {
@@ -404,16 +405,19 @@ export const FeatureShell: React.FC<{
           {kicker}
         </div>
       </div>
+      {/* Product mock, designed at 920x960 and scaled down so the presenter fits below. */}
       <div
         style={{
           position: "absolute",
-          top: 470,
+          top: 452,
           left: 80,
           right: 80,
           height: 960,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          scale: String(CARD_SCALE),
+          transformOrigin: "50% 0%",
         }}
       >
         {children}

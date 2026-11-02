@@ -1,14 +1,12 @@
 import React from "react";
-import { AbsoluteFill, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Sequence, staticFile } from "remotion";
 import { Audio } from "@remotion/media";
-import { Captions, Footer } from "./Captions";
+import { Captions } from "./Captions";
+import { Presenter } from "./Presenter";
 import { SCENES } from "./scenes";
-import { FPS } from "./theme";
 import { OUTRO_START, sceneFrames } from "./timing";
 
 export const PortalFeaturesReel: React.FC = () => {
-  const frame = useCurrentFrame();
-  const t = frame / FPS;
   return (
     <AbsoluteFill style={{ backgroundColor: "#F2F0EA" }}>
       {SCENES.map((s, i) => {
@@ -20,7 +18,7 @@ export const PortalFeaturesReel: React.FC = () => {
           </Sequence>
         );
       })}
-      {t > 6 && t < OUTRO_START ? <Footer /> : null}
+      <Presenter />
       <Captions hideAfter={OUTRO_START} />
       <Audio src={staticFile("vo/voiceover.mp3")} />
     </AbsoluteFill>

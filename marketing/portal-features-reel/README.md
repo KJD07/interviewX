@@ -6,6 +6,14 @@ with the narrator, word-by-word captions and a progress-dot row up top. Colors a
 site (`frontend/src/app/globals.css`: warm page, ink, olive accent; Bricolage Grotesque, Instrument
 Sans/Serif, JetBrains Mono, bundled in `public/fonts`).
 
+**Presenter** (`src/Presenter.tsx`): an original cartoon character in an olive EvaluLabs hoodie stands
+at the bottom of every scene, drawn in SVG. The mouth is lip-synced from the voiceover word timings
+(`words.raw.json`, one open/close per ~syllable). The character blinks, bobs and tilts while talking,
+raises the eyebrows on each new gesture, and blends between poses (`POSES`: point up left/right,
+open palms, present, explain, wave, thumbs-up), two per scene, scheduled in `SCENE_GESTURES` and
+placed on the narration. To leave room for the character, feature cards render at
+`CARD_SCALE` (0.8), and captions sit as a lower-third banner over the character's chest.
+
 | # | Scene | Feature |
 |---|---|---|
 | — | Intro | "13 ways to land your perfect job", free candidate portal |

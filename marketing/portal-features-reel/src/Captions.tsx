@@ -22,12 +22,10 @@ export const Captions: React.FC<{ hideAfter: number }> = ({ hideAfter }) => {
     <div
       style={{
         position: "absolute",
-        left: 70,
-        right: 70,
-        top: 1490,
-        height: 230,
+        left: 60,
+        right: 60,
+        top: 1762,
         display: "flex",
-        alignItems: "center",
         justifyContent: "center",
       }}
     >
@@ -35,12 +33,18 @@ export const Captions: React.FC<{ hideAfter: number }> = ({ hideAfter }) => {
         style={{
           fontFamily: display,
           fontWeight: 800,
-          fontSize: 66,
-          lineHeight: 1.15,
+          fontSize: 50,
+          lineHeight: 1.18,
           textAlign: "center",
-          letterSpacing: -1,
+          letterSpacing: -0.5,
           opacity: enter,
           translate: `0px ${(1 - enter) * 16}px`,
+          background: "rgba(255,255,255,0.95)",
+          border: `3px solid ${C.ink}`,
+          borderRadius: 30,
+          padding: "12px 28px",
+          boxShadow: "0 18px 40px rgba(12,12,11,0.18)",
+          maxWidth: 960,
         }}
       >
         {chunk.words.map((w, k) => {

@@ -1,23 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { C, body, display, pop, prog, serif } from "../theme";
-import { Backdrop, Icon, IconName } from "../ui/kit";
-
-const FEATURE_ICONS: IconName[] = [
-  "doc",
-  "briefcase",
-  "search",
-  "sliders",
-  "target",
-  "gauge",
-  "sparkle",
-  "clipboard",
-  "list",
-  "code",
-  "mic",
-  "star",
-  "chart",
-];
+import { Backdrop } from "../ui/kit";
 
 export const Wordmark: React.FC<{ size?: number }> = ({ size = 56 }) => (
   <div style={{ display: "flex", alignItems: "center", gap: size * 0.3, justifyContent: "center" }}>
@@ -108,59 +92,6 @@ export const IntroScene: React.FC = () => {
           candidate portal
         </div>
       </div>
-      <div
-        style={{
-          position: "absolute",
-          top: 1070,
-          left: 130,
-          right: 130,
-          display: "grid",
-          gridTemplateColumns: "repeat(5, 1fr)",
-          gap: 24,
-          justifyItems: "center",
-        }}
-      >
-        {FEATURE_ICONS.map((ic, i) => (
-          <div
-            key={ic}
-            style={{
-              width: 128,
-              height: 128,
-              borderRadius: 34,
-              background: C.surface,
-              border: `2px solid ${C.line}`,
-              boxShadow: "0 16px 30px rgba(12,12,11,0.08)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              position: "relative",
-              ...pop(f, 92 + i * 3, 14, 30),
-            }}
-          >
-            <Icon name={ic} size={58} color={i % 3 === 0 ? C.olive : C.ink} />
-            <span
-              style={{
-                position: "absolute",
-                top: -12,
-                right: -12,
-                fontFamily: body,
-                fontWeight: 700,
-                fontSize: 22,
-                color: C.page,
-                background: C.ink,
-                borderRadius: 999,
-                minWidth: 40,
-                height: 40,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {i + 1}
-            </span>
-          </div>
-        ))}
-      </div>
     </AbsoluteFill>
   );
 };
@@ -215,7 +146,7 @@ export const OutroScene: React.FC = () => {
       <div
         style={{
           position: "absolute",
-          top: 1480,
+          top: 1230,
           left: 0,
           right: 0,
           display: "flex",
