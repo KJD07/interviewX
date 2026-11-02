@@ -14,10 +14,10 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.companies.models import InterviewQuestion
-from apps.subscriptions.plans import effective_plan
+from apps.subscriptions.plans import effective_plan, tailor_daily_limit
 
 from . import feeds, latex_resume, search
-from .graphs import quota, run_ats_check
+from .graphs import jobs_used_today, over_quota, quota, run_ats_check
 from .matching import candidate_filter, match_score, signals_for
 from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnapshot, SavedJob, TailoredResume
 from .practice import score_answer
@@ -208,7 +208,8 @@ class JobListView(APIView):
 
         saved, applied = _tracking(request.user, [j.id for _, j in page_rows])
         state = JobFeedState.objects.filter(pk=1).first()
-        limit, used = quota(request.user)
+        limit, used, _ = quota(request.user)
+        tailor_limit, tailor_used, _ = tailor_quota(request.user)
         return Response({
             "results": [job_dict(j, saved=j.id in saved, application=applied.get(j.id), match=m, stack_more=more.get(_stack_key(j), 0))
                         for m, j in page_rows],
@@ -221,6 +222,7 @@ class JobListView(APIView):
                       "india_companies": state.india_companies_count if state else 0},
             "has_profile": sig.usable,
             "ats_quota": {"limit": limit, "used": used},
+            "tailor_quota": {"limit": tailor_limit, "used": tailor_used},
         })
 
 
@@ -564,6 +566,21 @@ def _score_summary(result):
     return {k: result.get(k) for k in ("ats_score", "breakdown", "matched_keywords", "missing_keywords")}
 
 
+def tailor_quota(user, job_id=None):
+    """(limit|None, jobs_used_today, job_id_already_used_today) for Match this JD."""
+    used, seen = jobs_used_today(TailoredResume.objects.filter(user=user), job_id)
+    return tailor_daily_limit(user), used, seen
+
+
+def _tailor_limit_response(limit, used):
+    return Response(
+        {"detail": f"You've matched your resume to {limit} jobs today, the free daily limit. Get ATS Unlimited "
+                   f"(₹199/month or ₹1,990/year) for unlimited Match this JD.",
+         "code": "tailor_daily_limit", "tailor_quota": {"limit": limit, "used": used}},
+        status=status.HTTP_429_TOO_MANY_REQUESTS,
+    )
+
+
 class TailorResumeView(APIView):
     """POST {confirmed_skills?: [...]}: a copy of the profile's LaTeX resume
     tailored to this posting, scored before/after. Deterministic, free."""
@@ -580,6 +597,9 @@ class TailorResumeView(APIView):
         job = Job.objects.filter(pk=job_id).first()
         if not job:
             return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+        limit, used, seen = tailor_quota(request.user, job.pk)
+        if over_quota(limit, used, seen):  # cheap pre-check before the tailoring work
+            return _tailor_limit_response(limit, used)
         feeds.ensure_description(job)
         confirmed = request.data.get("confirmed_skills") or []
         if not isinstance(confirmed, list):
@@ -597,13 +617,23 @@ class TailorResumeView(APIView):
             "confirmable": result["confirmable"], "unchanged_reasons": result["unchanged_reasons"],
             "layout": result["layout"], "suggested_summary": result["suggested_summary"],
         }
-        row = TailoredResume.objects.create(
-            user=request.user, job=job, latex=result["latex"], original_score=result["before"]["ats_score"],
-            tailored_score=result["after"]["ats_score"], report=report, **JobSnapshot.snapshot_of(job))
-        stale = TailoredResume.objects.filter(user=request.user).values_list("pk", flat=True)[TailoredResume.KEEP_PER_USER:]
+        # Serialise per user so parallel requests can't slip past the daily cap.
+        with transaction.atomic():
+            user = type(request.user).objects.select_for_update().get(pk=request.user.pk)
+            limit, used, seen = tailor_quota(user, job.pk)
+            if over_quota(limit, used, seen):
+                return _tailor_limit_response(limit, used)
+            row = TailoredResume.objects.create(
+                user=user, job=job, latex=result["latex"], original_score=result["before"]["ats_score"],
+                tailored_score=result["after"]["ats_score"], report=report, **JobSnapshot.snapshot_of(job))
+        # Today's rows are the daily-quota ledger, so only older ones are pruned.
+        stale = (TailoredResume.objects.filter(user=request.user)
+                 .exclude(created_at__date=timezone.localdate())
+                 .values_list("pk", flat=True)[TailoredResume.KEEP_PER_USER:])
         TailoredResume.objects.filter(pk__in=list(stale)).delete()
         return Response({"id": row.id, "job_id": job.id, "title": row.title, "company": row.company,
-                         "pdf_available": bool(latex_resume.pdflatex_path()), "created_at": row.created_at, **report},
+                         "pdf_available": bool(latex_resume.pdflatex_path()), "created_at": row.created_at,
+                         "tailor_quota": {"limit": limit, "used": used if seen else used + 1}, **report},
                         status=status.HTTP_201_CREATED)
 
 

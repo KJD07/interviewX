@@ -618,18 +618,36 @@ class CareersAPITests(TestCase):
         make_job(title="Chef", description="cook", company="Diner")
         r = self.c.get("/api/careers/jobs/?q=python")
         self.assertEqual(r.data["count"], 1)
-        self.assertEqual(r.data["ats_quota"], {"limit": 15, "used": 0})
+        self.assertEqual(r.data["ats_quota"], {"limit": 5, "used": 0})
+        self.assertEqual(r.data["tailor_quota"], {"limit": 5, "used": 0})
 
     def test_resume_check_and_daily_cap(self):
         url = f"/api/careers/jobs/{self.job.id}/resume-check/"
         r = self.c.post(url, {"resume_text": RESUME}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertIn("docker", r.data["missing_keywords"])
-        for _ in range(14):
-            self.assertEqual(self.c.post(url, {"resume_text": RESUME}, format="json").status_code, 200)
-        r = self.c.post(url, {"resume_text": RESUME}, format="json")
+        self.assertEqual(r.data["ats_quota"], {"limit": 5, "used": 1})
+        others = [make_job(company=f"Co{i}") for i in range(4)]
+        for job in others:
+            r = self.c.post(f"/api/careers/jobs/{job.id}/resume-check/", {"resume_text": RESUME}, format="json")
+            self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["ats_quota"], {"limit": 5, "used": 5})
+        # A 6th job is over the free cap...
+        r = self.c.post(f"/api/careers/jobs/{make_job(company='Six').id}/resume-check/",
+                        {"resume_text": RESUME}, format="json")
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.data["code"], "ats_daily_limit")
+        # ...but re-checking a job already checked today is still allowed.
+        r = self.c.post(url, {"resume_text": RESUME}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["ats_quota"], {"limit": 5, "used": 5})
+
+    def test_yesterdays_checks_dont_count(self):
+        for i in range(5):
+            ResumeCheck.objects.create(user=self.user, job=make_job(company=f"Old{i}"), ats_score=50)
+        ResumeCheck.objects.update(created_at=timezone.now() - timedelta(days=1))
+        r = self.c.post(f"/api/careers/jobs/{self.job.id}/resume-check/", {"resume_text": RESUME}, format="json")
+        self.assertEqual(r.status_code, 200)
 
     def test_paid_plan_unlimited(self):
         self.user.subscription_plan = "pro"
@@ -772,8 +790,8 @@ class JevTests(TestCase):
 
     @override_settings(TYPESAFE_API_KEY="k")
     def test_over_quota_user_never_triggers_jev(self):
-        for _ in range(15):
-            ResumeCheck.objects.create(user=self.user, job=self.job, ats_score=1)
+        for i in range(5):  # the cap counts distinct jobs, not runs
+            ResumeCheck.objects.create(user=self.user, job=make_job(company=f"Used{i}"), ats_score=1)
         with mock.patch("apps.careers.jev.httpx.post") as post:
             r = self.c.post(self.url, {"resume_text": RESUME}, format="json")
         self.assertEqual(r.status_code, 429)
@@ -819,8 +837,8 @@ class ATSGraphPathTests(TestCase):
 
     @override_settings(TYPESAFE_API_KEY="k")
     def test_over_quota_ends_before_jev(self):
-        for _ in range(15):
-            ResumeCheck.objects.create(user=self.user, job=self.job, ats_score=1)
+        for i in range(5):  # the cap counts distinct jobs, not runs
+            ResumeCheck.objects.create(user=self.user, job=make_job(company=f"Used{i}"), ats_score=1)
         with mock.patch("apps.careers.jev.httpx.post") as post:
             code, body, p = self._run()
         self.assertEqual((code, p[-1]), (429, "quota_precheck"))
@@ -1458,7 +1476,40 @@ class TailorAPITests(TestCase):
         CandidateProfile.objects.create(user=self.user, resume_latex=LATEX_RESUME)
         for _ in range(TailoredResume.KEEP_PER_USER + 2):
             self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
-        self.assertEqual(TailoredResume.objects.filter(user=self.user).count(), TailoredResume.KEEP_PER_USER)
+        # Today's rows are the daily-quota ledger, so they're kept; older ones are trimmed.
+        TailoredResume.objects.update(created_at=timezone.now() - timedelta(days=1))
+        self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {}, format="json")
+        rows = TailoredResume.objects.filter(user=self.user)
+        self.assertEqual(rows.count(), TailoredResume.KEEP_PER_USER + 1)
+
+    @mock.patch("apps.careers.latex_resume.pdflatex_path", return_value=None)
+    def test_daily_cap_counts_jobs(self, _):
+        CandidateProfile.objects.create(user=self.user, resume_latex=LATEX_RESUME)
+        jobs = [self.job] + [make_job(title="Backend Engineer", company=f"Co{i}", description=TAILOR_JD)
+                             for i in range(4)]
+        for job in jobs:
+            r = self.client.post(f"/api/careers/jobs/{job.id}/tailor-resume/", {}, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["tailor_quota"], {"limit": 5, "used": 5})
+        extra = make_job(title="Backend Engineer", company="Six", description=TAILOR_JD)
+        r = self.client.post(f"/api/careers/jobs/{extra.id}/tailor-resume/", {}, format="json")
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.data["code"], "tailor_daily_limit")
+        # Re-running on a job already matched today is free.
+        r = self.client.post(f"/api/careers/jobs/{self.job.id}/tailor-resume/", {"confirmed_skills": ["redis"]},
+                             format="json")
+        self.assertEqual(r.status_code, 201)
+
+    @mock.patch("apps.careers.latex_resume.pdflatex_path", return_value=None)
+    def test_ats_unlimited_has_no_tailor_cap(self, _):
+        self.user.subscription_plan = "pro"
+        self.user.save()
+        CandidateProfile.objects.create(user=self.user, resume_latex=LATEX_RESUME)
+        for i in range(6):
+            job = make_job(title="Backend Engineer", company=f"Co{i}", description=TAILOR_JD)
+            r = self.client.post(f"/api/careers/jobs/{job.id}/tailor-resume/", {}, format="json")
+            self.assertEqual(r.status_code, 201)
+        self.assertIsNone(r.data["tailor_quota"]["limit"])
 
 
 class OpenToRecruitersProfileTests(TestCase):

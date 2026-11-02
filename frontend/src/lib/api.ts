@@ -758,8 +758,11 @@ export interface PayUCheckoutResponse {
   currency: string;
 }
 
+export type BillingPeriod = "monthly" | "yearly";
+
 export interface CreateOrderResponse extends PayUCheckoutResponse {
   plan: string;
+  billing: BillingPeriod;
 }
 
 export interface CreateTopupOrderResponse extends PayUCheckoutResponse {
@@ -768,11 +771,12 @@ export interface CreateTopupOrderResponse extends PayUCheckoutResponse {
 }
 
 export const subscriptions = {
-  createOrder: (plan: "pro" | "premium" | "max", partnerCode?: string) =>
+  createOrder: (plan: "pro" | "premium" | "max", partnerCode?: string, billing: BillingPeriod = "monthly") =>
     request<CreateOrderResponse>("/api/subscriptions/create-order/", {
       method: "POST",
       body: JSON.stringify({
         plan,
+        billing,
         ...(partnerCode ? { partner_code: partnerCode } : {}),
       }),
     }),
@@ -1115,6 +1119,8 @@ export const reviews = {
 export { API_URL };
 // ── Careers: live jobs, ATS resume check, practice ─────────────────────────────
 
+// Free accounts get a daily number of *jobs* (re-running on a job already
+// used today is free); ATS Unlimited removes the cap.
 export interface AtsQuota {
   limit: number | null; // null = unlimited
   used: number;
@@ -1174,6 +1180,7 @@ export interface JobListResponse {
   stats: { jobs: number; companies: number; india_jobs: number; india_companies: number };
   has_profile: boolean;
   ats_quota: AtsQuota;
+  tailor_quota: AtsQuota; // "Match this JD" jobs used today
 }
 
 export interface ExperienceEntry { title: string; company: string; location: string; start: string; end: string; description: string }
@@ -1243,6 +1250,7 @@ export interface TailoredResumeResult {
   // Compiled-PDF check (null when the server can't compile): same page count, every word readable.
   layout: { verified: boolean; pages_before: number; pages_after: number; words_checked: number; unreadable: string[] } | null;
   suggested_summary: string; // set when the resume has no summary section to name the role in
+  tailor_quota: AtsQuota;
 }
 
 export interface TrackedJob {

@@ -68,8 +68,8 @@ export const PAID_PLAN_IDS: PlanId[] = ["pro", "premium", "max"];
 
 // ── Free platform ────────────────────────────────────────────────────────────
 // Mirrors backend settings.PLATFORM_FREE: every candidate gets the Max tier
-// for free and the only thing sold is ₹199/mo "ATS Unlimited" (the `pro`
-// plan, relabelled — see plan_label() in plans.py). Logged-in pages should
+// for free and the only thing sold is "ATS Unlimited" — ₹199/month or
+// ₹1,990/year (the `pro` plan, relabelled — see plan_label() in plans.py). Logged-in pages should
 // prefer `user.platform_free` from /me; this env default covers logged-out
 // pages like /pricing.
 export const PLATFORM_FREE_DEFAULT = process.env.NEXT_PUBLIC_PLATFORM_FREE !== "false";
@@ -79,7 +79,12 @@ export function isPlatformFree(user?: { platform_free?: boolean } | null): boole
 }
 
 export const ATS_UNLIMITED_LABEL = "ATS Unlimited";
-export const ATS_FREE_DAILY_LIMIT = 15;
+// Free daily caps count jobs (re-running on a job already used today is free).
+// Mirrors ATS_FREE_DAILY_LIMIT / TAILOR_FREE_DAILY_LIMIT in plans.py.
+export const ATS_FREE_DAILY_LIMIT = 5;
+export const TAILOR_FREE_DAILY_LIMIT = 5;
+// Mirrors YEARLY_AMOUNT_PAISE["pro"] in plans.py.
+export const ATS_UNLIMITED_YEARLY_RUPEES = 1990;
 
 export const FREE_PLATFORM_FEATURES = [
   "All companies, roles & skills",
@@ -87,12 +92,15 @@ export const FREE_PLATFORM_FEATURES = [
   "Full dashboard, history & AI topic insights",
   "Typed practice with instant scoring",
   "Live jobs, refreshed every 5 hours",
-  `${ATS_FREE_DAILY_LIMIT} ATS resume checks / day`,
+  `ATS resume check on ${ATS_FREE_DAILY_LIMIT} jobs / day`,
+  `Match this JD on ${TAILOR_FREE_DAILY_LIMIT} jobs / day`,
 ];
 
 export const ATS_UNLIMITED_FEATURES = [
   "Everything in Free",
-  "Unlimited ATS resume checks against live jobs",
+  "Unlimited ATS resume checks on every live job",
+  "Unlimited Match this JD tailored resumes",
+  "Re-check as often as you edit your resume",
 ];
 
 export function planLabel(plan: PlanId, platformFree: boolean): string {

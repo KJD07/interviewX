@@ -85,7 +85,29 @@ def monthly_limit_for(plan: str):
     return PLANS.get(plan, PLANS["free"])["monthly_limit"]
 
 
-def amount_for(plan: str):
+# ---------------------------------------------------------------------------
+# Billing periods
+# ---------------------------------------------------------------------------
+# Every plan is sold monthly; plans listed in YEARLY_AMOUNT_PAISE can also be
+# bought for a year up front.
+BILLING_DAYS = {"monthly": 30, "yearly": 365}
+
+YEARLY_AMOUNT_PAISE = {
+    "pro": 199000,  # ₹1,990 / year (ATS Unlimited) — two months free vs monthly
+}
+
+
+def billing_periods_for(plan: str) -> set:
+    return {"monthly", "yearly"} if plan in YEARLY_AMOUNT_PAISE else {"monthly"}
+
+
+def billing_days(billing: str) -> int:
+    return BILLING_DAYS.get(billing, BILLING_DAYS["monthly"])
+
+
+def amount_for(plan: str, billing: str = "monthly"):
+    if billing == "yearly":
+        return YEARLY_AMOUNT_PAISE[plan]
     return PLANS[plan]["amount_paise"]
 
 
@@ -146,9 +168,13 @@ def plan_limit_message(user, limit) -> str:
 # Resume-vs-job ATS checks (Live Jobs)
 # ---------------------------------------------------------------------------
 # Checks are local keyword matching (zero marginal cost), so the cap exists
-# for fairness / abuse control and as the upsell: Pro (₹199/mo) and above
-# are unlimited, everyone else gets ATS_FREE_DAILY_LIMIT per day.
-ATS_FREE_DAILY_LIMIT = 15
+# for fairness / abuse control and as the upsell: ATS Unlimited (₹199/month or
+# ₹1,990/year) and above are unlimited; everyone else can run the ATS check on
+# ATS_FREE_DAILY_LIMIT jobs a day and "Match this JD" on
+# TAILOR_FREE_DAILY_LIMIT jobs a day. Re-running either on a job already used
+# today doesn't use up another one.
+ATS_FREE_DAILY_LIMIT = 5
+TAILOR_FREE_DAILY_LIMIT = 5
 
 
 def has_unlimited_ats(user) -> bool:
@@ -160,6 +186,11 @@ def has_unlimited_ats(user) -> bool:
 def ats_daily_limit(user):
     """None = unlimited."""
     return None if has_unlimited_ats(user) else ATS_FREE_DAILY_LIMIT
+
+
+def tailor_daily_limit(user):
+    """Daily "Match this JD" jobs. None = unlimited."""
+    return None if has_unlimited_ats(user) else TAILOR_FREE_DAILY_LIMIT
 
 
 def purchasable_plans() -> set:

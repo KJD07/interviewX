@@ -26,7 +26,7 @@ company for cosmetics based in Montreal.
   location, work mode, experience and a profile match score.
 - ATS resume check against any job: score breakdown (skills and keywords,
   experience, job title, education, structure), matched, implied and missing
-  keywords, and suggestions. 15 checks a day free.
+  keywords, and suggestions. Free on 5 jobs a day.
 - Apply kit: profile details as copy-ready fields beside the company's own
   application form. EvaluLabs does not submit applications.
 - Application tracker with status and notes, saved jobs, and manual entries.
@@ -68,9 +68,9 @@ company for cosmetics based in Montreal.
 
 - Free for candidates, no card required: live jobs, profile, tracker, role
   practice, 50 AI mock interviews a month with scoring and topic insights, and
-  15 ATS resume checks a day.
-- ATS Unlimited (₹199 per month) removes the daily ATS check limit. It is the
-  only paid candidate option.
+  ATS resume checks and Match this JD on 5 jobs a day each.
+- ATS Unlimited (₹199 per month or ₹1,990 per year) removes both daily limits.
+  It is the only paid candidate option.
 - Institutional sponsorships: colleges and companies can grant a plan to
   everyone on their email domain, with a per-cycle interview limit they set.
 

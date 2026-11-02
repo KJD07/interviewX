@@ -30,7 +30,7 @@ const PORTAL_FEATURES = [
   {
     n: "03",
     title: "Free ATS resume check",
-    body: `Check your resume against any job. See the score breakdown, the keywords you match, the ones you're missing and what to add. ${ATS_FREE_DAILY_LIMIT} checks a day, free.`,
+    body: `Check your resume against any job. See the score breakdown, the keywords you match, the ones you're missing and what to add. ${ATS_FREE_DAILY_LIMIT} jobs a day, free.`,
     highlight: true,
   },
   {
@@ -82,7 +82,7 @@ const STEPS = [
 
 const STATS = [
   { label: "Live jobs from", value: "1,100+ career boards" },
-  { label: "ATS resume checks", value: `${ATS_FREE_DAILY_LIMIT} free every day` },
+  { label: "ATS resume checks", value: `${ATS_FREE_DAILY_LIMIT} jobs free every day` },
   { label: "AI mock interviews", value: `${PLANS.max.monthlyLimit} a month` },
   { label: "Price for candidates", value: "₹0 — no card needed" },
 ];

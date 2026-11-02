@@ -162,7 +162,10 @@ function ExperienceRange({ min, max, onCommit }: { min: number; max: number; onC
   );
 }
 
-function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: (q: AtsQuota) => void }) {
+// kind "tailor" = Match this JD; default = ATS check.
+type QuotaHandler = (q: AtsQuota, kind?: "tailor") => void;
+
+function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: QuotaHandler }) {
   const hasProfileResume = !!profile?.has_resume;
   // null = follow the profile, which may still be loading when a shared job
   // link opens this panel; only an explicit click pins the choice.
@@ -306,9 +309,10 @@ function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePro
 }
 
 // "Match this JD": a tailored copy of the profile's LaTeX resume for this posting (rule-based, free).
-function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | null }) {
+function TailorPanel({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: QuotaHandler }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [limitHit, setLimitHit] = useState(false);
   const [result, setResult] = useState<TailoredResumeResult | null>(null);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const [addSummary, setAddSummary] = useState(false);
@@ -331,13 +335,16 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
     setBusy(true);
     setError("");
     try {
+      setLimitHit(false);
       const r = await careers.tailorResume(job.id, skills, summary);
       setResult(r);
+      onQuota(r.tailor_quota, "tailor");
       setRanWithSummary(summary);
       setConfirmed(skills.filter((s) => r.confirmable.some((c) => c.skill === s)));
       trackEvent("resume_tailored", { job_id: job.id, before: r.before.ats_score, after: r.after.ats_score, confirmed: skills.length });
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : "Something went wrong.");
+      setLimitHit(e instanceof ApiError && e.code === "tailor_daily_limit");
     } finally {
       setBusy(false);
     }
@@ -375,7 +382,17 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
       <button onClick={() => run(confirmed, addSummary)} disabled={busy} className="btn btn-primary btn-sm w-full sm:w-auto">
         {busy ? "Tailoring…" : result ? (pending ? "Update" : "Run again") : "Match this JD"}
       </button>
-      {error && <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
+      {error && (
+        <p className="text-sm" style={{ color: "var(--danger)" }}>
+          {error}
+          {limitHit && (
+            <>
+              {" "}
+              <Link href="/pricing" className="underline font-medium">See ATS Unlimited →</Link>
+            </>
+          )}
+        </p>
+      )}
       {result && (
         <div className="space-y-3 pt-1">
           <div className="ui-card p-4">
@@ -472,7 +489,7 @@ function TailorPanel({ job, profile }: { job: Job; profile: CandidateProfile | n
   );
 }
 
-function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: (q: AtsQuota) => void }) {
+function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: QuotaHandler }) {
   const [description, setDescription] = useState<string | null>(job.description ?? null);
 
   useEffect(() => {
@@ -500,7 +517,7 @@ function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidatePro
       </div>
       <div className="lg:sticky lg:top-6 space-y-4">
         <CheckPanel job={job} profile={profile} onQuota={onQuota} />
-        <TailorPanel job={job} profile={profile} />
+        <TailorPanel job={job} profile={profile} onQuota={onQuota} />
       </div>
     </div>
   );
@@ -520,7 +537,7 @@ function JobCard({
   onToggle: () => void;
   onChange: (j: Job) => void;
   profile: CandidateProfile | null;
-  onQuota: (q: AtsQuota) => void;
+  onQuota: QuotaHandler;
   onSeeAll?: (job: Job) => void; // opens every posting of this role (shown when more are stacked behind the card)
 }) {
   const [copied, setCopied] = useState(false);
@@ -644,6 +661,8 @@ export default function JobsPage() {
   const [count, setCount] = useState(0);
   const [filters, setFilters] = useState<JobFilters>({ page: 1, sort: "match", region: "india", best_match: true });
   const [quota, setQuota] = useState<AtsQuota | null>(null);
+  const [tailorQuota, setTailorQuota] = useState<AtsQuota | null>(null);
+  const onQuota: QuotaHandler = useCallback((q, kind) => (kind === "tailor" ? setTailorQuota(q) : setQuota(q)), []);
   const [meta, setMeta] = useState<{ refreshed: string | null; refreshing: boolean; jobs: number; companies: number; hasProfile: boolean; sort: string; relaxed: boolean }>(
     { refreshed: null, refreshing: false, jobs: 0, companies: 0, hasProfile: true, sort: "match", relaxed: false }
   );
@@ -660,6 +679,7 @@ export default function JobsPage() {
       setJobs(r.results);
       setCount(r.count);
       setQuota(r.ats_quota);
+      setTailorQuota(r.tailor_quota ?? null);
       const india = filters.region === "india";
       setMeta({
         refreshed: r.last_refreshed_at, refreshing: r.refreshing,
@@ -736,8 +756,11 @@ export default function JobsPage() {
                     quota.limit === null ? (
                       <span className="tag tag-success">Unlimited ATS checks</span>
                     ) : (
-                      <Link href="/pricing" className="tag hover:underline" title="ATS Unlimited (₹199/mo) removes the cap">
-                        {Math.max(0, quota.limit - quota.used)} of {quota.limit} ATS checks left today
+                      <Link href="/pricing" className="tag hover:underline" title="ATS Unlimited (₹199/mo or ₹1,990/yr) removes the cap">
+                        {Math.max(0, quota.limit - quota.used)} of {quota.limit} ATS checks
+                        {tailorQuota && tailorQuota.limit !== null &&
+                          ` · ${Math.max(0, tailorQuota.limit - tailorQuota.used)} of ${tailorQuota.limit} JD matches`}{" "}
+                        left today
                       </Link>
                     )
                   )}
@@ -748,14 +771,20 @@ export default function JobsPage() {
               }
             />
 
-            {quota && quota.limit !== null && quota.used >= quota.limit && (
+            {((quota && quota.limit !== null && quota.used >= quota.limit) ||
+              (tailorQuota && tailorQuota.limit !== null && tailorQuota.used >= tailorQuota.limit)) && (
               <Notice
                 tone="warn"
-                title="You've used today's free ATS checks"
+                title={
+                  quota && quota.limit !== null && quota.used >= quota.limit
+                    ? `You've used today's ${quota.limit} free ATS checks`
+                    : `You've used today's ${tailorQuota?.limit} free JD matches`
+                }
                 className="mb-4"
                 action={<Link href="/pricing" className="btn btn-primary btn-sm">ATS Unlimited · ₹199/mo</Link>}
               >
-                They reset tomorrow, or remove the cap with ATS Unlimited.
+                You can still re-run jobs you&apos;ve already used today. New jobs reset tomorrow, or remove the cap with
+                ATS Unlimited (₹199/month or ₹1,990/year).
               </Notice>
             )}
 
@@ -884,11 +913,11 @@ export default function JobsPage() {
               {loading && !jobs.length && [1, 2, 3, 4].map((n) => <JobCardSkeleton key={n} />)}
               {shared && (
                 <JobCard job={shared} open={open === shared.id} onToggle={() => setOpen(open === shared.id ? null : shared.id)}
-                  onChange={replace} profile={profile} onQuota={setQuota} />
+                  onChange={replace} profile={profile} onQuota={onQuota} />
               )}
               {listed.map((j) => (
                 <JobCard key={j.id} job={j} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)}
-                  onChange={replace} profile={profile} onQuota={setQuota}
+                  onChange={replace} profile={profile} onQuota={onQuota}
                   onSeeAll={(job) => set({ company: job.company, exact_title: job.title })} />
               ))}
             </ul>
