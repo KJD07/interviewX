@@ -49,6 +49,10 @@ from .serializers import (
 # not full-session recordings — this cap just guards against a
 # runaway/misbehaving client.
 MAX_PROCTORING_CLIP_BYTES = 15 * 1024 * 1024
+# Ceilings on what one interview session may store (abuse guard, far above
+# what a real proctored interview produces).
+MAX_PROCTORING_EVENTS_PER_SESSION = 2000
+MAX_PROCTORING_CLIPS_PER_SESSION = 150
 
 
 class UploadQuestionsForm(forms.Form):
@@ -434,6 +438,14 @@ class OrgInviteStartView(APIView):
             open_workspace = _fallback_opening_workspace(round_obj, questions)
 
         with transaction.atomic():
+            # Re-check under a row lock so parallel requests on one invite
+            # can't each create a session.
+            invite = OrgCandidateInvite.objects.select_for_update().get(pk=invite.pk)
+            if invite.status != OrgCandidateInvite.Status.PENDING:
+                return Response(
+                    {"detail": f"This invite is already {invite.status}."},
+                    status=status.HTTP_409_CONFLICT,
+                )
             session = InterviewSession.objects.create(
                 user=request.user,
                 round=round_obj,
@@ -485,8 +497,14 @@ class ProctoringEventCreateView(APIView):
         if session.status != InterviewSession.Status.IN_PROGRESS:
             return Response({"detail": "Session is not in progress."}, status=status.HTTP_409_CONFLICT)
 
+        events = ProctoringEvent.objects.filter(session=session)
+        if events.count() >= MAX_PROCTORING_EVENTS_PER_SESSION:
+            return Response({"detail": "Event limit reached for this session."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
         clip = request.FILES.get("clip")
         if clip is not None:
+            if events.exclude(clip="").exclude(clip__isnull=True).count() >= MAX_PROCTORING_CLIPS_PER_SESSION:
+                return Response({"clip": "Clip limit reached for this session."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
             if not (clip.content_type or "").startswith("video/"):
                 return Response({"clip": "Must be a video file."}, status=status.HTTP_400_BAD_REQUEST)
             if clip.size > MAX_PROCTORING_CLIP_BYTES:

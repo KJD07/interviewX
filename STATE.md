@@ -209,7 +209,7 @@ Open GitHub issues:
 
 Still not started from the original spec:
 - Phase 9 — custom Next.js admin panel (still using Django's built-in admin)
-- Phase 10 — production deploy setup (no prod Dockerfile/config yet)
+- Phase 10 — production deploy setup (frontend/Dockerfile now defaults to a production `next build` + `next start` stage, compose uses its `dev` stage; no Railway config in the repo yet)
 
 ## Decisions / deviations from spec
 - Next.js pinned to 14.2.35 (patched version for Dec 2025 RSC CVEs)

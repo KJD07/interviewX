@@ -76,12 +76,25 @@ def _rows_from_json(uploaded_file) -> list[dict]:
         "question_type": "Question Type",
         "ideal_answer": "Ideal Answer",
     }
-    return [{key_map.get(k, k): v for k, v in row.items()} for row in data]
+    return [
+        {key_map.get(k, k): v for k, v in row.items()}
+        for row in data
+        if isinstance(row, dict)
+    ]
+
+
+# The whole file is parsed in memory and inserted in one transaction.
+MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
+MAX_IMPORT_ROWS = 5000
 
 
 def import_org_questions(organization, uploaded_file) -> OrgImportResult:
     name = (uploaded_file.name or "").lower()
+    if (getattr(uploaded_file, "size", 0) or 0) > MAX_IMPORT_FILE_BYTES:
+        raise OrgImportError("File is too large (maximum 5 MB).")
     rows = _rows_from_json(uploaded_file) if name.endswith(".json") else read_rows(uploaded_file)
+    if len(rows) > MAX_IMPORT_ROWS:
+        raise OrgImportError(f"Too many rows (maximum {MAX_IMPORT_ROWS} per upload).")
     require_columns(rows, REQUIRED_COLUMNS)
 
     company = get_or_create_org_company(organization)

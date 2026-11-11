@@ -198,6 +198,8 @@ def job_skills(title: str, tags, description: str) -> list[str]:
 
 def _row(**kw) -> dict:
     kw["title"] = (kw["title"] or "").strip()[:300]
+    if "url" in kw and not str(kw["url"] or "").lower().startswith(("http://", "https://")):
+        kw["url"] = ""  # bulk_create skips URLField validation; never store e.g. javascript: links
     kw["company"] = (kw.get("company") or "")[:200]
     kw["location"] = (kw.get("location") or "")[:200]
     kw["description"] = (kw.get("description") or "")[:MAX_DESCRIPTION]
@@ -438,7 +440,8 @@ BOARD_FETCHERS = {
 def fetch_board(board: JobBoard, client: httpx.Client) -> list[dict]:
     # Paged APIs (Workday) can repeat a posting across pages; one row per id
     # keeps the bulk upsert from touching the same row twice.
-    rows = list({r["external_id"]: r for r in BOARD_FETCHERS[board.ats](board, client)}.values())
+    rows = list({r["external_id"]: r for r in BOARD_FETCHERS[board.ats](board, client)
+                 if r.get("url")}.values())  # _row blanks non-http(s) links
     rows.sort(key=lambda r: r["posted_at"], reverse=True)
     return rows[:MAX_PER_BOARD]
 

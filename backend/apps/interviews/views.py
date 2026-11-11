@@ -45,6 +45,9 @@ MAX_INTERVIEW_MINUTES = 50
 # wall-of-text pastes from blowing up token cost on every subsequent call
 # (since the transcript window below is resent each turn).
 MAX_ANSWER_CHARS = 4100
+# Code / system-design workspace submissions are stored in the transcript and
+# re-sent to the LLM every turn, so they need a hard ceiling too.
+MAX_WORKSPACE_CHARS = 30000
 
 # Cap on the AI's own reply length during the live conversation. Set high
 # enough that a normal reply (even a longer pushback/follow-up) finishes
@@ -78,7 +81,6 @@ def _seconds_remaining(session: InterviewSession) -> float:
 class InterviewSessionListCreateView(APIView):
     """
     GET  /api/interviews/  — list the authenticated user's sessions (flat).
-    POST /api/interviews/  — create a new session for the authenticated user.
     """
 
     permission_classes = [IsAuthenticated]
@@ -86,24 +88,14 @@ class InterviewSessionListCreateView(APIView):
     def get(self, request):
         sessions = InterviewSession.objects.filter(user=request.user).select_related(
             "round", "round__role", "round__role__company"
-        ).order_by("-started_at")
+        ).defer("transcript", "feedback", "insights").order_by("-started_at")
         serializer = InterviewSessionListSerializer(sessions, many=True)
         return Response(serializer.data)
-
-    def post(self, request):
-        serializer = InterviewSessionSerializer(
-            data=request.data, context={"request": request}
-        )
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class InterviewSessionDetailView(APIView):
     """
     GET    /api/interviews/<session_id>/
-    PATCH  /api/interviews/<session_id>/
     """
 
     permission_classes = [IsAuthenticated]
@@ -120,21 +112,6 @@ class InterviewSessionDetailView(APIView):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = InterviewSessionSerializer(session)
         return Response(serializer.data)
-
-    def patch(self, request, session_id):
-        session = self._get_session(session_id, request.user)
-        if session is None:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        serializer = InterviewSessionSerializer(
-            session,
-            data=request.data,
-            partial=True,
-            context={"request": request},
-        )
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 # ── Phase 5: AI interview engine ──────────────────────────────────────────────
@@ -344,6 +321,13 @@ class StartInterviewView(APIView):
                 {"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
+        # An organization's private question bank is only reachable through
+        # that organization's invite link (OrgInviteStartView).
+        if round_obj.role.company.organization_id:
+            return Response(
+                {"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
         if not round_obj.role.company.is_accessible_by(effective_plan(user)):
             company = round_obj.role.company
             detail = (
@@ -463,17 +447,17 @@ class ChatView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
-        user_message = request.data.get("message", "").strip()[:MAX_ANSWER_CHARS]
+        user_message = str(request.data.get("message") or "").strip()[:MAX_ANSWER_CHARS]
         workspace = request.data.get("workspace") or None
-        if not isinstance(workspace, dict) or not (workspace.get("content") or "").strip():
+        if not isinstance(workspace, dict) or not str(workspace.get("content") or "").strip():
             workspace = None
         else:
             # Whitelist the keys we persist — this dict is client-supplied and
             # gets stored verbatim in the transcript JSONField.
             workspace = {
                 "type": "coding" if workspace.get("type") == "coding" else "system_design",
-                "content": workspace.get("content"),
-                "language": workspace.get("language"),
+                "content": str(workspace.get("content"))[:MAX_WORKSPACE_CHARS],
+                "language": str(workspace.get("language") or "")[:40] or None,
                 "draft": bool(workspace.get("draft")),
             }
         if not user_message and not workspace:

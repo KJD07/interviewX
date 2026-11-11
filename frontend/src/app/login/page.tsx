@@ -12,7 +12,15 @@ import AuthPageShell, {
 } from "@/components/AuthPageShell";
 
 function getRedirectPath(next: string | null) {
-  return next?.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  // Same-origin paths only. Resolving through URL() also rejects "/\\evil.com"
+  // and "/<tab>/evil.com", which browsers normalise to another site.
+  if (!next || !next.startsWith("/") || typeof window === "undefined") return "/dashboard";
+  try {
+    const url = new URL(next, window.location.origin);
+    return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "/dashboard";
+  } catch {
+    return "/dashboard";
+  }
 }
 
 const LOGIN_POINTS = [

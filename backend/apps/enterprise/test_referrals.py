@@ -188,24 +188,16 @@ class ReferralSystemTests(TestCase):
         )
         self.assertEqual(res.status_code, 201)
         body = res.json()
-        self.assertTrue(body["converted"])
-        self.assertIsNotNone(body["organization_id"])
+        # The public form never converts on its own (no org, no admin
+        # membership, no commission) — staff convert it from Django admin.
+        self.assertFalse(body["converted"])
 
         lead = EnterpriseLead.objects.get(pk=body["id"])
         self.assertEqual(lead.referral_partner_id, self.partner.pk)
         self.assertEqual(lead.referral_code, "AGENCY20")
-        self.assertEqual(lead.status, EnterpriseLead.Status.CONVERTED)
-        self.assertTrue(
-            ReferralAttribution.objects.filter(
-                organization_id=lead.organization_id, partner=self.partner
-            ).exists()
-        )
-        commission = CommissionLedger.objects.get(partner=self.partner)
-        self.assertEqual(
-            commission.gross_amount_paise,
-            25 * ENTERPRISE_SEAT_PRICE_PAISE,
-        )
-        self.assertEqual(commission.status, CommissionLedger.Status.PENDING)
+        self.assertIsNone(lead.organization_id)
+        self.assertNotEqual(lead.status, EnterpriseLead.Status.CONVERTED)
+        self.assertFalse(CommissionLedger.objects.filter(partner=self.partner).exists())
 
     def test_unreferred_lead_stays_open(self):
         res = self.client.post(

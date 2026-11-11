@@ -46,7 +46,9 @@ class InterviewSessionSerializer(serializers.ModelSerializer):
             "is_proctored",
             "live_camera_enabled",
         ]
-        read_only_fields = ["id", "user", "started_at", "duration_minutes", "time_expired"]
+        # Sessions are only ever written by the start/chat/end endpoints —
+        # a client must not be able to set its own scores or transcript.
+        read_only_fields = fields
 
     def get_is_proctored(self, obj):
         return obj.org_invite.exists()

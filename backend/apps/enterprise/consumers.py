@@ -13,6 +13,7 @@ of the *other* role — there's normally exactly one of each, so this needs no
 per-connection addressing.
 """
 
+import json
 from urllib.parse import parse_qs
 
 from channels.db import database_sync_to_async
@@ -21,6 +22,8 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from apps.interviews.models import InterviewSession
 
 from .models import OrgCandidateInvite, OrganizationMember
+
+MAX_SIGNAL_MESSAGE_BYTES = 64 * 1024
 
 
 class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
@@ -52,6 +55,12 @@ class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def receive_json(self, content, **kwargs):
+        # Signaling messages are small typed objects (SDP / ICE); drop
+        # anything else rather than fan it out to the room.
+        if not isinstance(content, dict) or not isinstance(content.get("type"), str):
+            return
+        if len(json.dumps(content)) > MAX_SIGNAL_MESSAGE_BYTES:
+            return
         await self.channel_layer.group_send(
             self.group_name,
             {"type": "live.message", "sender_role": self.role, "message": content},

@@ -1,6 +1,8 @@
 import hashlib
 import hmac
+import logging
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -41,6 +43,8 @@ from .plans import (
     topup_credits_for,
     topups_purchasable,
 )
+
+logger = logging.getLogger(__name__)
 
 
 _STUCK_ORDER_AGE = timedelta(minutes=5)
@@ -348,9 +352,19 @@ def _verify_and_settle_callback(post_data: dict) -> PaymentOrder | None:
     )
 
     if not hmac.compare_digest(expected_hash, received_hash):
-        order.status = PaymentOrder.Status.FAILED
-        order.save(update_fields=["status"])
+        # Unauthenticated post — leave the order alone so a forged callback
+        # can't strand a real payment; reconciliation settles it.
         return None
+
+    posted_amount = post_data.get("amount")
+    if payu_status == "success" and posted_amount is not None:
+        try:
+            amount_matches = Decimal(str(posted_amount)) == Decimal(paise_to_amount_str(order.amount))
+        except (InvalidOperation, ValueError):
+            amount_matches = False
+        if not amount_matches:
+            logger.error("PayU amount mismatch for txnid %s", txnid)
+            return None
 
     if payu_status != "success":
         order.status = PaymentOrder.Status.FAILED

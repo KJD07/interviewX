@@ -5,6 +5,7 @@ import re
 import zipfile
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DOCX_UNZIPPED_BYTES = 60 * 1024 * 1024
 MAX_PDF_PAGES = 15
 TEXT_EXTS = {"txt", "md", "rtf", "text", "csv", "html", "htm"}
 
@@ -25,6 +26,10 @@ def _pdf(data: bytes) -> str:
 def _docx(data: bytes) -> str:
     import docx
 
+    # A .docx is a zip: refuse one that would inflate to far more than a resume.
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        if sum(i.file_size for i in z.infolist()) > MAX_DOCX_UNZIPPED_BYTES:
+            raise ResumeParseError("This file is too large to read.")
     d = docx.Document(io.BytesIO(data))
     parts = [p.text for p in d.paragraphs]
     for t in d.tables:

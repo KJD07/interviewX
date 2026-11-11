@@ -1,4 +1,4 @@
-import random
+import secrets
 from datetime import timedelta
 
 from django.contrib.auth.models import AbstractUser
@@ -192,6 +192,7 @@ class EmailOTP(models.Model):
     OTP_LENGTH = 6
     OTP_VALIDITY_MINUTES = 10
     MAX_ATTEMPTS = 5
+    MAX_CODES_PER_HOUR = 8
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="email_otps"
@@ -207,10 +208,24 @@ class EmailOTP(models.Model):
     def __str__(self) -> str:
         return f"OTP for {self.user.email} ({'used' if self.is_used else 'active'})"
 
+
+    @classmethod
+    def issued_too_many(cls, user) -> bool:
+        """True once MAX_CODES_PER_HOUR codes were issued in the last hour —
+        each new code resets the 5-guess budget, so issuance must be capped."""
+        since = timezone.now() - timedelta(hours=1)
+        return cls.objects.filter(user=user, created_at__gte=since).count() >= cls.MAX_CODES_PER_HOUR
+
+    def register_failed_attempt(self) -> int:
+        """Atomically count one wrong guess; returns the new total."""
+        type(self).objects.filter(pk=self.pk).update(attempts=models.F("attempts") + 1)
+        self.refresh_from_db(fields=["attempts"])
+        return self.attempts
+
     @classmethod
     def generate_for_user(cls, user: "User") -> "EmailOTP":
         cls.objects.filter(user=user, is_used=False).update(is_used=True)
-        code = "".join(random.choices("0123456789", k=cls.OTP_LENGTH))
+        code = "".join(secrets.choice("0123456789") for _ in range(cls.OTP_LENGTH))
         return cls.objects.create(user=user, code=code)
 
     @property
@@ -231,6 +246,7 @@ class PasswordResetOTP(models.Model):
     OTP_LENGTH = 6
     OTP_VALIDITY_MINUTES = 10
     MAX_ATTEMPTS = 5
+    MAX_CODES_PER_HOUR = 8
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="password_reset_otps"
@@ -246,10 +262,24 @@ class PasswordResetOTP(models.Model):
     def __str__(self) -> str:
         return f"Password reset OTP for {self.user.email} ({'used' if self.is_used else 'active'})"
 
+
+    @classmethod
+    def issued_too_many(cls, user) -> bool:
+        """True once MAX_CODES_PER_HOUR codes were issued in the last hour —
+        each new code resets the 5-guess budget, so issuance must be capped."""
+        since = timezone.now() - timedelta(hours=1)
+        return cls.objects.filter(user=user, created_at__gte=since).count() >= cls.MAX_CODES_PER_HOUR
+
+    def register_failed_attempt(self) -> int:
+        """Atomically count one wrong guess; returns the new total."""
+        type(self).objects.filter(pk=self.pk).update(attempts=models.F("attempts") + 1)
+        self.refresh_from_db(fields=["attempts"])
+        return self.attempts
+
     @classmethod
     def generate_for_user(cls, user: "User") -> "PasswordResetOTP":
         cls.objects.filter(user=user, is_used=False).update(is_used=True)
-        code = "".join(random.choices("0123456789", k=cls.OTP_LENGTH))
+        code = "".join(secrets.choice("0123456789") for _ in range(cls.OTP_LENGTH))
         return cls.objects.create(user=user, code=code)
 
     @property

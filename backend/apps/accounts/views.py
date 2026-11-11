@@ -71,7 +71,7 @@ def _issue_otp(user) -> None:
     otp = EmailOTP.generate_for_user(user)
     try:
         send_otp_email(user, otp.code)
-        logger.info("Issued email OTP for %s (code=%s)", user.email, otp.code)
+        logger.info("Issued email OTP for %s", user.email)
     except Exception:
         logger.exception("Failed to send OTP email to %s", user.email)
         raise
@@ -132,7 +132,12 @@ class VerifyEmailView(APIView):
             return Response({"detail": "Invalid email or code."}, status=status.HTTP_400_BAD_REQUEST)
 
         if user.is_email_verified:
-            return Response(_token_response(user), status=status.HTTP_200_OK)
+            # Never hand out tokens here: this branch is reached without any
+            # proof of the code, so it would be a passwordless login.
+            return Response(
+                {"detail": "This account is already verified. Please log in."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         otp = EmailOTP.objects.filter(user=user, is_used=False).order_by("-created_at").first()
         if not otp:
@@ -154,9 +159,8 @@ class VerifyEmailView(APIView):
             )
 
         if otp.code != code:
-            otp.attempts += 1
-            otp.save(update_fields=["attempts"])
-            remaining = EmailOTP.MAX_ATTEMPTS - otp.attempts
+            otp.register_failed_attempt()
+            remaining = max(EmailOTP.MAX_ATTEMPTS - otp.attempts, 0)
             logger.warning("Incorrect OTP submitted for %s (attempts=%d)", email, otp.attempts)
             return Response(
                 {"detail": f"Incorrect code. {remaining} attempt(s) left."},
@@ -193,6 +197,11 @@ class ResendOTPView(APIView):
         if user.is_email_verified:
             return Response({"detail": "This account is already verified. Please log in."})
         logger.info("Resend OTP requested for %s", email)
+        if EmailOTP.issued_too_many(user):
+            return Response(
+                {"detail": "Too many codes requested. Please try again in an hour."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         _issue_otp(user)
         return Response({"detail": "A new verification code has been sent."})
 
@@ -223,9 +232,11 @@ class ForgotPasswordView(APIView):
         if user.auth_provider == "google" and not user.has_usable_password():
             # Nothing to reset — don't leak this, just don't send a code.
             return generic_response
+        if PasswordResetOTP.issued_too_many(user):
+            return generic_response
         otp = PasswordResetOTP.generate_for_user(user)
         send_password_reset_email(user, otp.code)
-        logger.info("Password-reset OTP issued for %s (code=%s)", user.email, otp.code)
+        logger.info("Password-reset OTP issued for %s", user.email)
         return generic_response
 
 
@@ -272,9 +283,8 @@ class ResetPasswordView(APIView):
             )
 
         if otp.code != code:
-            otp.attempts += 1
-            otp.save(update_fields=["attempts"])
-            remaining = PasswordResetOTP.MAX_ATTEMPTS - otp.attempts
+            otp.register_failed_attempt()
+            remaining = max(PasswordResetOTP.MAX_ATTEMPTS - otp.attempts, 0)
             logger.warning("Incorrect password-reset OTP for %s (attempts=%d)", email, otp.attempts)
             return Response(
                 {"detail": f"Incorrect code. {remaining} attempt(s) left."},
@@ -412,6 +422,11 @@ class GoogleAuthView(APIView):
                 apply_signup_attribution(user, request.data.get("attribution"))
                 is_new_user = True
 
+            if not is_new_user and not user.is_email_verified:
+                # The password on a never-verified account may have been set
+                # by someone who doesn't own this mailbox; drop it so linking
+                # Google can't leave them a working login.
+                user.set_unusable_password()
             user.google_sub = google_sub
             user.auth_provider = "google"
             user.is_email_verified = True
