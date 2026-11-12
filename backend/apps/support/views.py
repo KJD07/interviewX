@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -7,6 +9,8 @@ from core.openrouter_client import chat_completion
 
 from .prompts import build_support_system_prompt
 from .throttles import SupportChatThrottle
+
+logger = logging.getLogger(__name__)
 
 MAX_MESSAGES = 20
 MAX_CONTENT_LEN = 2000
@@ -64,7 +68,11 @@ class SupportChatView(APIView):
 
         try:
             reply = chat_completion(llm_messages, max_tokens=600, temperature=0.35)
-        except RuntimeError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        except RuntimeError:
+            logger.exception("Support chat completion failed")
+            return Response(
+                {"detail": "The assistant is temporarily unavailable. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
         return Response({"reply": reply})

@@ -126,8 +126,8 @@ class PartnerReferralCaptureView(APIView):
 class EnterpriseLeadCreateView(APIView):
     """POST /api/enterprise/leads/ — public enterprise interest form.
 
-    Valid partner referral codes auto-convert the lead into an Organization
-    with attribution and a pending commission (paid out after 7 days).
+    The lead records the partner referral code; staff convert it into an
+    Organization (with attribution) from Django admin.
     """
 
     permission_classes = [AllowAny]
@@ -135,7 +135,11 @@ class EnterpriseLeadCreateView(APIView):
     def post(self, request):
         serializer = EnterpriseLeadCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        lead = serializer.save()
+        # Never auto-convert from this public form: conversion creates an
+        # Organization, makes the (unverified) contact email's account its
+        # admin, and books a partner commission. The lead keeps its partner
+        # attribution; staff convert it from Django admin.
+        lead = serializer.save(auto_convert_referred=False)
         converted = lead.status == lead.Status.CONVERTED and lead.organization_id is not None
         detail = (
             "Thanks — your enterprise workspace is being prepared and your partner has been credited."

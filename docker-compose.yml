@@ -113,6 +113,9 @@ services:
   frontend:
     build:
       context: ./frontend
+      # The image's default stage is the production build; local dev uses
+      # the dev-server stage.
+      target: dev
     container_name: aiis_frontend
     restart: unless-stopped
     command: npm run dev

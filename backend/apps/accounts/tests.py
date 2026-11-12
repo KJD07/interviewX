@@ -673,3 +673,20 @@ class SignupAttributionTests(TestCase):
         again = self._google("g-1", "g1@example.com", {"first_touch": {"utm_source": "ads"}})
         self.assertFalse(again.data["is_new_user"])
         self.assertEqual(User.objects.get(email="g1@example.com").signup_source, "linkedin")
+
+
+class VerifyEmailSecurityTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def test_verified_account_gets_no_tokens_without_a_code(self):
+        User.objects.create_user(
+            username="victim", email="victim@example.com", password="x-Strong-pass-1", is_email_verified=True
+        )
+        res = self.client.post(
+            "/api/auth/verify-email/", {"email": "victim@example.com", "code": "000000"}, format="json"
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertNotIn("access", res.json())
+        self.assertNotIn("tokens", res.json())

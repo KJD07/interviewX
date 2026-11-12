@@ -178,3 +178,25 @@ class EndInterviewScoringTests(TestCase):
                 os.environ["INTERVIEW_SCORING_SYNC"] = prev_sync
             else:
                 os.environ.setdefault("INTERVIEW_SCORING_SYNC", "true")
+
+
+class SessionIsReadOnlyTests(TestCase):
+    def test_candidate_cannot_rewrite_own_scores(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+
+        user = get_user_model().objects.create_user(username="cand", email="cand@example.com", password="pw")
+        company = Company.objects.create(name="ReadOnlyCo")
+        role = Role.objects.create(company=company, title="SDE")
+        round_obj = Round.objects.create(role=role, title="Technical")
+        session = InterviewSession.objects.create(user=user, round=round_obj, transcript=[])
+        client = APIClient()
+        client.force_authenticate(user)
+
+        res = client.patch(
+            f"/api/interviews/{session.pk}/", {"status": "completed", "scores": {"overall": 10}}, format="json"
+        )
+        self.assertEqual(res.status_code, 405)
+        self.assertEqual(client.post("/api/interviews/", {"round": round_obj.pk}, format="json").status_code, 405)
+        session.refresh_from_db()
+        self.assertEqual(session.scores, InterviewSession._meta.get_field("scores").get_default())

@@ -26,7 +26,7 @@ def send_otp_email(user, code: str) -> None:
             recipient_list=[user.email],
             fail_silently=False,
         )
-        logger.info("Sent verification email to %s (code=%s)", user.email, code)
+        logger.info("Sent verification email to %s", user.email)
     except Exception:
         logger.exception("Failed to send verification email to %s", user.email)
         raise
@@ -50,7 +50,7 @@ def send_password_reset_email(user, code: str) -> None:
             recipient_list=[user.email],
             fail_silently=False,
         )
-        logger.info("Sent password-reset email to %s (code=%s)", user.email, code)
+        logger.info("Sent password-reset email to %s", user.email)
     except Exception:
         logger.exception("Failed to send password-reset email to %s", user.email)
         raise

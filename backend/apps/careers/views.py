@@ -23,7 +23,7 @@ from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnap
 from .practice import score_answer
 from .role_practice import build_practice_set, library_question, question_dict
 from .profile_parser import parse_resume
-from .resume_parser import ResumeParseError, extract_text
+from .resume_parser import MAX_BYTES, ResumeParseError, extract_text
 from .serializers import (
     ApplicationUpdateSerializer, CandidateProfileSerializer, ManualApplicationSerializer, job_dict, tracked_dict,
 )
@@ -349,6 +349,8 @@ class ProfileResumeView(APIView):
         upload = request.FILES.get("resume_file")
         if not upload:
             return Response({"detail": "Choose a resume file to upload."}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_BYTES:
+            return Response({"detail": "File is too large (max 5 MB)."}, status=status.HTTP_400_BAD_REQUEST)
         data = upload.read()
         try:
             text = extract_text(upload.name, data)
@@ -398,6 +400,8 @@ class ResumeCheckView(APIView):
 
     def post(self, request, job_id):
         upload = request.FILES.get("resume_file")
+        if upload and upload.size > MAX_BYTES:
+            return Response({"detail": "File is too large (max 5 MB)."}, status=status.HTTP_400_BAD_REQUEST)
         code, body, _ = run_ats_check(
             request.user, job_id,
             upload=(upload.name, upload.read()) if upload else None,

@@ -28,9 +28,11 @@ must come out of the PDF's text layer intact.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from . import skillgraph
@@ -39,6 +41,9 @@ from .ats import _resume_heading, _short_title, ats_check, resume_years
 MAX_LATEX_BYTES = 200_000
 MIN_TEXT_CHARS = 100
 COMPILE_TIMEOUT = 20          # seconds per pdflatex run
+TAILOR_BUDGET = 75            # seconds one tailor() may spend trying layouts
+MAX_COMPILE_FILE_BYTES = 20 * 1024 * 1024   # any single file pdflatex writes (pdf, log, stdout)
+MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_SUMMARY_SKILLS = 6
 
 # ---------------------------------------------------------------------------
@@ -636,6 +641,8 @@ def tailor(latex: str, job, evidence_text: str = "", confirmed=(), add_summary_s
         return {"opts": opts, "latex": out, "changes": changes, "respelled": respelled, "placed": placed,
                 "notes": notes, "suggested": suggested, "text_layer": text_layer, "pdf": None, "layout": None}
 
+    deadline = time.monotonic() + TAILOR_BUDGET
+
     def measure(v):
         """Compile + read back; None if it doesn't compile. Tries no-hyphenation if a word split."""
         try:
@@ -659,6 +666,8 @@ def tailor(latex: str, job, evidence_text: str = "", confirmed=(), add_summary_s
         return pages
 
     def fits(v):
+        if time.monotonic() > deadline:  # out of time: stop trying further layouts
+            return False
         pages = measure(v)
         return pages is not None and pages <= orig_pages
 
@@ -776,6 +785,28 @@ def pdflatex_path():
     return shutil.which(os.environ.get("PDFLATEX", "pdflatex"))
 
 
+def _limit_compile_resources():
+    """Runs in the pdflatex child: cap CPU time and the size of any file it writes."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_COMPILE_FILE_BYTES, MAX_COMPILE_FILE_BYTES))
+    resource.setrlimit(resource.RLIMIT_CPU, (COMPILE_TIMEOUT + 5, COMPILE_TIMEOUT + 5))
+
+
+def _kill_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        proc.kill()
+    proc.wait()
+
+
+def _tail(path, limit=256 * 1024) -> bytes:
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(f.tell() - limit, 0))
+        return f.read()
+
+
 def compile_pdf(latex: str) -> bytes:
     """PDF bytes. Runs pdflatex sandboxed: no shell escape, file access limited
     to a throwaway directory, a timeout, and no network."""
@@ -792,20 +823,31 @@ def compile_pdf(latex: str) -> bytes:
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "TEXMFVAR": tmp,
                 "openin_any": "p", "openout_any": "p", "shell_escape": "f",  # kpathsea paranoid mode
                 "max_print_line": "1000",
+                # Never build missing fonts on the fly (spawns Metafont).
+                "MKTEXTFM": "0", "MKTEXPK": "0", "MKTEXMF": "0",
             }
             cmd = [exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
                    "resume.tex"]
             log = ""
+            out_path = Path(tmp, "stdout.txt")
             for _ in range(2):  # second pass settles hyperref/lastpage references
                 try:
-                    proc = subprocess.run(cmd, cwd=tmp, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                                          timeout=COMPILE_TIMEOUT)
-                except subprocess.TimeoutExpired:
-                    raise LatexCompileError("Your LaTeX took too long to compile.")
+                    with open(out_path, "wb") as out:
+                        # Own process group so a timeout also kills helpers
+                        # pdflatex spawned; output goes to a size-limited file
+                        # rather than this process's memory.
+                        proc = subprocess.Popen(cmd, cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                                stderr=subprocess.STDOUT, start_new_session=True,
+                                                preexec_fn=_limit_compile_resources)
+                        try:
+                            proc.wait(timeout=COMPILE_TIMEOUT)
+                        except subprocess.TimeoutExpired:
+                            _kill_group(proc)
+                            raise LatexCompileError("Your LaTeX took too long to compile.")
                 except OSError:  # binary vanished or isn't executable
                     raise LatexUnavailable("PDF export isn't available on this server right now. Download the .tex "
                                            "file and compile it on Overleaf instead.")
-                log = proc.stdout.decode("utf-8", "replace")
+                log = _tail(out_path).decode("utf-8", "replace")
                 if proc.returncode != 0:
                     break
                 if "Rerun to get" not in log and "rerunfilecheck" not in log:
@@ -813,6 +855,8 @@ def compile_pdf(latex: str) -> bytes:
             pdf = Path(tmp, "resume.pdf")
             if not pdf.exists() or proc.returncode != 0:
                 raise LatexCompileError(_compile_error(log), log[-4000:])
+            if pdf.stat().st_size > MAX_PDF_BYTES:
+                raise LatexCompileError("The compiled PDF is too large.")
             return pdf.read_bytes()
     finally:
         _COMPILE_SLOTS.release()

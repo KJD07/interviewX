@@ -178,7 +178,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "accounts.User"
 
 # --- DRF / JWT (auth endpoints land in Phase 2 — config wired now) ---
+# Number of trusted reverse proxies in front of the app. Unset, DRF keys
+# anonymous throttles on the whole client-supplied X-Forwarded-For header,
+# which a client can vary to dodge every rate limit. Set DRF_NUM_PROXIES=1
+# on a host with a single edge proxy (Railway), 2 behind an extra CDN.
+_NUM_PROXIES = os.environ.get("DRF_NUM_PROXIES", "").strip()
+
 REST_FRAMEWORK = {
+    "NUM_PROXIES": int(_NUM_PROXIES) if _NUM_PROXIES.isdigit() else None,
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
@@ -207,10 +214,16 @@ REST_FRAMEWORK = {
     },
 }
 
+# A blank JWT_SECRET, or the public placeholder from .env.example, would let
+# anyone forge tokens — sign with SECRET_KEY instead (already checked above).
+_JWT_SIGNING_KEY = os.environ.get("JWT_SECRET") or SECRET_KEY
+if not DEBUG and _JWT_SIGNING_KEY == "dev-insecure-jwt-key-change-me":
+    _JWT_SIGNING_KEY = SECRET_KEY
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
-    "SIGNING_KEY": os.environ.get("JWT_SECRET", SECRET_KEY),
+    "SIGNING_KEY": _JWT_SIGNING_KEY,
 }
 
 # --- CORS (frontend runs on :3000 in dev) ---
