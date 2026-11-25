@@ -690,3 +690,71 @@ class VerifyEmailSecurityTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertNotIn("access", res.json())
         self.assertNotIn("tokens", res.json())
+
+
+class TourStateTests(TestCase):
+    """POST /api/auth/tour/ records product-tour progress per tour key, and
+    /me + the login payload return it so the frontend can cache it."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="tourist",
+            email="tourist@example.com",
+            password="testpass123",
+            is_email_verified=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _post(self, **data):
+        return self.client.post("/api/auth/tour/", data, format="json")
+
+    def test_new_user_has_empty_tour_state_in_me(self):
+        res = self.client.get("/api/auth/me/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["tour_state"], {})
+
+    def test_records_tour_and_returns_full_state(self):
+        res = self._post(tour="candidate", status="completed", version=1, step=8)
+        self.assertEqual(res.status_code, 200)
+        entry = res.json()["tour_state"]["candidate"]
+        self.assertEqual(entry["status"], "completed")
+        self.assertEqual(entry["version"], 1)
+        self.assertEqual(entry["step"], 8)
+        self.assertIn("at", entry)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.tour_state["candidate"]["status"], "completed")
+
+    def test_tours_are_tracked_independently_and_replays_overwrite(self):
+        self._post(tour="candidate", status="skipped", version=1, step=2)
+        self._post(tour="enterprise", status="started", version=1)
+        self._post(tour="candidate", status="completed", version=1, step=8)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.tour_state["candidate"]["status"], "completed")
+        self.assertEqual(self.user.tour_state["enterprise"]["status"], "started")
+        self.assertEqual(self.user.tour_state["enterprise"]["step"], 0)
+
+    def test_rejects_unknown_tour_status_and_bad_version(self):
+        self.assertEqual(self._post(tour="admin", status="completed", version=1).status_code, 400)
+        self.assertEqual(self._post(tour="candidate", status="done", version=1).status_code, 400)
+        self.assertEqual(self._post(tour="candidate", status="completed", version=0).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.tour_state, {})
+
+    def test_requires_authentication(self):
+        res = APIClient().post(
+            "/api/auth/tour/",
+            {"tour": "candidate", "status": "completed", "version": 1},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 401)
+
+    def test_login_payload_includes_tour_state(self):
+        self._post(tour="enterprise", status="completed", version=1, step=5)
+        res = APIClient().post(
+            "/api/auth/login/",
+            {"email": "tourist@example.com", "password": "testpass123"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["user"]["tour_state"]["enterprise"]["status"], "completed")

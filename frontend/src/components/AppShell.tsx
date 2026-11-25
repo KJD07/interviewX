@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
+import { useTour } from "@/context/TourContext";
 import { isPaidPlan, planOf } from "@/lib/plans";
 import Sidebar from "./Sidebar";
 
@@ -25,6 +27,8 @@ export default function AppShell({
   const { user } = useAuth();
   const plan = planOf(user?.subscription_plan);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // A tour step pointing at the sidebar opens the mobile drawer for it.
+  const { sidebarFocus } = useTour();
 
   useEffect(() => {
     document.body.setAttribute("data-plan", plan.id);
@@ -42,7 +46,7 @@ export default function AppShell({
       <Sidebar
         enterprise={enterprise}
         partner={partner}
-        mobileOpen={mobileOpen}
+        mobileOpen={mobileOpen || sidebarFocus}
         onClose={() => setMobileOpen(false)}
       />
 
@@ -59,9 +63,9 @@ export default function AppShell({
               <path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <a href="/" className="font-display text-[18px] font-semibold" style={{ color: 'var(--ink)' }}>
+          <Link href="/" className="font-display text-[18px] font-semibold" style={{ color: 'var(--ink)' }}>
             EvaluLabs
-          </a>
+          </Link>
           <div style={{ width: 36 }} />
         </div>
 

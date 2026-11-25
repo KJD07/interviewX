@@ -22,6 +22,7 @@ from .serializers import (
     RegisterSerializer,
     ResendOTPSerializer,
     ResetPasswordSerializer,
+    TourStateSerializer,
     VerifyOTPSerializer,
 )
 
@@ -63,6 +64,7 @@ def _token_response(user) -> dict:
             "can_view_analytics": user.can_view_analytics,
             "platform_free": settings.PLATFORM_FREE,
             "ats_unlimited": has_unlimited_ats(user),
+            "tour_state": user.tour_state or {},
         },
     }
 
@@ -481,5 +483,33 @@ class MeView(APIView):
                 "can_view_analytics": user.can_view_analytics,
                 "platform_free": settings.PLATFORM_FREE,
                 "ats_unlimited": has_unlimited_ats(user),
+                "tour_state": user.tour_state or {},
             }
         )
+
+
+class TourStateView(APIView):
+    """POST /api/auth/tour/ — record that the user started, finished or
+    skipped a product tour: {tour, status, version, step}.
+
+    Each tour key is replaced whole, so a replay overwrites the old entry.
+    Returns the user's full tour_state so the frontend cache can mirror it.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = TourStateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user = request.user
+        state = dict(user.tour_state or {})
+        state[data["tour"]] = {
+            "status": data["status"],
+            "version": data["version"],
+            "step": data["step"],
+            "at": timezone.now().isoformat(),
+        }
+        user.tour_state = state
+        user.save(update_fields=["tour_state"])
+        return Response({"tour_state": state}, status=status.HTTP_200_OK)
