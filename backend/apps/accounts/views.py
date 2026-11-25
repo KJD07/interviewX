@@ -1,3 +1,5 @@
+import hmac
+
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.utils import timezone
@@ -151,15 +153,21 @@ class VerifyEmailView(APIView):
             logger.warning("Verify attempt for %s: expired OTP", email)
             return Response({"detail": "Code expired. Request a new one."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if otp.attempts >= EmailOTP.MAX_ATTEMPTS:
+        if EmailOTP.guesses_exhausted_today(user):
+            logger.warning("Verify attempt for %s: daily guess limit reached", email)
+            return Response(
+                {"detail": "Too many incorrect attempts today. Try again in 24 hours."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        if not otp.consume_attempt():
             logger.warning("Verify attempt for %s: too many incorrect attempts", email)
             return Response(
                 {"detail": "Too many incorrect attempts. Request a new code."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if otp.code != code:
-            otp.register_failed_attempt()
+        if not hmac.compare_digest(otp.code, code):
             remaining = max(EmailOTP.MAX_ATTEMPTS - otp.attempts, 0)
             logger.warning("Incorrect OTP submitted for %s (attempts=%d)", email, otp.attempts)
             return Response(
@@ -232,7 +240,7 @@ class ForgotPasswordView(APIView):
         if user.auth_provider == "google" and not user.has_usable_password():
             # Nothing to reset — don't leak this, just don't send a code.
             return generic_response
-        if PasswordResetOTP.issued_too_many(user):
+        if PasswordResetOTP.issued_too_many(user) or PasswordResetOTP.guesses_exhausted_today(user):
             return generic_response
         otp = PasswordResetOTP.generate_for_user(user)
         send_password_reset_email(user, otp.code)
@@ -276,14 +284,20 @@ class ResetPasswordView(APIView):
         if otp.is_expired:
             return Response({"detail": "Code expired. Request a new one."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if otp.attempts >= PasswordResetOTP.MAX_ATTEMPTS:
+        if PasswordResetOTP.guesses_exhausted_today(user):
+            logger.warning("Password-reset attempt for %s: daily guess limit reached", email)
+            return Response(
+                {"detail": "Too many incorrect attempts today. Try again in 24 hours."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        if not otp.consume_attempt():
             return Response(
                 {"detail": "Too many incorrect attempts. Request a new code."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if otp.code != code:
-            otp.register_failed_attempt()
+        if not hmac.compare_digest(otp.code, code):
             remaining = max(PasswordResetOTP.MAX_ATTEMPTS - otp.attempts, 0)
             logger.warning("Incorrect password-reset OTP for %s (attempts=%d)", email, otp.attempts)
             return Response(
