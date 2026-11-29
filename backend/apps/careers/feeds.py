@@ -454,12 +454,13 @@ def sync_boards_from_file() -> int:
     except (OSError, ValueError) as exc:
         logger.warning("job boards file unreadable: %s", exc)
         return 0
-    before = JobBoard.objects.count()
-    JobBoard.objects.bulk_create(
-        [JobBoard(ats=e["ats"], token=e["token"], company=e["company"][:200]) for e in entries],
-        ignore_conflicts=True,
-    )
-    return JobBoard.objects.count() - before
+    existing = set(JobBoard.objects.order_by().values_list("ats", "token"))
+    missing = [JobBoard(ats=e["ats"], token=e["token"], company=e["company"][:200])
+               for e in entries if (e["ats"], e["token"]) not in existing]
+    if not missing:
+        return 0
+    JobBoard.objects.bulk_create(missing, ignore_conflicts=True)
+    return JobBoard.objects.count() - len(existing)
 
 
 # ---------------------------------------------------------------------------
@@ -497,6 +498,10 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     objs = []
     for r in rows:
         old_board, skills, old = known.get(r["external_id"], (None, None, None))
+        # Workday supplies a calendar day. Keep the original time when a later
+        # sweep resolves its relative label to the same date.
+        if old is not None and source == "workday" and old["posted_at"].date() == r["posted_at"].date():
+            r["posted_at"] = old["posted_at"]
         if old is not None and source in LAZY_DESCRIPTION_SOURCES and not r["work_mode"]:
             r["work_mode"] = old["work_mode"]  # learned from the description, which the list lacks
         if old is not None and old_board == board_id and all(old[f] == r[f] for f in compared):
