@@ -54,11 +54,3 @@ class UserAdmin(BaseUserAdmin):
             {"fields": ("can_view_analytics",)},
         ),
     )
-    # Staff can reset a user's tours by setting this back to {} (they'll be
-    # offered every tour again on their next visit).
-    fieldsets = fieldsets + (
-        (
-            "Product tours",
-            {"fields": ("tour_state",)},
-        ),
-    )

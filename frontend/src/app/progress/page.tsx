@@ -119,7 +119,6 @@ export default function ProgressPage() {
             <PageHeader
               eyebrow={data && data.overall_trend.length > 0 ? `Last ${data.overall_trend.length} sessions` : "Progress"}
               title="Your progress"
-              tour="progress-header"
               subtitle="How you're trending across every mock interview you've completed."
               actions={
                 <button onClick={() => router.push("/companies")} className="btn btn-primary">

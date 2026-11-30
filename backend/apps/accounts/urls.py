@@ -9,7 +9,6 @@ from .views import (
     RegisterView,
     ResendOTPView,
     ResetPasswordView,
-    TourStateView,
     VerifyEmailView,
 )
 
@@ -21,7 +20,6 @@ urlpatterns = [
     path("google/", GoogleAuthView.as_view(), name="auth-google"),
     path("google-admin/", AdminGoogleAuthView.as_view(), name="auth-google-admin"),
     path("me/", MeView.as_view(), name="auth-me"),
-    path("tour/", TourStateView.as_view(), name="auth-tour"),
     path("forgot-password/", ForgotPasswordView.as_view(), name="auth-forgot-password"),
     path("reset-password/", ResetPasswordView.as_view(), name="auth-reset-password"),
 ]
