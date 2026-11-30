@@ -52,7 +52,23 @@ export interface User {
   auth_provider?: "email" | "google";
   platform_free?: boolean;
   ats_unlimited?: boolean;
+  /** Product-tour progress, one entry per tour (see lib/tours/). */
+  tour_state?: TourState;
 }
+
+export type TourKey = "candidate" | "enterprise";
+export type TourStatus = "started" | "completed" | "skipped";
+
+export interface TourEntry {
+  status: TourStatus;
+  version: number;
+  /** Last step index reached (resume point for a skipped tour). */
+  step: number;
+  /** ISO timestamp, set by the server. */
+  at?: string;
+}
+
+export type TourState = Partial<Record<TourKey, TourEntry>>;
 
 export interface AuthResponse {
   access: string;
@@ -487,6 +503,12 @@ export const auth = {
     ),
 
   me: () => request<User>("/api/auth/me/"),
+
+  saveTour: (tour: TourKey, entry: Omit<TourEntry, "at">) =>
+    request<{ tour_state: TourState }>("/api/auth/tour/", {
+      method: "POST",
+      body: JSON.stringify({ tour, ...entry }),
+    }),
 
   forgotPassword: (email: string) =>
     request<{ detail: string }>(

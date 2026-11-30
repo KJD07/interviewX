@@ -215,6 +215,7 @@ export default function PracticePage() {
               <>
                 <PageHeader
                   eyebrow="Practice"
+                  tour="practice-header"
                   title="Practice for your roles"
                   subtitle="Pick a role you've applied for to practise the questions that company and role are likely to ask — coding (in a code editor), technical, system design and behavioral. Free and unlimited."
                 />

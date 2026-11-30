@@ -89,3 +89,16 @@ class ResetPasswordSerializer(serializers.Serializer):
         if attrs["new_password"] != attrs["new_password2"]:
             raise serializers.ValidationError({"new_password": "Passwords do not match."})
         return attrs
+
+
+# Product tours the frontend can record. Keep in sync with
+# frontend/src/lib/tours/ (one tour definition per key).
+TOUR_KEYS = ("candidate", "enterprise")
+TOUR_STATUSES = ("started", "completed", "skipped")
+
+
+class TourStateSerializer(serializers.Serializer):
+    tour = serializers.ChoiceField(choices=TOUR_KEYS)
+    status = serializers.ChoiceField(choices=TOUR_STATUSES)
+    version = serializers.IntegerField(min_value=1, max_value=1000)
+    step = serializers.IntegerField(min_value=0, max_value=500, default=0)

@@ -4,7 +4,7 @@
 #          deploys: a compiled build served by `next start`. Never deploy the
 #          dev server — it compiles pages on demand and holds the compiler and
 #          file watchers in memory, costing several times the RAM and CPU.
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 
 WORKDIR /app
 

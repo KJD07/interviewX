@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
+import { TourProvider } from "@/context/TourContext";
 import ReferralTracker from "@/components/ReferralTracker";
 import PostHogProvider from "@/components/PostHogProvider";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
@@ -102,9 +103,11 @@ export default function RootLayout({
         />
         <AuthProvider>
           <PostHogProvider>
-            <ReferralTracker />
-            {children}
-            <SupportChatGate />
+            <TourProvider>
+              <ReferralTracker />
+              {children}
+              <SupportChatGate />
+            </TourProvider>
           </PostHogProvider>
         </AuthProvider>
         <GoogleAnalytics />

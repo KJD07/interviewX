@@ -13,9 +13,12 @@ WORKDIR /app
 # These cover common pdflatex resume templates (e.g. Jake's Resume); icon
 # fonts like fontawesome5 live in texlive-fonts-extra (~1 GB) and are left
 # out — templates needing them (or XeLaTeX) get the .tex download instead.
+# cm-super (~58 MB) supplies Type1 EC/TC fonts (T1/TS1, e.g. tcrm1095): the
+# sandboxed compile disables mktexpk, so without it any template using
+# fontenc/textcomp symbols fails with "Font tcrm1000 at 600 not found".
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev gcc \
-    texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern \
+    texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern cm-super \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
