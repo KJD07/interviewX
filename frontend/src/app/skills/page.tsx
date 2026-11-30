@@ -251,7 +251,6 @@ export default function SkillsPage() {
                   <>
                     <PageHeader
                       eyebrow="Step 1 of 3 · Skill"
-                      tour="skills-header"
                       title="Practice by skill"
                       subtitle="Skip the company loop — drill a single skill directly."
                     />

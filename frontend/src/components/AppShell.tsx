@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { useTour } from "@/context/TourContext";
 import { isPaidPlan, planOf } from "@/lib/plans";
 import Sidebar from "./Sidebar";
 
@@ -27,8 +26,6 @@ export default function AppShell({
   const { user } = useAuth();
   const plan = planOf(user?.subscription_plan);
   const [mobileOpen, setMobileOpen] = useState(false);
-  // A tour step pointing at the sidebar opens the mobile drawer for it.
-  const { sidebarFocus } = useTour();
 
   useEffect(() => {
     document.body.setAttribute("data-plan", plan.id);
@@ -46,7 +43,7 @@ export default function AppShell({
       <Sidebar
         enterprise={enterprise}
         partner={partner}
-        mobileOpen={mobileOpen || sidebarFocus}
+        mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
       />
 

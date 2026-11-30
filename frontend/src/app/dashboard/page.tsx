@@ -185,7 +185,7 @@ export default function DashboardPage() {
     router.push(s.status === "completed" ? `/interview/${s.id}/results` : `/interview/${s.id}`);
 
   const quickActions = (
-    <section className="mb-6" data-tour="dashboard-actions">
+    <section className="mb-6">
       <div className="font-label mb-3">Quick actions</div>
       <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasInsights ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <ActionTile
@@ -270,7 +270,6 @@ export default function DashboardPage() {
             eyebrow={`${greeting}, ${user?.username ?? ""}`}
             title={hasInsights ? "Dashboard" : "Home"}
             subtitle="Your interview practice, scores and next steps in one place."
-            actionsTour="dashboard-start"
             actions={
               <>
                 <button onClick={() => router.push("/pricing")} className="btn btn-secondary flex-1 sm:flex-none">

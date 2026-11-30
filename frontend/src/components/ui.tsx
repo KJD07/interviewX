@@ -17,21 +17,15 @@ export function PageHeader({
   title,
   subtitle,
   actions,
-  tour,
-  actionsTour,
 }: {
   eyebrow?: React.ReactNode;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
-  /** Product-tour anchor (data-tour) for the title block. */
-  tour?: string;
-  /** Product-tour anchor (data-tour) for the actions row. */
-  actionsTour?: string;
 }) {
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-7">
-      <div className="min-w-0" data-tour={tour}>
+      <div className="min-w-0">
         {eyebrow && <div className="font-label mb-2.5">{eyebrow}</div>}
         <h1
           className="font-display text-[30px] sm:text-[40px] font-bold leading-[1.05] break-words"
@@ -45,11 +39,7 @@ export function PageHeader({
           </div>
         )}
       </div>
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0" data-tour={actionsTour}>
-          {actions}
-        </div>
-      )}
+      {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
     </header>
   );
 }
@@ -59,16 +49,13 @@ export function Card({
   className = "",
   padded = true,
   as: Tag = "div",
-  tour,
 }: {
   children: React.ReactNode;
   className?: string;
   padded?: boolean;
   as?: "div" | "section" | "li" | "form";
-  /** Product-tour anchor (data-tour). */
-  tour?: string;
 }) {
-  return <Tag className={`ui-card ${padded ? "p-5 sm:p-6" : ""} ${className}`} data-tour={tour}>{children}</Tag>;
+  return <Tag className={`ui-card ${padded ? "p-5 sm:p-6" : ""} ${className}`}>{children}</Tag>;
 }
 
 // Title row inside a card: heading (+ optional meta) on the left, action on the right.
@@ -232,17 +219,14 @@ export function Segmented<T extends string>({
   value,
   onChange,
   className = "",
-  tour,
 }: {
   options: { id: T; label: React.ReactNode }[];
   value: T;
   onChange: (v: T) => void;
   className?: string;
-  /** Product-tour anchor (data-tour). */
-  tour?: string;
 }) {
   return (
-    <div className={`segmented ${className}`} data-tour={tour}>
+    <div className={`segmented ${className}`}>
       {options.map((o) => (
         <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(o.id)}>
           {o.label}
@@ -328,17 +312,14 @@ export function SearchField({
   onChange,
   placeholder,
   className = "",
-  tour,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
   className?: string;
-  /** Product-tour anchor (data-tour). */
-  tour?: string;
 }) {
   return (
-    <label className={`ui-search flex items-center gap-2.5 rounded-full px-4 h-11 ${className}`} data-tour={tour}>
+    <label className={`ui-search flex items-center gap-2.5 rounded-full px-4 h-11 ${className}`}>
       <span style={{ color: "var(--ink-faint)" }}>
         <IconSearch />
       </span>
