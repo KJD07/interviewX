@@ -242,6 +242,22 @@ class FeedRefreshTests(TestCase):
             call_command("sweep_jobs", "--once", stdout=mock.Mock())  # fresh -> no second sweep
         self.assertEqual(JobFeedState.objects.get().last_refreshed_at, state.last_refreshed_at)
 
+    def test_workday_resweep_only_updates_real_changes(self):
+        board = JobBoard.objects.create(ats="workday", token="acme", company="Acme")
+        morning = timezone.now().replace(hour=8, minute=0, second=0, microsecond=0)
+        row = feeds._row(source="workday", external_id="acme:1", title="Engineer", company="Acme",
+                         location="India", url="https://acme.test/jobs/1", posted_at=morning)
+        feeds._upsert([dict(row)], board)
+        later = dict(row, posted_at=morning + timedelta(hours=5))
+        with self.assertNumQueries(1):  # read for comparison, no write
+            feeds._upsert([dict(later)], board)
+        feeds._upsert([dict(later, title="Senior Engineer")], board)
+        job = Job.objects.get()
+        self.assertEqual((job.title, job.posted_at), ("Senior Engineer", morning))
+        corrected = morning - timedelta(days=1)
+        feeds._upsert([dict(row, posted_at=corrected)], board)
+        self.assertEqual(Job.objects.get().posted_at, corrected)
+
     def test_resweep_skips_unchanged_rows(self):
         row = feeds._row(source="remotive", external_id="1", title="T", company="C", location="", url="https://a.test",
                          description="Python", tags=[], posted_at=timezone.now())
@@ -412,7 +428,8 @@ class CompanyBoardTests(TestCase):
 
     def test_boards_file_seeds_once(self):
         self.assertGreaterEqual(feeds.sync_boards_from_file(), 900)
-        self.assertEqual(feeds.sync_boards_from_file(), 0)
+        with self.assertNumQueries(1):  # read board keys without attempting duplicate inserts
+            self.assertEqual(feeds.sync_boards_from_file(), 0)
 
 
 class IndiaBoardTests(TestCase):
@@ -732,6 +749,30 @@ class ResumeUploadTests(TestCase):
         r = self._post("cv.pdf", buf.getvalue())  # blank page -> no text
         self.assertEqual(r.status_code, 400)
         self.assertIn("No readable text", r.data["detail"])
+
+    def test_pdf_parsed_in_child_process_reports_pages(self):
+        from pypdf import PdfWriter
+        import io
+        from .resume_parser import read_pdf
+        w = PdfWriter()
+        for _ in range(3):
+            w.add_blank_page(200, 200)
+        buf = io.BytesIO()
+        w.write(buf)
+        text, pages = read_pdf(buf.getvalue())
+        self.assertEqual((text.strip(), pages), ("", 3))
+
+    def test_pdf_parse_timeout_becomes_friendly_error(self):
+        from .resume_parser import ResumeParseError, read_pdf
+        # No time at all to answer: the parent must give up and kill the child.
+        with mock.patch("apps.careers.resume_parser.PDF_PARSE_TIMEOUT", 0):
+            with self.assertRaisesMessage(ResumeParseError, "took too long"):
+                read_pdf(b"%PDF-1.4 whatever")
+
+    def test_pdf_parser_crash_becomes_friendly_error(self):
+        from .resume_parser import ResumeParseError, read_pdf
+        with self.assertRaisesMessage(ResumeParseError, "Couldn't read this PDF"):
+            read_pdf(b"%PDF-1.4 truncated garbage")
 
     def test_bad_files_rejected_without_quota(self):
         self.assertEqual(self._post("cv.doc", b"x" * 500).status_code, 400)
