@@ -253,19 +253,22 @@ export default function TourOverlay() {
           </p>
 
           <div className="mt-4 flex items-center justify-between gap-3">
-            <div className="flex gap-1" aria-hidden>
+            {/* Dots shrink to the space the buttons leave, so long tours
+                (17 steps) never push Back/Finish out of the card. */}
+            <div className="flex flex-1 min-w-0 gap-1" aria-hidden>
               {active.steps.map((s, i) => (
                 <span
                   key={s.id}
                   className="h-1.5 rounded-full"
                   style={{
-                    width: i === active.index ? 14 : 6,
+                    flex: `0 1 ${i === active.index ? 14 : 6}px`,
+                    minWidth: 3,
                     background: i <= active.index ? "var(--ink)" : "var(--border-mid)",
                   }}
                 />
               ))}
             </div>
-            <div className="flex gap-2 shrink-0">
+            <div className="flex gap-2 shrink-0 whitespace-nowrap">
               {active.index > 0 && (
                 <button onClick={back} className="btn btn-secondary btn-sm">
                   Back
