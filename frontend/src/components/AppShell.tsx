@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { isPaidPlan, planOf } from "@/lib/plans";
 import Sidebar from "./Sidebar";
@@ -60,9 +59,9 @@ export default function AppShell({
               <path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <Link href="/" className="font-display text-[18px] font-semibold" style={{ color: 'var(--ink)' }}>
+          <a href="/" className="font-display text-[18px] font-semibold" style={{ color: 'var(--ink)' }}>
             EvaluLabs
-          </Link>
+          </a>
           <div style={{ width: 36 }} />
         </div>
 

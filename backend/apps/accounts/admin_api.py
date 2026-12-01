@@ -524,7 +524,8 @@ class AdminActionView(APIView):
                 return Response({"detail": "You do not have permission to delete one or more related objects."}, status=403)
             if protected:
                 return Response({"detail": "Cannot delete — protected by: " + ", ".join(str(item) for item in protected)}, status=400)
-            model_admin.log_deletions(request, queryset)
+            for obj in queryset:
+                model_admin.log_deletion(request, obj, str(obj))
             model_admin.delete_queryset(request, queryset)
             return Response({"detail": f"Successfully deleted {count} object(s)."})
 
