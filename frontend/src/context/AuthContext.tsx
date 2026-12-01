@@ -6,18 +6,11 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
 import { auth, tokens, AUTH_EXPIRED_EVENT } from "@/lib/api";
-import type { TourEntry, TourKey, User } from "@/lib/api";
+import type { User } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
-import {
-  addPendingTour,
-  clearPendingTour,
-  mergeTourState,
-  readPendingTours,
-} from "@/lib/tours/cache";
 
 interface AuthContextValue {
   user: User | null;
@@ -42,8 +35,6 @@ interface AuthContextValue {
   loginWithGoogleAdmin: (idToken: string) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
-  /** Save product-tour progress: updates the local snapshot at once, then the server. */
-  recordTour: (tour: TourKey, entry: Omit<TourEntry, "at">) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -85,58 +76,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
   }, []);
 
-  const userRef = useRef<User | null>(null);
-  userRef.current = user;
-
-  // Every snapshot (login, /me, tour write) goes through here, so a tour write
-  // that hasn't reached the server yet always wins over the server's copy.
-  const persistUser = useCallback((u: User) => {
-    const withTours = { ...u, tour_state: mergeTourState(u.tour_state, readPendingTours(u.id)) };
-    setUser(withTours);
-    localStorage.setItem("ix_user", JSON.stringify(withTours));
-  }, []);
-
-  const sendTour = useCallback(async (userId: number, tour: TourKey, entry: TourEntry) => {
-    try {
-      const { tour_state } = await auth.saveTour(tour, {
-        status: entry.status,
-        version: entry.version,
-        step: entry.step,
-      });
-      clearPendingTour(userId, tour, entry);
-      const current = userRef.current;
-      if (current && current.id === userId) persistUser({ ...current, tour_state });
-    } catch {
-      // Left in the pending cache; retried on the next page load.
-    }
-  }, [persistUser]);
-
-  const recordTour = useCallback((tour: TourKey, entry: Omit<TourEntry, "at">) => {
-    const current = userRef.current;
-    if (!current) return;
-    const full: TourEntry = { ...entry, at: new Date().toISOString() };
-    addPendingTour(current.id, tour, full);
-    persistUser(current);
-    void sendTour(current.id, tour, full);
-  }, [persistUser, sendTour]);
-
-  // Retry tour writes that failed last time (e.g. the tab closed or the API was down).
-  const userId = user?.id;
-  useEffect(() => {
-    if (!userId) return;
-    const pending = readPendingTours(userId);
-    (Object.keys(pending) as TourKey[]).forEach((tour) => {
-      const entry = pending[tour];
-      if (entry) void sendTour(userId, tour, entry);
-    });
-  }, [userId, sendTour]);
+  const persistUser = (u: User) => {
+    setUser(u);
+    localStorage.setItem("ix_user", JSON.stringify(u));
+  };
 
   const login = useCallback(async (email: string, password: string) => {
     const data = await auth.login(email, password);
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
     trackEvent("login_completed", { method: "email" });
-  }, [persistUser]);
+  }, []);
 
   const register = useCallback(
     async (
@@ -158,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
     trackEvent("signup_completed", { method: "email" });
-  }, [persistUser]);
+  }, []);
 
   const resendOtp = useCallback(async (email: string) => {
     await auth.resendOtp(email);
@@ -179,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       tokens.set(data.access, data.refresh);
       persistUser(data.user);
     },
-    [persistUser]
+    []
   );
 
   const loginWithGoogle = useCallback(async (idToken: string) => {
@@ -187,13 +137,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
     trackEvent(data.is_new_user ? "signup_completed" : "login_completed", { method: "google" });
-  }, [persistUser]);
+  }, []);
 
   const loginWithGoogleAdmin = useCallback(async (idToken: string) => {
     const data = await auth.googleAdmin(idToken);
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
-  }, [persistUser]);
+  }, []);
 
   const logout = useCallback(() => {
     tokens.clear();
@@ -204,7 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async () => {
     const fresh = await auth.me();
     persistUser(fresh);
-  }, [persistUser]);
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -221,7 +171,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogleAdmin,
         logout,
         refreshUser,
-        recordTour,
       }}
     >
       {children}

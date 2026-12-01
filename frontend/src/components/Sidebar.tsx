@@ -6,7 +6,6 @@ import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { organizations } from "@/lib/api";
 import { planOf, hasSkills, isPlatformFree, ATS_UNLIMITED_LABEL } from "@/lib/plans";
-import TourHelpButton from "@/components/tour/TourHelpButton";
 import icon from "@/app/icon.png";
 
 // Nav glyphs — one 20x20 grid, solid fills with knocked-out counters, all
@@ -280,7 +279,7 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
   };
 
   const navList = (onNavigate?: () => void) => (
-    <nav data-tour="nav" className="sidebar-scroll flex flex-col gap-0.5 overflow-y-auto min-h-0 flex-1 -mr-1 pr-1">
+    <nav className="sidebar-scroll flex flex-col gap-0.5 overflow-y-auto min-h-0 flex-1 -mr-1 pr-1">
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
         const active = isActive(href);
         return (
@@ -309,7 +308,7 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
     <div className="shrink-0 pt-3 mt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
       <PlanCard planLabel={planLabel} linkLabel={planLinkLabel} enterprise={enterprise} partner={partner} used={used} limit={limit} bonus={bonus} />
 
-      <div className="relative flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
             className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
@@ -321,18 +320,15 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
             {user?.username}
           </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {!partner && <TourHelpButton onStart={onClose} />}
-          <button
-            onClick={handleLogout}
-            className="shrink-0 p-1 rounded-md hover:opacity-80"
-            style={{ color: "var(--ink-faint)" }}
-            title="Sign out"
-            aria-label="Sign out"
-          >
-            <LogoutIcon />
-          </button>
-        </div>
+        <button
+          onClick={handleLogout}
+          className="shrink-0 p-1 rounded-md hover:opacity-80"
+          style={{ color: "var(--ink-faint)" }}
+          title="Sign out"
+          aria-label="Sign out"
+        >
+          <LogoutIcon />
+        </button>
       </div>
     </div>
   );
