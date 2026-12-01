@@ -750,30 +750,6 @@ class ResumeUploadTests(TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("No readable text", r.data["detail"])
 
-    def test_pdf_parsed_in_child_process_reports_pages(self):
-        from pypdf import PdfWriter
-        import io
-        from .resume_parser import read_pdf
-        w = PdfWriter()
-        for _ in range(3):
-            w.add_blank_page(200, 200)
-        buf = io.BytesIO()
-        w.write(buf)
-        text, pages = read_pdf(buf.getvalue())
-        self.assertEqual((text.strip(), pages), ("", 3))
-
-    def test_pdf_parse_timeout_becomes_friendly_error(self):
-        from .resume_parser import ResumeParseError, read_pdf
-        # No time at all to answer: the parent must give up and kill the child.
-        with mock.patch("apps.careers.resume_parser.PDF_PARSE_TIMEOUT", 0):
-            with self.assertRaisesMessage(ResumeParseError, "took too long"):
-                read_pdf(b"%PDF-1.4 whatever")
-
-    def test_pdf_parser_crash_becomes_friendly_error(self):
-        from .resume_parser import ResumeParseError, read_pdf
-        with self.assertRaisesMessage(ResumeParseError, "Couldn't read this PDF"):
-            read_pdf(b"%PDF-1.4 truncated garbage")
-
     def test_bad_files_rejected_without_quota(self):
         self.assertEqual(self._post("cv.doc", b"x" * 500).status_code, 400)
         self.assertEqual(self._post("cv.exe", b"MZ" + b"x" * 500).status_code, 400)

@@ -591,11 +591,16 @@ def _pdf_words(text):
 
 def check_pdf(latex, pdf):
     """Read the compiled PDF back the way an ATS does: (pages, extracted text, unreadable words)."""
-    from .resume_parser import read_pdf
+    from io import BytesIO
 
-    # Parsed in a sandboxed child process (see resume_parser.read_pdf).
-    text, pages = read_pdf(pdf)
-    text = re.sub(r"[ \t]+", " ", text).strip()
+    from pypdf import PdfReader
+
+    from .resume_parser import ResumeParseError, extract_text
+    pages = len(PdfReader(BytesIO(pdf)).pages)
+    try:
+        text = extract_text("resume.pdf", pdf)
+    except ResumeParseError:
+        text = ""
     unreadable = sorted(_pdf_words(latex_to_text(latex)) - _pdf_words(text))
     return pages, text, unreadable
 

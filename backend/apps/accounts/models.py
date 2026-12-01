@@ -186,57 +186,7 @@ class ReferralVisit(models.Model):
         return f"{self.source} — {self.visited_at:%Y-%m-%d}"
 
 
-class _OneTimeCodeMixin:
-    """Shared guess-limiting for EmailOTP and PasswordResetOTP.
-
-    A code allows MAX_ATTEMPTS guesses, but requesting a new code resets that
-    budget, so on its own the per-code limit only slows a brute force down
-    (8 codes/hour x 5 guesses = 40 guesses/hour, forever). The account-wide
-    daily cap below is what bounds it: after MAX_FAILED_ATTEMPTS_PER_DAY
-    guesses across all of a user's codes in 24h, no code of that kind can be
-    used or issued until the window passes.
-    """
-
-    MAX_FAILED_ATTEMPTS_PER_DAY = 20
-
-    @classmethod
-    def issued_too_many(cls, user) -> bool:
-        """True once MAX_CODES_PER_HOUR codes were issued in the last hour —
-        each new code resets the 5-guess budget, so issuance must be capped."""
-        since = timezone.now() - timedelta(hours=1)
-        return cls.objects.filter(user=user, created_at__gte=since).count() >= cls.MAX_CODES_PER_HOUR
-
-    @classmethod
-    def guesses_exhausted_today(cls, user) -> bool:
-        """True once the user has spent MAX_FAILED_ATTEMPTS_PER_DAY guesses on
-        codes of this kind in the last 24 hours."""
-        since = timezone.now() - timedelta(hours=24)
-        used = cls.objects.filter(user=user, created_at__gte=since).aggregate(
-            total=models.Sum("attempts")
-        )["total"] or 0
-        return used >= cls.MAX_FAILED_ATTEMPTS_PER_DAY
-
-    def consume_attempt(self) -> bool:
-        """Atomically spend one guess on this code before comparing it.
-
-        Returns False when the code had no guesses left. Doing the check and
-        the increment in one UPDATE stops parallel requests from each reading
-        attempts=4 and all getting a fifth guess.
-        """
-        updated = type(self).objects.filter(pk=self.pk, attempts__lt=self.MAX_ATTEMPTS).update(
-            attempts=models.F("attempts") + 1
-        )
-        self.refresh_from_db(fields=["attempts"])
-        return bool(updated)
-
-    def register_failed_attempt(self) -> int:
-        """Atomically count one wrong guess; returns the new total."""
-        type(self).objects.filter(pk=self.pk).update(attempts=models.F("attempts") + 1)
-        self.refresh_from_db(fields=["attempts"])
-        return self.attempts
-
-
-class EmailOTP(_OneTimeCodeMixin, models.Model):
+class EmailOTP(models.Model):
     """One-time code used to verify a user's email address before they can log in."""
 
     OTP_LENGTH = 6
@@ -260,6 +210,19 @@ class EmailOTP(_OneTimeCodeMixin, models.Model):
 
 
     @classmethod
+    def issued_too_many(cls, user) -> bool:
+        """True once MAX_CODES_PER_HOUR codes were issued in the last hour —
+        each new code resets the 5-guess budget, so issuance must be capped."""
+        since = timezone.now() - timedelta(hours=1)
+        return cls.objects.filter(user=user, created_at__gte=since).count() >= cls.MAX_CODES_PER_HOUR
+
+    def register_failed_attempt(self) -> int:
+        """Atomically count one wrong guess; returns the new total."""
+        type(self).objects.filter(pk=self.pk).update(attempts=models.F("attempts") + 1)
+        self.refresh_from_db(fields=["attempts"])
+        return self.attempts
+
+    @classmethod
     def generate_for_user(cls, user: "User") -> "EmailOTP":
         cls.objects.filter(user=user, is_used=False).update(is_used=True)
         code = "".join(secrets.choice("0123456789") for _ in range(cls.OTP_LENGTH))
@@ -275,7 +238,7 @@ class EmailOTP(_OneTimeCodeMixin, models.Model):
         return not self.is_used and not self.is_expired and self.attempts < self.MAX_ATTEMPTS
 
 
-class PasswordResetOTP(_OneTimeCodeMixin, models.Model):
+class PasswordResetOTP(models.Model):
     """One-time code used to authorize a password reset. Kept separate from
     EmailOTP so a pending email-verification code and a pending
     password-reset code never invalidate each other."""
@@ -299,6 +262,19 @@ class PasswordResetOTP(_OneTimeCodeMixin, models.Model):
     def __str__(self) -> str:
         return f"Password reset OTP for {self.user.email} ({'used' if self.is_used else 'active'})"
 
+
+    @classmethod
+    def issued_too_many(cls, user) -> bool:
+        """True once MAX_CODES_PER_HOUR codes were issued in the last hour —
+        each new code resets the 5-guess budget, so issuance must be capped."""
+        since = timezone.now() - timedelta(hours=1)
+        return cls.objects.filter(user=user, created_at__gte=since).count() >= cls.MAX_CODES_PER_HOUR
+
+    def register_failed_attempt(self) -> int:
+        """Atomically count one wrong guess; returns the new total."""
+        type(self).objects.filter(pk=self.pk).update(attempts=models.F("attempts") + 1)
+        self.refresh_from_db(fields=["attempts"])
+        return self.attempts
 
     @classmethod
     def generate_for_user(cls, user: "User") -> "PasswordResetOTP":
