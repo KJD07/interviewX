@@ -146,7 +146,7 @@ function TalentSearch() {
         </p>
       </div>
 
-      <div className="rounded-[16px] p-4 sm:p-[22px]" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}>
+      <div className="rounded-[16px] p-4 sm:p-[22px]" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }} data-tour="ent-talent">
         <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-title">
           Job title <span style={{ color: "var(--ink-faint)", fontWeight: 400 }}>(optional)</span>
         </label>

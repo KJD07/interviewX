@@ -64,6 +64,13 @@ class User(AbstractUser):
     )
     signup_attribution = models.JSONField(default=dict, blank=True)
 
+    # --- Product tours (frontend walkthroughs) ---
+    # One entry per tour key in TOUR_KEYS, e.g.
+    # {"candidate": {"status": "completed", "version": 1, "step": 9, "at": "..."}}.
+    # Missing key = the user has never been offered that tour. Written only
+    # through POST /api/auth/tour/ (TourStateView), which validates the shape.
+    tour_state = models.JSONField(default=dict, blank=True)
+
     def sync_subscription_state(self):
         """Lazily downgrade lapsed subscriptions, roll the monthly interview
         counter over every 30 days, and attach/expire/roll any institutional

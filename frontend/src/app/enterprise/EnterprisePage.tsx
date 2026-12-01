@@ -11,6 +11,7 @@ import { organizations, ApiError } from "@/lib/api";
 import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
 import { trackEvent } from "@/lib/posthog";
+import { useTourReady } from "@/context/TourContext";
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -37,14 +38,17 @@ function formatScores(scores: Record<string, number> | null) {
   return `${scores.overall}/10`;
 }
 
-function Card({ title, subtitle, action, children }: {
+function Card({ title, subtitle, action, children, tour }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
+  /** Product-tour anchor (data-tour). */
+  tour?: string;
 }) {
   return (
     <div
+      data-tour={tour}
       className="rounded-[16px] overflow-hidden"
       style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
     >
@@ -276,7 +280,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
   };
 
   return (
-    <div className="rounded-[16px] p-[22px]" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}>
+    <div className="rounded-[16px] p-[22px]" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }} data-tour="ent-upload">
       <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--lime)" }}>
         Upload question bank
       </div>
@@ -350,6 +354,7 @@ function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
 
   return (
     <Card
+      tour="ent-bank"
       title="Question bank"
       subtitle={roles.length > 0 ? `${roles.length} role(s) · ${totalQuestions} question(s) total` : undefined}
     >
@@ -472,7 +477,7 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
 
   return (
     <>
-    <Card title="Invite a candidate" subtitle={rounds.length === 0 ? "Upload a question bank first" : undefined}>
+    <Card tour="ent-invite" title="Invite a candidate" subtitle={rounds.length === 0 ? "Upload a question bank first" : undefined}>
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={roundId}
@@ -521,6 +526,7 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
     </Card>
 
     <Card
+      tour="ent-bulk"
       title="Bulk invite candidates"
       subtitle="One email per line, or separated by commas"
     >
@@ -670,7 +676,7 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
     : "1.4fr 1.4fr 100px 80px 90px";
 
   return (
-    <Card title="Candidates" subtitle={`${invites.length} round invite(s) sent`}>
+    <Card tour="ent-candidates" title="Candidates" subtitle={`${invites.length} round invite(s) sent`}>
       {invites.length === 0 ? (
         <p className="text-sm" style={{ color: "var(--ink-faint)" }}>No candidates invited yet.</p>
       ) : (
@@ -930,6 +936,9 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Only offer the recruiter tour to members of an organization.
+  useTourReady("enterprise", !!dashboard);
+
   const quotaUsed = dashboard?.organization.candidates_used ?? 0;
   const quotaTotal = dashboard?.organization.candidate_quota ?? 0;
   const quotaPct = quotaTotal > 0 ? Math.min(100, Math.round((quotaUsed / quotaTotal) * 100)) : 0;
@@ -972,7 +981,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
           {dashboard && (
             <>
               {view === "overview" && (
-                <div className="flex flex-wrap items-end justify-between gap-4 mb-7">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-7" data-tour="ent-header">
                   <div>
                     <div className="font-label mb-2.5">Enterprise dashboard</div>
                     <h1
@@ -1004,6 +1013,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
 
               {view !== "questions" && (
                 <div
+                  data-tour="ent-quota"
                   className="rounded-[16px] px-[22px] py-[22px] mb-3.5"
                   style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
                 >
@@ -1023,6 +1033,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
 
               {view === "overview" && (
                 <div
+                  data-tour="ent-stats"
                   className="grid grid-cols-2 sm:grid-cols-5 gap-px overflow-hidden rounded-[16px] mb-3.5"
                   style={{ background: "var(--border-mid)", border: "1px solid var(--border-mid)" }}
                 >
@@ -1035,7 +1046,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
               )}
 
               {view === "overview" && (
-                <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:items-start">
+                <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:items-start" data-tour="ent-activity">
                   <InviteSparkline values={inviteSeries.map((w) => w.count)} />
                   <RecentActivity items={activityItems} />
                 </div>
