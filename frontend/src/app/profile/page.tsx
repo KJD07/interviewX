@@ -192,7 +192,7 @@ function ResumeCard({ profile, onProfile }: { profile: CandidateProfile; onProfi
   };
 
   return (
-    <div className={card}>
+    <div className={card} data-tour="profile-resume">
       <SectionTitle>Resume</SectionTitle>
       <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md,.rtf" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
       {profile.has_resume ? (
@@ -724,7 +724,7 @@ export default function ProfilePage() {
               }
             />
 
-            <Segmented options={TABS} value={tab} onChange={go} className="mb-5" />
+            <Segmented options={TABS} value={tab} onChange={go} className="mb-5" tour="profile-tabs" />
 
             {err && <Notice tone="error" className="mb-4">{err}</Notice>}
             {!profile && !err && (tab === "profile" || tab === "preferences") && <ListSkeleton />}
