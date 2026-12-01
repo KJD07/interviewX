@@ -330,7 +330,6 @@ export default function CompaniesPage() {
             <>
               <PageHeader
                 eyebrow="Step 1 of 3 · Company"
-                tour="companies-header"
                 title="Choose a company"
                 subtitle={
                   <>
@@ -349,7 +348,6 @@ export default function CompaniesPage() {
                     onChange={companySearch.setQuery}
                     placeholder={`Search ${companyList.length}+ companies…`}
                     className="w-full sm:flex-1"
-                    tour="companies-search"
                   />
                   <div className="relative shrink-0">
                     <button

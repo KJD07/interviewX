@@ -190,7 +190,7 @@ class PracticeScoringTests(TestCase):
         self.assertLessEqual(score_answer("hash map seen values complement constant time lookup", self.IDEAL)["score"], 4)
 
 
-@override_settings(JOB_REFRESH_SYNC=True, JOB_SWEEPER_EXTERNAL=False)
+@override_settings(JOB_REFRESH_SYNC=True)
 @mock.patch.object(feeds, "refresh_boards", lambda: (0, 0))
 class FeedRefreshTests(TestCase):
     def test_lazy_refresh_every_five_hours(self):

@@ -531,7 +531,6 @@ function JobCard({
   profile,
   onQuota,
   onSeeAll,
-  tourAnchor = false,
 }: {
   job: Job;
   open: boolean;
@@ -540,7 +539,6 @@ function JobCard({
   profile: CandidateProfile | null;
   onQuota: QuotaHandler;
   onSeeAll?: (job: Job) => void; // opens every posting of this role (shown when more are stacked behind the card)
-  tourAnchor?: boolean; // first card in the list: product-tour highlights its actions
 }) {
   const [copied, setCopied] = useState(false);
   const [kitOpen, setKitOpen] = useState(false);
@@ -605,7 +603,7 @@ function JobCard({
             </div>
           </div>
         </div>
-        <div className="flex gap-2 shrink-0 flex-wrap lg:justify-end" data-tour={tourAnchor ? "jobs-card-actions" : undefined}>
+        <div className="flex gap-2 shrink-0 flex-wrap lg:justify-end">
           <button
             onClick={toggleSave}
             className="btn btn-secondary btn-sm"
@@ -745,7 +743,6 @@ export default function JobsPage() {
             <PageHeader
               eyebrow="Careers"
               title="Live jobs"
-              actionsTour="jobs-quota"
               subtitle={
                 <>
                   {meta.jobs > 0 && `${meta.jobs.toLocaleString()} open roles from ${meta.companies.toLocaleString()} companies · `}
@@ -808,7 +805,7 @@ export default function JobsPage() {
               </div>
             )}
 
-            <Card className="mb-5" tour="jobs-search">
+            <Card className="mb-5">
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <TagInput values={filters.q ?? []} onChange={(v) => set({ q: v })} placeholder="Job title keywords, skills or companies (e.g. sde java) — press Enter to add" className="w-full sm:flex-1" />
                 <TagInput values={filters.location ?? []} onChange={(v) => set({ location: v })} placeholder="Locations (e.g. Bengaluru)" className="w-full sm:w-80" />
@@ -918,8 +915,8 @@ export default function JobsPage() {
                 <JobCard job={shared} open={open === shared.id} onToggle={() => setOpen(open === shared.id ? null : shared.id)}
                   onChange={replace} profile={profile} onQuota={onQuota} />
               )}
-              {listed.map((j, i) => (
-                <JobCard key={j.id} job={j} tourAnchor={i === 0 && !shared} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)}
+              {listed.map((j) => (
+                <JobCard key={j.id} job={j} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)}
                   onChange={replace} profile={profile} onQuota={onQuota}
                   onSeeAll={(job) => set({ company: job.company, exact_title: job.title })} />
               ))}
