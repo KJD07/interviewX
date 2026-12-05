@@ -1,23 +1,26 @@
+import json
+from copy import copy
 from datetime import date, datetime
 from decimal import Decimal
 
 from django import forms
 from django.contrib import admin, messages as django_messages
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
-from django.contrib.admin.utils import get_deleted_objects, label_for_field, model_format_dict
+from django.contrib.admin.utils import flatten, get_deleted_objects, label_for_field, model_format_dict
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
-from django.db import models
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.utils import timezone
 from django.db.models.fields.files import FieldFile
 from django.http import Http404
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 LOOKUP_RESULT_LIMIT = 20
-FK_PRELOAD_LIMIT = 50
 
 
 def _model_admin(app_label, model_name):
@@ -39,12 +42,13 @@ def _json_value(value):
     return value
 
 
-def _check_permission(model_admin, request, kind):
+def _check_permission(model_admin, request, kind, obj=None):
     """kind is one of view/add/change/delete. Raises PermissionDenied (403)
     if the current staff user lacks it, mirroring Django admin's own
     has_*_permission checks."""
     checker = getattr(model_admin, f"has_{kind}_permission")
-    if not checker(request):
+    allowed = checker(request) if kind == "add" else checker(request, obj)
+    if not allowed:
         raise PermissionDenied(f"You do not have permission to {kind} this object.")
 
 
@@ -70,7 +74,6 @@ def _expand_split_datetime(form_class, data):
     has_split = any(isinstance(field, forms.SplitDateTimeField) for field in form_class.base_fields.values())
     if not has_split:
         return data
-    from django.utils import timezone as dj_tz
     from django.utils.dateparse import parse_datetime
 
     data = dict(data)
@@ -82,15 +85,16 @@ def _expand_split_datetime(form_class, data):
             data[f"{name}_0"] = ""
             data[f"{name}_1"] = ""
             continue
-        dt = parse_datetime(raw) if isinstance(raw, str) else None
+        try:
+            dt = parse_datetime(raw) if isinstance(raw, str) else None
+        except ValueError:
+            dt = None
         if dt is None:
-            data[f"{name}_0"] = ""
-            data[f"{name}_1"] = ""
-            continue
-        if dj_tz.is_aware(dt):
-            dt = dj_tz.localtime(dt)
+            raise APIValidationError({name: "Enter a valid date and time."})
+        if timezone.is_aware(dt):
+            dt = timezone.localtime(dt)
         data[f"{name}_0"] = dt.strftime("%Y-%m-%d")
-        data[f"{name}_1"] = dt.strftime("%H:%M:%S")
+        data[f"{name}_1"] = dt.time().isoformat()
     return data
 
 
@@ -107,10 +111,6 @@ def _flatten_deleted(nested, out=None, depth=0):
     return out
 
 
-def _fk_options(model_field, limit=FK_PRELOAD_LIMIT):
-    return [{"value": obj.pk, "label": str(obj)} for obj in model_field.remote_field.model.objects.all()[:limit]]
-
-
 def _field_metadata(model_admin, model, form, request):
     readonly = list(model_admin.get_readonly_fields(request))
     fields = []
@@ -121,17 +121,13 @@ def _field_metadata(model_admin, model, form, request):
         model_field = next((candidate for candidate in model._meta.get_fields() if candidate.name == name), None)
         is_relation = isinstance(model_field, (models.ForeignKey, models.OneToOneField, models.ManyToManyField))
         choices = [] if is_relation else [{"value": str(value), "label": str(label)} for value, label in (getattr(field, "choices", None) or [])]
-        options = []
-        is_m2m = False
-        if isinstance(model_field, (models.ForeignKey, models.OneToOneField)):
-            options = _fk_options(model_field)
-        elif getattr(model_field, "many_to_many", False):
-            is_m2m = True
-            options = _fk_options(model_field)
+        is_m2m = isinstance(model_field, models.ManyToManyField)
         field_type = field.__class__.__name__
         # User.password is a raw hash — the frontend renders a dedicated
         # "set new password" control for it instead of the hash text field.
         is_password = _is_user_model(model) and name == "password"
+        if name == "payu_hash":
+            continue
         fields.append({
             "name": name,
             "label": str(field.label or name.replace("_", " ").title()),
@@ -140,8 +136,10 @@ def _field_metadata(model_admin, model, form, request):
             "readonly": name in readonly or model_field is None,
             "help_text": str(field.help_text or ""),
             "choices": choices,
-            "options": options,
+            "options": [],
             "is_m2m": is_m2m,
+            "default": _json_value(field.initial() if callable(field.initial) else field.initial) if not is_relation else None,
+            "widget": field.widget.__class__.__name__,
         })
 
     if _is_user_model(model):
@@ -157,7 +155,7 @@ def _field_metadata(model_admin, model, form, request):
             "name": "password",
             "label": "Password",
             "type": "PasswordField",
-            "required": False,
+            "required": "password1" in seen,
             "readonly": False,
             "help_text": "Leave blank to keep the current password.",
             "choices": [],
@@ -191,13 +189,13 @@ def _field_metadata(model_admin, model, form, request):
     return fields
 
 
-def _fieldsets_metadata(model_admin, known_field_names):
-    fieldsets = getattr(model_admin, "fieldsets", None)
-    if not fieldsets:
-        return []
+def _fieldsets_metadata(model_admin, request, obj, known_field_names):
     result = []
-    for title, opts in fieldsets:
-        names = [name for name in opts.get("fields", []) if name in known_field_names]
+    for title, opts in model_admin.get_fieldsets(request, obj):
+        names = flatten(opts.get("fields", []))
+        if "password1" in names and "password" in known_field_names:
+            names = ["password" if name == "password1" else name for name in names]
+        names = [name for name in names if name in known_field_names]
         if names:
             result.append({"title": title or "", "field_names": names})
     return result
@@ -230,20 +228,29 @@ def _inline_metadata(model, model_admin):
     return inlines
 
 
-def _serialize_object(model, obj, model_admin):
-    result = {"id": obj.pk}
+def _serialize_object(model, obj, model_admin, request, *, detail=True):
+    allowed = set(model_admin.get_list_display(request))
+    if detail:
+        allowed.update(flatten(model_admin.get_fields(request, obj)))
+    result = {
+        "id": obj.pk,
+        "_can_change": model_admin.has_change_permission(request, obj),
+        "_can_delete": model_admin.has_delete_permission(request, obj),
+    }
     for field in model._meta.get_fields():
-        if not getattr(field, "concrete", False):
+        if field.name not in allowed or field.name in {"password", "payu_hash"}:
             continue
-        if field.many_to_many:
+        if field.many_to_many and not field.auto_created:
             related = list(getattr(obj, field.name).all())
             result[field.name] = [item.pk for item in related]
             result[f"{field.name}_label"] = ", ".join(str(item) for item in related)
             continue
-        value = getattr(obj, field.name, None)
+        if not field.concrete:
+            continue
+        value = getattr(obj, field.attname, None)
         result[field.name] = _json_value(value)
         if isinstance(field, (models.ForeignKey, models.OneToOneField)):
-            result[f"{field.name}_label"] = str(value) if value else ""
+            result[f"{field.name}_label"] = str(getattr(obj, field.name)) if value is not None else ""
     return result
 
 
@@ -286,9 +293,6 @@ class AdminSchemaView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
-        cached = cache.get("admin-schema-v2")
-        if cached is not None:
-            return Response(cached)
         groups = {}
         for model, model_admin in admin.site._registry.items():
             if not model_admin.has_view_permission(request):
@@ -298,7 +302,11 @@ class AdminSchemaView(APIView):
             # vs. UserChangeForm) report the fuller change-form field set —
             # the one an edit actually uses. Every other model's add_form
             # and form are identical, so this is a no-op for them.
-            form = model_admin.get_form(request, obj=model())
+            sample = model()
+            form = model_admin.get_form(request, obj=sample)
+            add_fields = []
+            if model_admin.has_add_permission(request):
+                add_fields = _field_metadata(model_admin, model, model_admin.get_form(request), request)
             app_label = model._meta.app_label
             field_meta = _field_metadata(model_admin, model, form, request)
             known_names = {f["name"] for f in field_meta}
@@ -310,7 +318,10 @@ class AdminSchemaView(APIView):
                 "list_display": [str(item) for item in model_admin.get_list_display(request)],
                 "search_fields": list(model_admin.search_fields),
                 "list_filter": _list_filter_metadata(model_admin, model, request),
-                "fieldsets": _fieldsets_metadata(model_admin, known_names),
+                "fieldsets": _fieldsets_metadata(model_admin, request, sample, known_names),
+                "add_fields": add_fields,
+                "add_fieldsets": _fieldsets_metadata(model_admin, request, None, {f["name"] for f in add_fields})
+                if add_fields else [],
                 "inlines": _inline_metadata(model, model_admin),
                 "actions": [
                     {"name": name, "label": _action_label(action[2], model)}
@@ -319,8 +330,20 @@ class AdminSchemaView(APIView):
                 **_permission_flags(model_admin, request),
             })
         payload = {"groups": [{"app_label": key, "models": value} for key, value in groups.items()]}
-        cache.set("admin-schema-v2", payload, timeout=3600)
         return Response(payload)
+
+
+def _mutation_data(request):
+    if "record_data" in request.data:
+        try:
+            data = json.loads(request.data["record_data"])
+        except (TypeError, ValueError):
+            raise APIValidationError("Invalid record data.")
+    else:
+        data = request.data
+    if not isinstance(data, dict):
+        raise APIValidationError("Record data must be an object.")
+    return data
 
 
 class AdminModelView(APIView):
@@ -334,15 +357,14 @@ class AdminModelView(APIView):
             obj = queryset.filter(pk=object_id).first()
             if obj is None:
                 raise Http404("Object not found")
-            return Response({"object": _serialize_object(model, obj, model_admin)})
+            _check_permission(model_admin, request, "view", obj)
+            return Response({"object": _serialize_object(model, obj, model_admin, request)})
 
         search = request.query_params.get("search", "").strip()
-        if search and model_admin.search_fields:
-            from django.db.models import Q
-            query = Q()
-            for field_name in model_admin.search_fields:
-                query |= Q(**{f"{field_name}__icontains": search})
-            queryset = queryset.filter(query)
+        if search:
+            queryset, may_duplicate = model_admin.get_search_results(request, queryset, search)
+            if may_duplicate:
+                queryset = queryset.distinct()
 
         list_filter_names = {
             entry if isinstance(entry, str) else None
@@ -376,18 +398,21 @@ class AdminModelView(APIView):
             page = 1
         page_size = 25
         total = queryset.count()
+        if not queryset.ordered:
+            queryset = queryset.order_by("pk")
         objects = queryset[(page - 1) * page_size: page * page_size]
         return Response({
-            "results": [_serialize_object(model, obj, model_admin) for obj in objects],
+            "results": [_serialize_object(model, obj, model_admin, request, detail=False) for obj in objects],
             "page": page,
             "page_size": page_size,
             "total": total,
         })
 
+    @transaction.atomic
     def post(self, request, app_label, model_name):
         model, model_admin = _model_admin(app_label, model_name)
         _check_permission(model_admin, request, "add")
-        data = request.data
+        data = _mutation_data(request)
         if _is_user_model(model):
             data = dict(data)
             password_value = data.pop("password", None)
@@ -398,44 +423,71 @@ class AdminModelView(APIView):
             # its own save() — feed it the single value from both sides.
             data["password1"] = password_value
             data["password2"] = password_value
+            if "usable_password" in model_admin.get_form(request).base_fields:
+                data["usable_password"] = "true"
         form_class = model_admin.get_form(request)
         data = _expand_split_datetime(form_class, data)
-        form = form_class(data=data)
+        data.pop("payu_hash", None)
+        form = form_class(data=data, files=request.FILES)
         if not form.is_valid():
             return Response({"errors": form.errors}, status=400)
-        obj = form.save(commit=False)
-        obj.save()
-        if hasattr(form, "save_m2m"):
-            form.save_m2m()
-        return Response({"object": _serialize_object(model, obj, model_admin)}, status=201)
+        obj = model_admin.save_form(request, form, change=False)
+        model_admin.save_model(request, obj, form, change=False)
+        model_admin.save_related(request, form, [], change=False)
+        model_admin.log_addition(request, obj, model_admin.construct_change_message(request, form, [], add=True))
+        return Response({"object": _serialize_object(model, obj, model_admin, request)}, status=201)
 
+    @transaction.atomic
     def patch(self, request, app_label, model_name, object_id):
         model, model_admin = _model_admin(app_label, model_name)
         _check_permission(model_admin, request, "change")
-        obj = model_admin.get_queryset(request).filter(pk=object_id).first()
+        obj = model_admin.get_queryset(request).select_for_update().filter(pk=object_id).first()
         if obj is None:
             raise Http404("Object not found")
-        data = request.data
-        password_value = None
-        if _is_user_model(model) and data.get("password"):
-            data = dict(data)
-            password_value = data.pop("password")
-        elif _is_user_model(model):
-            data = dict(data)
-            data.pop("password", None)
+        _check_permission(model_admin, request, "change", obj)
+        data = _mutation_data(request).copy()
+        data.pop("payu_hash", None)
+        if _is_user_model(model) and not request.user.is_superuser:
+            restricted = {"is_superuser", "is_staff", "groups", "user_permissions", "can_view_analytics"}
+            if restricted.intersection(data):
+                raise PermissionDenied("Only a superuser can change staff access and permissions.")
+        password = data.pop("password", None) if _is_user_model(model) else None
         form_class = model_admin.get_form(request, obj=obj)
+        initial = form_class(instance=obj)
         data = _expand_split_datetime(form_class, data)
-        form = form_class(data=data, instance=obj)
+        for name, field in initial.fields.items():
+            if name in data or f"{name}_0" in data or isinstance(field, forms.FileField):
+                continue
+            value = initial[name].initial
+            if isinstance(field, forms.SplitDateTimeField) and isinstance(value, datetime):
+                if timezone.is_aware(value):
+                    value = timezone.localtime(value)
+                data[f"{name}_0"] = value.date().isoformat()
+                data[f"{name}_1"] = value.time().isoformat()
+            elif isinstance(field, forms.JSONField) and value is not None:
+                data[name] = json.dumps(value)
+            else:
+                data[name] = field.prepare_value(value)
+        form = form_class(data=data, files=request.FILES, instance=obj)
         if not form.is_valid():
             return Response({"errors": form.errors}, status=400)
-        obj = form.save(commit=False)
-        if password_value:
-            obj.set_password(password_value)
-        obj.save()
-        if hasattr(form, "save_m2m"):
-            form.save_m2m()
-        return Response({"object": _serialize_object(model, obj, model_admin)})
+        if password:
+            try:
+                validate_password(password, user=obj)
+            except ValidationError as error:
+                return Response({"errors": {"password": error.messages}}, status=400)
+        obj = model_admin.save_form(request, form, change=True)
+        changes = model_admin.construct_change_message(request, form, [], add=False)
+        if password:
+            obj.set_password(password)
+            changes.append({"changed": {"fields": ["Password"]}})
+        if changes:
+            model_admin.save_model(request, obj, form, change=True)
+            model_admin.save_related(request, form, [], change=True)
+            model_admin.log_change(request, obj, changes)
+        return Response({"object": _serialize_object(model, obj, model_admin, request)})
 
+    @transaction.atomic
     def delete(self, request, app_label, model_name, object_id):
         model, model_admin = _model_admin(app_label, model_name)
         _check_permission(model_admin, request, "delete")
@@ -443,8 +495,9 @@ class AdminModelView(APIView):
         if obj is None:
             raise Http404("Object not found")
 
+        _check_permission(model_admin, request, "delete", obj)
+        nested, model_count, perms_needed, protected = get_deleted_objects([obj], request, admin.site)
         if request.query_params.get("dry_run") == "1":
-            nested, model_count, perms_needed, protected = get_deleted_objects([obj], request, admin.site)
             return Response({
                 "objects": _flatten_deleted(nested)[:100],
                 "model_count": {str(model_label): count for model_label, count in model_count.items()},
@@ -452,7 +505,12 @@ class AdminModelView(APIView):
                 "perms_needed": [str(item) for item in perms_needed],
             })
 
-        obj.delete()
+        if perms_needed:
+            raise PermissionDenied("You do not have permission to delete one or more related objects.")
+        if protected:
+            return Response({"detail": "This record has protected relations."}, status=400)
+        model_admin.log_deletions(request, [obj])
+        model_admin.delete_model(request, obj)
         return Response(status=204)
 
 
@@ -468,6 +526,7 @@ class AdminDeletePreviewView(APIView):
         obj = model_admin.get_queryset(request).filter(pk=object_id).first()
         if obj is None:
             raise Http404("Object not found")
+        _check_permission(model_admin, request, "delete", obj)
         nested, model_count, perms_needed, protected = get_deleted_objects([obj], request, admin.site)
         return Response({
             "objects": _flatten_deleted(nested)[:100],
@@ -487,27 +546,65 @@ class AdminLookupView(APIView):
         _check_permission(model_admin, request, "view")
         query = request.query_params.get("q", "").strip()
         queryset = model_admin.get_queryset(request)
-        if query and model_admin.search_fields:
-            from django.db.models import Q
-            filters = Q()
-            for field_name in model_admin.search_fields:
-                filters |= Q(**{f"{field_name}__icontains": query})
-            queryset = queryset.filter(filters)
+        if query:
+            queryset, may_duplicate = model_admin.get_search_results(request, queryset, query)
+            if may_duplicate:
+                queryset = queryset.distinct()
         results = [{"value": obj.pk, "label": str(obj)} for obj in queryset[:LOOKUP_RESULT_LIMIT]]
         return Response({"results": results})
+
+
+class AdminRelationLookupView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, app_label, model_name, field_name):
+        model, model_admin = _model_admin(app_label, model_name)
+        if not (model_admin.has_change_permission(request) or model_admin.has_add_permission(request)):
+            raise PermissionDenied("You do not have permission to edit relations for this model.")
+        obj = model() if model_admin.has_change_permission(request) else None
+        field = model_admin.get_form(request, obj=obj).base_fields.get(field_name)
+        if not isinstance(field, forms.ModelChoiceField):
+            raise Http404("Admin relation not found")
+        query = request.query_params.get("q", "").strip()[:200]
+        queryset = field.queryset
+        related_admin = admin.site._registry.get(queryset.model)
+        if query:
+            if related_admin and related_admin.get_search_fields(request):
+                queryset, may_duplicate = related_admin.get_search_results(request, queryset, query)
+                if may_duplicate:
+                    queryset = queryset.distinct()
+            elif query.isascii() and query.isdecimal() and len(query) <= 18:
+                queryset = queryset.filter(pk=int(query))
+            else:
+                searchable = {item.name for item in queryset.model._meta.concrete_fields}
+                name = next((key for key in ("name", "title", "email", "username") if key in searchable), None)
+                queryset = queryset.filter(**{f"{name}__icontains": query}) if name else queryset.none()
+        return Response({
+            "results": [
+                {"value": field.prepare_value(obj), "label": field.label_from_instance(obj)}
+                for obj in queryset[:LOOKUP_RESULT_LIMIT]
+            ],
+        })
 
 
 class AdminActionView(APIView):
     permission_classes = [IsAdminUser]
 
+    @transaction.atomic
     def post(self, request, app_label, model_name, action_name):
         model, model_admin = _model_admin(app_label, model_name)
         _check_permission(model_admin, request, "change")
         action = model_admin.get_actions(request).get(action_name)
         if action is None:
             raise Http404("Admin action not found")
-        queryset = model_admin.get_queryset(request).filter(pk__in=request.data.get("ids", []))
-        count = queryset.count()
+        ids = request.data.get("ids", [])
+        if not isinstance(ids, list) or not ids or any(type(pk) is not int or pk < 1 for pk in ids):
+            return Response({"detail": "Select one or more records."}, status=400)
+        queryset = model_admin.get_queryset(request).filter(pk__in=ids)
+        objects = list(queryset)
+        count = len(objects)
+        for obj in objects:
+            _check_permission(model_admin, request, "delete" if action_name == "delete_selected" else "change", obj)
 
         # Django's built-in delete_selected action doesn't delete on the first
         # call — it renders an intermediate confirmation TemplateResponse and
@@ -519,7 +616,7 @@ class AdminActionView(APIView):
         # confirmed.
         if action_name == "delete_selected":
             _check_permission(model_admin, request, "delete")
-            _, model_count, perms_needed, protected = get_deleted_objects(list(queryset), request, admin.site)
+            _, model_count, perms_needed, protected = get_deleted_objects(objects, request, admin.site)
             if perms_needed:
                 return Response({"detail": "You do not have permission to delete one or more related objects."}, status=403)
             if protected:
@@ -534,20 +631,15 @@ class AdminActionView(APIView):
         # API called cross-origin from the frontend (no guarantee the session
         # cookie round-trips), and silently drops messages when it doesn't.
         captured = []
-        original_message_user = model_admin.message_user
+        action_admin = copy(model_admin)
 
         def _capture_message_user(req, message, level=django_messages.INFO, extra_tags="", fail_silently=False):
             captured.append(str(message))
 
-        model_admin.message_user = _capture_message_user
-        try:
-            # get_actions() deliberately returns the *unbound* function (Django
-            # grabs it off self.__class__, not self) so callers must pass
-            # model_admin explicitly — same convention as admin's own
-            # response_action().
-            action[0](model_admin, request, queryset)
-        finally:
-            model_admin.message_user = original_message_user
+        action_admin.message_user = _capture_message_user
+        action[0](action_admin, request, queryset)
+        for obj in objects:
+            model_admin.log_change(request, obj, _action_label(action[2], model))
 
         detail = "\n".join(captured) if captured else f"{count} object(s) processed."
         return Response({"detail": detail})

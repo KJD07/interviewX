@@ -1,4 +1,5 @@
 import secrets
+import uuid
 from datetime import timedelta
 
 from django.contrib.auth.models import AbstractUser
@@ -147,6 +148,9 @@ class User(AbstractUser):
                     "sponsorship_cycle_start",
                     "sponsorship_interviews_used",
                 ]
+            elif self.sponsorship_cycle_start is None:
+                self.sponsorship_cycle_start = now
+                changed.append("sponsorship_cycle_start")
             elif now >= self.sponsorship_cycle_start + timedelta(days=campaign.cycle_days):
                 self.sponsorship_interviews_used = 0
                 elapsed_cycles = max(
@@ -180,6 +184,18 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return self.email or self.username
+
+
+class UserActivity(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="activity_events")
+    event_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=16)
+    name = models.CharField(max_length=48)
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "-occurred_at", "-id"], name="ix_activity_user_time")]
+        constraints = [models.UniqueConstraint(fields=["user", "event_id"], name="ix_activity_user_event")]
 
 
 class ReferralVisit(models.Model):

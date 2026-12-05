@@ -15,7 +15,9 @@ class UserAdmin(BaseUserAdmin):
                 "fields": (
                     "subscription_plan",
                     "interviews_this_month",
+                    "bonus_interviews",
                     "subscription_end_date",
+                    "current_cycle_start",
                 )
             },
         ),
@@ -30,6 +32,28 @@ class UserAdmin(BaseUserAdmin):
             {"fields": ("signup_source", "signup_attribution")},
         ),
     )
+    fieldsets += (
+        ("Sponsorship", {"fields": (
+            "sponsorship_campaign", "sponsorship_cycle_start", "sponsorship_interviews_used",
+        )}),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = super().get_readonly_fields(request, obj)
+        if request.user.is_superuser:
+            return readonly
+        return (*readonly, "is_staff", "is_superuser", "groups", "user_permissions", "can_view_analytics")
+
+    def has_change_permission(self, request, obj=None):
+        if obj and (obj.is_staff or obj.is_superuser) and not request.user.is_superuser:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj and (obj.pk == request.user.pk or ((obj.is_staff or obj.is_superuser) and not request.user.is_superuser)):
+            return False
+        return super().has_delete_permission(request, obj)
+
     list_display = (
         "username",
         "email",

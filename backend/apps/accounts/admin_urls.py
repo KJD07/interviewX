@@ -6,12 +6,18 @@ from .admin_api import (
     AdminHistoryView,
     AdminLookupView,
     AdminModelView,
+    AdminRelationLookupView,
     AdminSchemaView,
     AdminUploadSpreadsheetView,
     AdminUploadSponsorshipEmailsView,
 )
 
+from .admin_insights import AdminOverviewView, AdminUserActivityView, AdminUserDirectoryView
+
 urlpatterns = [
+    path("insights/overview/", AdminOverviewView.as_view()),
+    path("insights/users/", AdminUserDirectoryView.as_view()),
+    path("insights/users/<int:user_id>/", AdminUserActivityView.as_view()),
     path("schema/", AdminSchemaView.as_view()),
     # Fixed-path endpoints must come before the generic <model_name>/<action_name>/
     # catch-all below, since e.g. "upload-spreadsheet" would otherwise also
@@ -22,6 +28,7 @@ urlpatterns = [
         AdminUploadSponsorshipEmailsView.as_view(),
     ),
     path("<str:app_label>/<str:model_name>/lookup/", AdminLookupView.as_view()),
+    path("<str:app_label>/<str:model_name>/relations/<str:field_name>/", AdminRelationLookupView.as_view()),
     path("<str:app_label>/<str:model_name>/<int:object_id>/history/", AdminHistoryView.as_view()),
     path("<str:app_label>/<str:model_name>/<int:object_id>/delete-preview/", AdminDeletePreviewView.as_view()),
     path("<str:app_label>/<str:model_name>/", AdminModelView.as_view()),

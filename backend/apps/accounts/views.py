@@ -13,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.subscriptions.plans import effective_monthly_limit, effective_plan, has_unlimited_ats
 
+from .activity import record_login
 from .attribution import apply_signup_attribution
 from .emails import send_otp_email, send_password_reset_email
 from .models import EmailOTP, PasswordResetOTP
@@ -48,6 +49,7 @@ def _token_response(user) -> dict:
     """
     user.last_login = timezone.now()
     user.save(update_fields=["last_login"])
+    record_login(user, user.last_login)
 
     refresh = RefreshToken.for_user(user)
     return {

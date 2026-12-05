@@ -3,6 +3,7 @@
 // Handles JWT access/refresh tokens, typed responses, and auto-refresh on 401.
 
 import { getAttribution } from "@/lib/attribution";
+import type { AdminDirectory, AdminOverview, AdminTimeline, AdminUserActivity } from "./adminInsightsTypes";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -79,6 +80,8 @@ export interface AuthResponse {
 }
 
 export interface AdminField {
+  default?: unknown;
+  widget?: string;
   name: string;
   label: string;
   type: string;
@@ -117,6 +120,8 @@ export interface AdminModel {
   search_fields: string[];
   list_filter: AdminListFilter[];
   fieldsets: AdminFieldset[];
+  add_fields: AdminField[];
+  add_fieldsets: AdminFieldset[];
   inlines: AdminInline[];
   actions: { name: string; label: string }[];
   can_view: boolean;
@@ -371,6 +376,12 @@ function extractDetail(body: unknown): string | undefined {
   if (!body || typeof body !== "object") return undefined;
   const obj = body as Record<string, unknown>;
   if (typeof obj.detail === "string" && obj.detail) return obj.detail;
+  if (obj.errors && typeof obj.errors === "object") {
+    return Object.entries(obj.errors).map(([key, errors]) => {
+      const label = key === "__all__" ? "Record" : key.replaceAll("_", " ");
+      return label.charAt(0).toUpperCase() + label.slice(1) + " — " + (Array.isArray(errors) ? errors.join(" ") : String(errors));
+    }).join("\n");
+  }
   for (const value of Object.values(obj)) {
     if (Array.isArray(value) && typeof value[0] === "string") return value[0];
     if (typeof value === "string" && value) return value;
@@ -386,7 +397,7 @@ async function request<T>(
 ): Promise<T> {
   const access = authRequired ? tokens.getAccess() : null;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string>),
   };
   if (access) headers["Authorization"] = `Bearer ${access}`;
@@ -539,7 +550,45 @@ export const productAnalyticsApi = {
     ),
 };
 
+export function recordActivity(kind: "page_view" | "feature", name: string) {
+  const access = tokens.getAccess();
+  if (!access || typeof globalThis.crypto?.randomUUID !== "function") return;
+  const body = JSON.stringify({ id: crypto.randomUUID(), kind, name });
+  void fetch(API_URL + "/api/analytics/activity/", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + access, "Content-Type": "application/json" },
+    body,
+    keepalive: true,
+  }).catch(() => {});
+}
+
+export const adminInsightsApi = {
+  overview: (days: number, signal?: AbortSignal) =>
+    request<AdminOverview>(`/api/admin/insights/overview/?days=${days}`, { signal }),
+  users: (params: URLSearchParams, signal?: AbortSignal) =>
+    request<AdminDirectory>(`/api/admin/insights/users/?${params}`, { signal }),
+  user: (id: number, category: string, signal?: AbortSignal) =>
+    request<AdminUserActivity>(`/api/admin/insights/users/${id}/?${new URLSearchParams({ category })}`, { signal }),
+  timeline: (id: number, category: string, cursor: string) =>
+    request<AdminTimeline>(`/api/admin/insights/users/${id}/?${new URLSearchParams({ category, cursor })}`),
+};
+
+function adminRecordBody(data: Record<string, unknown>) {
+  const files = Object.entries(data).filter((entry): entry is [string, File] => entry[1] instanceof File);
+  if (!files.length) return JSON.stringify(data);
+  const form = new FormData();
+  const values = { ...data };
+  for (const [name, file] of files) {
+    form.append(name, file);
+    delete values[name];
+  }
+  form.append("record_data", JSON.stringify(values));
+  return form;
+}
+
 export const adminApi = {
+  get: (model: AdminModel, id: number) =>
+    request<{ object: AdminObject }>(`/api/admin/${model.app_label}/${model.model}/${id}/`),
   insights: () => request<AdminInsights>("/api/analytics/referral/dashboard/"),
   schema: () => request<{ groups: { app_label: string; models: AdminModel[] }[] }>("/api/admin/schema/"),
   list: (model: AdminModel, page: number, search: string, filters?: Record<string, string>) => {
@@ -552,9 +601,9 @@ export const adminApi = {
     );
   },
   create: (model: AdminModel, data: Record<string, unknown>) =>
-    request<{ object: AdminObject }>(`/api/admin/${model.app_label}/${model.model}/`, { method: "POST", body: JSON.stringify(data) }),
+    request<{ object: AdminObject }>(`/api/admin/${model.app_label}/${model.model}/`, { method: "POST", body: adminRecordBody(data) }),
   update: (model: AdminModel, id: number, data: Record<string, unknown>) =>
-    request<{ object: AdminObject }>(`/api/admin/${model.app_label}/${model.model}/${id}/`, { method: "PATCH", body: JSON.stringify(data) }),
+    request<{ object: AdminObject }>(`/api/admin/${model.app_label}/${model.model}/${id}/`, { method: "PATCH", body: adminRecordBody(data) }),
   remove: (model: AdminModel, id: number) =>
     request<void>(`/api/admin/${model.app_label}/${model.model}/${id}/`, { method: "DELETE" }),
   // Fetches one parent's inline children (e.g. the Roles under a Company),
@@ -570,6 +619,10 @@ export const adminApi = {
     request<{ detail: string }>(`/api/admin/${model.app_label}/${model.model}/${action}/`, { method: "POST", body: JSON.stringify({ ids }) }),
   lookup: (appLabel: string, modelName: string, q: string) =>
     request<{ results: AdminLookupResult[] }>(`/api/admin/${appLabel}/${modelName}/lookup/?q=${encodeURIComponent(q)}`),
+  relation: (model: AdminModel, field: string, q: string) =>
+    request<{ results: AdminLookupResult[] }>(
+      `/api/admin/${model.app_label}/${model.model}/relations/${field}/?q=${encodeURIComponent(q)}`,
+    ),
   history: (model: AdminModel, id: number) =>
     request<{ entries: AdminHistoryEntry[] }>(`/api/admin/${model.app_label}/${model.model}/${id}/history/`),
 

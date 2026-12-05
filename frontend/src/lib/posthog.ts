@@ -1,5 +1,6 @@
 "use client";
 
+import { trackAccountFeature } from "./accountActivity";
 import type { PostHogInterface } from "posthog-js";
 import type { User } from "@/lib/api";
 import { attributionProperties } from "@/lib/attribution";
@@ -86,6 +87,7 @@ export function trackEvent(
       ? productAreaFromPath(window.location.pathname)
       : "marketing";
   const payload = { product_area: area, ...properties };
+  trackAccountFeature(event);
   gaEvent(event, payload);
   if (client) {
     client.capture(event, payload);
