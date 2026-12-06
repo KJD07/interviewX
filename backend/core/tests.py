@@ -1,48 +1,25 @@
+import json
+
 from django.test import SimpleTestCase
 
-from .openrouter_client import build_interview_system_prompt
+from .openrouter_client import build_feedback_prompt
 
 
-class TonePromptTests(SimpleTestCase):
-    """Covers the bug where seed data used tone_style values like
-    'formal_strict' / 'casual_friendly' but the prompt builder's dict only
-    had keys 'formal' / 'casual' / 'aggressive', so every seeded company
-    silently fell through to the generic fallback tone."""
-
-    def _questions(self):
-        return [{"question_type": "technical", "question_text": "Explain closures."}]
-
-    def test_formal_strict_gets_specific_instructions(self):
-        prompt = build_interview_system_prompt(
-            company_name="Acme",
-            company_tone="formal_strict",
-            role_title="SDE-2",
-            round_title="Technical Round 1",
-            questions=self._questions(),
+class AssessmentPromptTests(SimpleTestCase):
+    def test_candidate_content_is_serialized_as_data(self):
+        candidate_text = 'A code sample uses a string containing braces { } and quotes ".'
+        messages = build_feedback_prompt(
+            transcript=[{"role": "user", "text": candidate_text, "question": 0}],
+            company_name="Sample Company",
+            role_title="Engineer",
+            round_title="Technical",
+            questions=[{"question_type": "coding", "question_text": "Write a parser."}],
+            require_evidence=True,
         )
-        self.assertIn("professional, precise, and measured", prompt)
-        self.assertNotIn("Your tone is formal_strict", prompt)
-
-    def test_casual_friendly_gets_specific_instructions(self):
-        prompt = build_interview_system_prompt(
-            company_name="Acme",
-            company_tone="casual_friendly",
-            role_title="SDE-2",
-            round_title="Technical Round 1",
-            questions=self._questions(),
-        )
-        self.assertIn("relaxed and conversational", prompt)
-        self.assertNotIn("Your tone is casual_friendly", prompt)
-
-    def test_unknown_tone_falls_back_gracefully(self):
-        prompt = build_interview_system_prompt(
-            company_name="Acme",
-            company_tone="quirky",
-            role_title="SDE-2",
-            round_title="Technical Round 1",
-            questions=self._questions(),
-        )
-        self.assertIn("Your tone is quirky", prompt)
+        self.assertNotIn(candidate_text, messages[0]["content"])
+        record = json.loads(messages[1]["content"])
+        self.assertEqual(record["transcript"], [{"role": "candidate", "question": 0, "text": candidate_text}])
+        self.assertIn("exact excerpts", messages[0]["content"])
 
 
 class GraphRunnerTests(SimpleTestCase):

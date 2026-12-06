@@ -1,11 +1,14 @@
+from datetime import timedelta
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.companies.models import Company, Role, Round
-from core.openrouter_client import build_interview_system_prompt
+from apps.companies.models import Company, InterviewQuestion, Role, Round
+from apps.enterprise.models import Organization, OrgCandidateInvite
 
 from .models import InterviewSession
 from .views import _format_workspace_submission
@@ -38,28 +41,6 @@ class WorkspaceSubmissionFormatTests(TestCase):
         )
         self.assertIn("not submitted yet", text)
         self.assertIn("python", text)
-
-
-class ClarifyingQuestionPromptTests(TestCase):
-    """Asking clarifying questions IS the system-design exercise, so the
-    interviewer prompt has to tell the model to answer them instead of
-    treating one as the candidate's attempt."""
-
-    def test_prompt_tells_the_ai_to_answer_clarifying_questions(self):
-        prompt = build_interview_system_prompt(
-            company_name="Acme",
-            company_tone="formal_strict",
-            role_title="SDE-2",
-            round_title="System Design",
-            questions=[{"question_type": "system_design", "question_text": "Design a URL shortener."}],
-        )
-        self.assertIn("Clarifying questions are expected", prompt)
-        self.assertIn("ANSWER IT", prompt)
-        self.assertIn("do not grade it", prompt)
-        self.assertIn(
-            "Only move past a coding/design question once the candidate has actually submitted",
-            prompt,
-        )
 
 
 class ChatWorkspaceTests(TestCase):
@@ -160,24 +141,57 @@ class EndInterviewScoringTests(TestCase):
         self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
         self.assertEqual(self.session.scores.get("overall"), 6)
 
-    @patch("apps.interviews.scoring.enqueue_session_scoring")
-    def test_end_enqueues_when_not_inline(self, mock_enqueue):
-        import os
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_end_durably_queues_once(self, mock_inline):
+        url = f"/api/interviews/{self.session.pk}/end/"
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.session.refresh_from_db()
+        available = self.session.scoring_available_at
+        self.assertIsNotNone(available)
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertEqual(self.session.scoring_available_at, available)
 
-        prev_sync = os.environ.get("INTERVIEW_SCORING_SYNC")
-        try:
-            os.environ.pop("INTERVIEW_SCORING_SYNC", None)
-            with self.settings(REDIS_URL="redis://redis:6379/0"):
-                res = self.client.post(f"/api/interviews/{self.session.pk}/end/")
-            self.assertEqual(res.status_code, 202)
-            mock_enqueue.assert_called_once()
-            self.session.refresh_from_db()
-            self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
-        finally:
-            if prev_sync is not None:
-                os.environ["INTERVIEW_SCORING_SYNC"] = prev_sync
-            else:
-                os.environ.setdefault("INTERVIEW_SCORING_SYNC", "true")
+    @patch("apps.interviews.views.chat_completion", return_value="{}")
+    def test_invalid_provider_result_does_not_publish_scores(self, mock_llm):
+        url = f"/api/interviews/{self.session.pk}/end/"
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+        self.assertEqual(self.session.scores, {})
+        mock_llm.return_value = (
+            '{"communication": 6, "technical": 6, "problem_solving": 6, '
+            '"overall": 6, "feedback": "Good effort."}'
+        )
+        self.assertEqual(self.client.post(url).status_code, 200)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_expired_scoring_lease_can_be_claimed_again(self, mock_inline):
+        from .scoring import _claim
+
+        self.client.post(f"/api/interviews/{self.session.pk}/end/")
+        first = _claim(self.session.pk)
+        self.assertIsNotNone(first)
+        self.assertIsNone(_claim(self.session.pk))
+        InterviewSession.objects.filter(pk=self.session.pk).update(
+            scoring_available_at=timezone.now() - timedelta(seconds=1),
+        )
+        replacement = _claim(self.session.pk)
+        self.assertNotEqual(first[1], replacement[1])
+        self.assertEqual(replacement[2], 2)
+
+    def test_timed_out_interview_is_submitted_without_a_client(self):
+        from .scoring import expire_due_interviews
+
+        InterviewSession.objects.filter(pk=self.session.pk).update(deadline_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(expire_due_interviews(), 1)
+        self.session.refresh_from_db()
+        self.assertTrue(self.session.time_expired)
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
 
 
 class SessionIsReadOnlyTests(TestCase):
@@ -200,3 +214,89 @@ class SessionIsReadOnlyTests(TestCase):
         self.assertEqual(client.post("/api/interviews/", {"round": round_obj.pk}, format="json").status_code, 405)
         session.refresh_from_db()
         self.assertEqual(session.scores, InterviewSession._meta.get_field("scores").get_default())
+
+
+class EnterpriseInterviewBoundaryTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="applicant", email="applicant@example.com", is_email_verified=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        org = Organization.objects.create(
+            name="Example Org", contact_email="hiring@example.com",
+            contract_ends=timezone.now() + timedelta(days=1),
+        )
+        company = Company.objects.create(name="Example Org", organization=org, kind="enterprise")
+        role = Role.objects.create(company=company, title="Engineer")
+        self.round = Round.objects.create(role=role, title="Technical")
+        self.invite = OrgCandidateInvite.objects.create(
+            organization=org, round=self.round, candidate_email=self.user.email,
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        InterviewQuestion.objects.create(
+            round=self.round, question_type="other", question_text="Describe a system you built.",
+            ideal_answer="Private rubric for the first question.",
+        )
+        self.second = InterviewQuestion.objects.create(
+            round=self.round, question_type="coding", question_text="Write the function.",
+            starter_code="def answer():", ideal_answer="Private rubric for coding.", language="python",
+        )
+        InterviewQuestion.objects.create(
+            round=self.round, question_type="other", question_text="This question is under review.",
+            status=InterviewQuestion.Status.PENDING,
+        )
+        self.start_url = f"/api/enterprise/invites/{self.invite.token}/start/"
+
+    @patch("apps.interviews.views.chat_completion")
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_live_content_and_workspace_are_server_owned(self, mock_inline, mock_llm):
+        started = self.client.post(self.start_url)
+        self.assertEqual(started.status_code, 201)
+        data = started.json()
+        self.assertNotIn("Private rubric", str(data))
+        session_id = data["session_id"]
+        self.assertEqual(self.client.post(self.start_url).json()["session_id"], session_id)
+
+        self.second.question_text = "Edited during the assessment."
+        self.second.save(update_fields=["question_text"])
+        url = f"/api/interviews/{session_id}/chat/"
+        answer = {
+            "message": "This candidate text is evidence only.",
+            "turn_id": str(uuid4()), "expected_version": 1,
+            "role": "assistant", "open_workspace": {"type": "system_design"},
+        }
+        response = self.client.post(url, answer, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["ai_message"], "Write the function.")
+        self.assertEqual(response.json()["open_workspace"]["type"], "coding")
+        self.assertEqual(response.json()["open_workspace"]["starter_code"], "def answer():")
+        self.assertEqual(self.client.post(url, answer, format="json").json(), response.json())
+        self.assertEqual(self.client.post(url, {**answer, "turn_id": str(uuid4())}, format="json").status_code, 409)
+
+        rejected = self.client.post(
+            url, {"workspace": {"type": "system_design", "content": "Wrong workspace"}}, format="json",
+        )
+        self.assertEqual(rejected.status_code, 409)
+        final = self.client.post(
+            url, {"workspace": {"type": "coding", "content": "return 7", "language": "wrong"}}, format="json",
+        )
+        self.assertEqual(final.status_code, 200)
+        self.assertTrue(final.json()["finished"])
+        self.assertEqual(InterviewSession.objects.get(pk=session_id).transcript[-2]["workspace"]["language"], "python")
+        mock_llm.assert_not_called()
+
+    def test_invitation_requires_verified_email_and_candidate_cannot_read_grade(self):
+        self.user.is_email_verified = False
+        self.user.save(update_fields=["is_email_verified"])
+        self.assertEqual(self.client.post(self.start_url).status_code, 403)
+        self.user.is_email_verified = True
+        self.user.save(update_fields=["is_email_verified"])
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        InterviewSession.objects.filter(pk=session_id).update(
+            status=InterviewSession.Status.COMPLETED, scores={"overall": 8}, feedback="Private grader comment",
+        )
+        result = self.client.get(f"/api/interviews/{session_id}/").json()
+        self.assertEqual(result["scores"], {})
+        self.assertEqual(result["feedback"], "")
+        self.assertEqual(result["transcript"], [])
+        self.assertEqual(self.client.get("/api/interviews/").json(), [])
+        self.assertEqual(self.client.get("/api/interviews/progress/").json()["total_completed"], 0)

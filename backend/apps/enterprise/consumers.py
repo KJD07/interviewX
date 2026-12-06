@@ -24,6 +24,10 @@ from apps.interviews.models import InterviewSession
 from .models import OrgCandidateInvite, OrganizationMember
 
 MAX_SIGNAL_MESSAGE_BYTES = 64 * 1024
+ALLOWED_SIGNALS = {
+    "publish": {"offer", "ice-candidate"},
+    "view": {"answer", "ice-candidate", "viewer-join"},
+}
 
 
 class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
@@ -33,7 +37,11 @@ class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
         self.role = (query.get("role") or [""])[0]
         user = self.scope.get("user")
 
-        if self.role not in ("publish", "view") or user is None or not user.is_authenticated:
+        if (
+            self.role not in ALLOWED_SIGNALS
+            or user is None or not user.is_authenticated
+            or "evalulabs.live" not in self.scope.get("subprotocols", [])
+        ):
             await self.close(code=4401)
             return
 
@@ -44,7 +52,7 @@ class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
 
         self.group_name = f"live_{self.session_id}"
         await self.channel_layer.group_add(self.group_name, self.channel_name)
-        await self.accept()
+        await self.accept(subprotocol="evalulabs.live")
 
     async def disconnect(self, close_code):
         if hasattr(self, "group_name"):
@@ -54,12 +62,18 @@ class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
             )
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
-    async def receive_json(self, content, **kwargs):
-        # Signaling messages are small typed objects (SDP / ICE); drop
-        # anything else rather than fan it out to the room.
-        if not isinstance(content, dict) or not isinstance(content.get("type"), str):
+    async def receive(self, text_data=None, bytes_data=None, **kwargs):
+        if text_data is None or len(text_data.encode("utf-8")) > MAX_SIGNAL_MESSAGE_BYTES:
+            await self.close(code=1009)
             return
-        if len(json.dumps(content)) > MAX_SIGNAL_MESSAGE_BYTES:
+        try:
+            content = json.loads(text_data)
+        except ValueError:
+            return
+        if not isinstance(content, dict):
+            return
+        message_type = content.get("type")
+        if not isinstance(message_type, str) or message_type not in ALLOWED_SIGNALS[self.role]:
             return
         await self.channel_layer.group_send(
             self.group_name,
@@ -77,7 +91,9 @@ class LiveCameraConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _is_allowed(self, user, session_id, role):
         try:
-            session = InterviewSession.objects.select_related("user").get(pk=session_id)
+            session = InterviewSession.objects.only("user_id").get(
+                pk=session_id, status=InterviewSession.Status.IN_PROGRESS,
+            )
         except (InterviewSession.DoesNotExist, ValueError):
             return False
 

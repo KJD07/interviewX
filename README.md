@@ -33,3 +33,5 @@ for the frozen spec and `STATE.md` for current build progress.
 This project started out built one phase at a time, each in its own Claude
 chat, following `STEP_BY_STEP_GUIDE.md`. Ongoing work is now also tracked
 as GitHub issues on this repo. See `STATE.md` for what's actually built.
+
+[Enterprise interview deployment and load testing](docs/enterprise-interviews.md)

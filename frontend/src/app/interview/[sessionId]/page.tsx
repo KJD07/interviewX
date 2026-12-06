@@ -23,7 +23,7 @@ interface Message {
 
 // The AI's signal to show a workspace — no `content` yet, just what kind and
 // (for coding) which language, until the candidate actually submits.
-type OpenWorkspace = { type: "coding" | "system_design"; language?: string } | null;
+type OpenWorkspace = (WorkspacePayload & { openedAtVersion: number }) | null;
 
 // Minimal typing for the Web Speech API (not in default TS DOM lib)
 interface SpeechRecognitionResultLike {
@@ -353,6 +353,9 @@ export default function InterviewPage() {
   // rather than requesting a second one.
   useLiveCameraPublisher(session, proctoringLiveStream);
   const [messages, setMessages] = useState<Message[]>([]);
+  const interviewVersion = useRef(0);
+  const isSending = useRef(false);
+  const pendingTurn = useRef<{ key: string; id: string } | null>(null);
   const [input, setInput] = useState("");
   const [aiTyping, setAiTyping] = useState(false);
   const [sending, setSending] = useState(false);
@@ -471,33 +474,12 @@ export default function InterviewPage() {
       .then((s) => {
         if (cancelled) return;
         setSession(s);
-        // Rehydrate existing transcript
-        if (s.transcript && s.transcript.length > 0) {
-          const transcript = s.transcript as Message[];
-          setMessages(transcript);
-          // Restore the workspace panel on reload if the candidate still owes
-          // an answer for it. Looking only at the very last turn isn't enough:
-          // clarifying questions and draft check-ins both push AI/candidate
-          // turns on top of the one that opened the panel, and none of those
-          // mean the question has been answered. So walk back to the AI turn
-          // that opened the workspace and reopen it unless a real (non-draft)
-          // submission came after it.
-          const opened = transcript
-            .map((m, i) => ({ m, i }))
-            .filter(({ m }) => m.role === "ai" && m.workspace && !m.workspace.content)
-            .pop();
-          if (opened) {
-            const submitted = transcript
-              .slice(opened.i + 1)
-              .some((m) => m.role === "user" && m.workspace?.content && !m.workspace.draft);
-            if (!submitted) {
-              setOpenWorkspace({
-                type: opened.m.workspace!.type,
-                language: opened.m.workspace!.language,
-              });
-            }
-          }
-        }
+        const transcript = s.transcript ?? [];
+        interviewVersion.current = transcript.length;
+        setMessages(transcript);
+        setOpenWorkspace(s.active_workspace
+          ? { ...s.active_workspace, openedAtVersion: transcript.length }
+          : null);
         // If session already ended, redirect to results
         if (s.status === "completed" || s.status === "scoring") {
           router.replace(`/interview/${sessionId}/results`);
@@ -521,9 +503,9 @@ export default function InterviewPage() {
   useEffect(() => {
     if (!session || session.status !== "in_progress") return;
 
-    const deadline =
-      new Date(session.started_at).getTime() +
-      session.duration_minutes * 60 * 1000;
+    const deadline = session.deadline_at
+      ? new Date(session.deadline_at).getTime()
+      : new Date(session.started_at).getTime() + session.duration_minutes * 60 * 1000;
 
     const tick = () => {
       const remaining = Math.round((deadline - Date.now()) / 1000);
@@ -569,63 +551,79 @@ export default function InterviewPage() {
   // ── Send message (accepts optional override so voice transcripts don't race state) ──
 
   const handleSend = useCallback(
-    async (overrideText?: string, workspace?: WorkspacePayload, isCheckIn?: boolean) => {
+    async (overrideText?: string, workspace?: WorkspacePayload) => {
       const text = (overrideText ?? input).trim();
-      if (!text && !workspace) return;
-      if (sending || aiTyping || timeUp) return;
+      if ((!text && !workspace) || isSending.current || timeUp) return;
 
-      const userMsg: Message = { role: "user", text, ts: new Date().toISOString(), workspace };
-      setMessages((prev) => [...prev, userMsg]);
-      if (!workspace) setInput("");
-      setInterimText("");
+      const key = JSON.stringify({ text, workspace });
+      if (pendingTurn.current?.key !== key) {
+        const uuid = crypto.randomUUID
+          ? crypto.randomUUID()
+          : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        pendingTurn.current = { key, id: uuid };
+      }
+      const { id } = pendingTurn.current;
+      isSending.current = true;
       setSending(true);
-      // A silent pause check-in doesn't need the full typing-indicator treatment.
-      if (!isCheckIn) setAiTyping(true);
+      setAiTyping(true);
+      setInterimText("");
       if (workspace) setWorkspaceSubmitting(true);
 
-      if (textareaRef.current) textareaRef.current.style.height = "auto";
-
       try {
-        const res = await interviews.chat(sessionId, text, workspace);
-        const aiMsg: Message = {
-          role: "ai",
-          text: res.ai_message,
-          ts: new Date().toISOString(),
-          workspace: res.open_workspace ?? undefined,
-        };
-        setMessages((prev) => [...prev, aiMsg]);
+        const res = await interviews.chat(sessionId, text, workspace, id, interviewVersion.current);
+        pendingTurn.current = null;
+        interviewVersion.current = res.version;
+        const ts = new Date().toISOString();
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", text, ts, workspace },
+          { role: "ai", text: res.ai_message, ts, workspace: res.open_workspace ?? undefined },
+        ]);
+        if (!workspace) setInput("");
+        if (textareaRef.current) textareaRef.current.style.height = "auto";
 
-        if (res.open_workspace) {
-          setOpenWorkspace(res.open_workspace);
-        } else if (workspace && !isCheckIn) {
-          // Only an actual workspace submission (not a background check-in,
-          // and not an ordinary typed/spoken chat message sent while the
-          // panel happens to be open) closes it when the AI doesn't request
-          // a new one — otherwise talking/typing alongside an open workspace
-          // (e.g. explaining your approach out loud) would wrongly dismiss it.
-          setOpenWorkspace(null);
-        }
-
-        // The interviewer always speaks its reply out loud — whether the
-        // candidate answered by typing or by microphone. Speaking is tied to
-        // the mute switch alone, never to voiceMode.
-        if (speechEnabledRef.current && ttsSupported) {
-          speak(res.ai_message);
-        }
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "time_expired") {
-          setTimeUp(true);
+        if (res.finished) {
+          router.replace(`/interview/${sessionId}/results`);
           return;
         }
-        const errMsg: Message = {
+        if (res.open_workspace) {
+          setOpenWorkspace({ ...res.open_workspace, openedAtVersion: res.version });
+        } else if (workspace || ["skip", "pass"].includes(text.toLowerCase())) {
+          setOpenWorkspace(null);
+        }
+        if (speechEnabledRef.current && ttsSupported) speak(res.ai_message);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          if (["time_expired", "turn_limit_reached", "session_ended"].includes(err.code ?? "")) {
+            router.replace(`/interview/${sessionId}/results`);
+            return;
+          }
+          if (err.code === "stale_interview") {
+            pendingTurn.current = null;
+            try {
+              const latest = await interviews.detail(sessionId);
+              if (latest.status !== "in_progress") {
+                router.replace(`/interview/${sessionId}/results`);
+                return;
+              }
+              interviewVersion.current = latest.transcript.length;
+              setMessages(latest.transcript);
+              setOpenWorkspace(latest.active_workspace
+                ? { ...latest.active_workspace, openedAtVersion: latest.transcript.length }
+                : null);
+            } catch {
+              // The original error below still tells the candidate how to recover.
+            }
+          }
+        }
+        if (!workspace) setInput(text);
+        setMessages((prev) => [...prev, {
           role: "ai",
-          text: err instanceof ApiError
-            ? `Error: ${err.detail}`
-            : "Something went wrong. Please try again.",
+          text: err instanceof ApiError ? err.detail : "Could not send your answer. Please retry.",
           ts: new Date().toISOString(),
-        };
-        setMessages((prev) => [...prev, errMsg]);
+        }]);
       } finally {
+        isSending.current = false;
         setSending(false);
         setAiTyping(false);
         setWorkspaceSubmitting(false);
@@ -633,25 +631,13 @@ export default function InterviewPage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input, sending, aiTyping, timeUp, sessionId, ttsSupported]
+    [input, timeUp, sessionId, ttsSupported, router]
   );
 
   const handleWorkspaceSubmit = useCallback(
     (content: string) => {
       if (!openWorkspace) return;
-      handleSend("", { type: openWorkspace.type, content, language: openWorkspace.language }, false);
-    },
-    [openWorkspace, handleSend]
-  );
-
-  const handleWorkspaceCheckIn = useCallback(
-    (content: string) => {
-      if (!openWorkspace) return;
-      handleSend(
-        "",
-        { type: openWorkspace.type, content, language: openWorkspace.language, draft: true },
-        true
-      );
+      handleSend("", { type: openWorkspace.type, content, language: openWorkspace.language });
     },
     [openWorkspace, handleSend]
   );
@@ -1667,16 +1653,17 @@ export default function InterviewPage() {
           {openWorkspace &&
             (openWorkspace.type === "coding" ? (
               <CodeWorkspace
+                key={openWorkspace.openedAtVersion}
+                starterCode={openWorkspace.starter_code}
                 language={openWorkspace.language ?? "javascript"}
                 onSubmit={handleWorkspaceSubmit}
-                onCheckIn={handleWorkspaceCheckIn}
                 submitting={workspaceSubmitting}
                 busy={sending || aiTyping || timeUp}
               />
             ) : (
               <SystemDesignWorkspace
+                key={openWorkspace.openedAtVersion}
                 onSubmit={handleWorkspaceSubmit}
-                onCheckIn={handleWorkspaceCheckIn}
                 submitting={workspaceSubmitting}
                 busy={sending || aiTyping || timeUp}
               />
@@ -1789,7 +1776,7 @@ export default function InterviewPage() {
             {timeUp
               ? "Time's up — your interview is being scored…"
               : openWorkspace
-              ? "Ask as many clarifying questions as you need — the workspace stays open until you submit"
+              ? "Submit your work when ready, or type skip to move on."
               : secondsLeft !== null
               ? `${formatCountdown(secondsLeft)} left · AI is evaluating your answers in real time`
               : `AI is evaluating your answers in real time · ${user?.username ?? ""}`}

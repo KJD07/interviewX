@@ -590,6 +590,16 @@ const SCORE_LABELS: Record<string, string> = {
 };
 
 function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
+  const [retryState, setRetryState] = useState<"idle" | "sending" | "queued" | "failed">("idle");
+  const retryAssessment = async () => {
+    setRetryState("sending");
+    try {
+      await organizations.retryAssessment(invite.id);
+      setRetryState("queued");
+    } catch {
+      setRetryState("failed");
+    }
+  };
   const scoreEntries = invite.scores
     ? Object.entries(invite.scores).filter(([key]) => key in SCORE_LABELS)
     : [];
@@ -600,7 +610,7 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
         {scoreEntries.length > 0 ? (
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              Score breakdown
+              AI assessment scores
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {scoreEntries.map(([key, value]) => (
@@ -613,8 +623,33 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
           </div>
         ) : (
           <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
-            No scores yet — this candidate hasn&apos;t finished their interview.
+            {invite.candidate_status === "finished"
+              ? "Assessment results are pending."
+              : "The candidate has not submitted the interview."}
           </p>
+        )}
+
+        {invite.email_delivery === "failed" && (
+          <p className="text-sm" style={{ color: "var(--warn)" }}>
+            Invite email could not be delivered. Copy the invite link to share it.
+          </p>
+        )}
+
+        {invite.scoring_error && (
+          <div className="space-y-2 text-sm">
+            <p>{retryState === "queued" ? "Assessment queued for retry." : invite.scoring_error}</p>
+            {retryState === "failed" && <p>Could not restart the assessment. Refresh and try again.</p>}
+            {retryState !== "queued" && (
+              <button
+                type="button"
+                className="underline disabled:opacity-40"
+                disabled={retryState === "sending"}
+                onClick={retryAssessment}
+              >
+                Retry assessment
+              </button>
+            )}
+          </div>
         )}
 
         {invite.feedback && (
@@ -623,6 +658,17 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
               AI suggestion
             </p>
             <p className="text-sm whitespace-pre-line" style={{ color: "var(--ink)" }}>{invite.feedback}</p>
+          </div>
+        )}
+
+        {invite.insights?.evidence && invite.insights.evidence.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider mb-2">Excerpts from candidate answers</p>
+            <ul className="space-y-2">
+              {invite.insights.evidence.map((quote, index) => (
+                <li key={index} className="text-sm whitespace-pre-wrap">{quote}</li>
+              ))}
+            </ul>
           </div>
         )}
 

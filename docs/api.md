@@ -33,16 +33,17 @@ Skills use the same endpoints with `?kind=skill` — they're stored as
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/interviews/` | List the logged-in user's sessions |
-| POST | `/api/interviews/` | Create a session directly (existing CRUD path) |
+| GET | `/api/interviews/` | List the logged-in user's practice sessions |
 | GET | `/api/interviews/progress/` | Score history / analytics for the progress page |
 | GET | `/api/interviews/<id>/` | Session detail |
-| PATCH | `/api/interviews/<id>/` | Update a session |
+| GET | `/api/interviews/<id>/status/` | Poll submission and grading state |
 | POST | `/api/interviews/start/` | Start an interview for a round (checks plan/top-up limit) |
-| POST | `/api/interviews/<id>/chat/` | Send an answer, get the AI's next reply |
-| POST | `/api/interviews/<id>/end/` | End the interview, get scores + feedback |
+| POST | `/api/interviews/<id>/chat/` | Submit an answer or workspace and receive the server-selected next prompt |
+| POST | `/api/interviews/<id>/end/` | Submit for grading. Returns 202 while scoring and 200 once complete |
 | GET | `/api/interviews/real-reports/` | List the logged-in user's own submitted real-interview reports (any plan) |
 | POST | `/api/interviews/real-reports/` | Submit a report of a real interview given elsewhere (paid plans only); optional `session` field, approved reports grant 5 bonus interviews |
+
+Chat accepts `message` and an optional `workspace`. Supply a UUID `turn_id` and an `expected_version` to make delivery retryable across tabs and replicas. The initial version is the transcript length. Successful replies contain `ai_message`, `open_workspace`, `version`, and `finished`. Enterprise candidates receive a submission receipt; employers receive the assessment via their organization invite list.
 
 ## Subscriptions & payments (`/api/subscriptions/`)
 
@@ -68,5 +69,7 @@ which is expected in local dev without a tunnel.
 | GET | `/api/enterprise/partner/dashboard/` | Partner summary; lazily marks pending commissions older than 7 days as paid |
 | GET | `/api/enterprise/dashboard/` | Org admin dashboard (requires OrganizationMember) |
 | GET/POST | `/api/enterprise/invites/` | List/create candidate invites for the org |
-| POST | `/api/enterprise/invites/<token>/start/` | Candidate starts a proctored interview from invite link |
+| POST | `/api/enterprise/invites/<token>/start/` | Start or resume an assessment as the verified invited candidate |
+| POST | `/api/enterprise/invites/bulk/` | Create up to 2,000 invitations and queue their email delivery |
+| POST | `/api/enterprise/invites/<id>/retry-assessment/` | Requeue a failed assessment as a member of the hiring organization |
 

@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.companies.models import InterviewQuestion, Role, Round
@@ -54,17 +55,19 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     # without a second request.
     feedback = serializers.SerializerMethodField()
     insights = serializers.SerializerMethodField()
+    scoring_error = serializers.SerializerMethodField()
+    email_delivery = serializers.SerializerMethodField()
 
     class Meta:
         model = OrgCandidateInvite
         fields = [
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "expires_at",
+            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "round_title", "role_title",
+            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery",
         ]
 
     def get_candidate_status(self, obj):
@@ -90,6 +93,23 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         if obj.session_id and obj.session.status == "completed":
             return obj.session.insights
         return None
+
+    def get_scoring_error(self, obj):
+        return obj.session.scoring_error if obj.session_id else ""
+
+    def get_email_delivery(self, obj):
+        if obj.email_failed:
+            return "failed"
+        if obj.email_sent_at:
+            return "sent"
+        if obj.email_available_at:
+            return "pending"
+        return None
+
+    def validate_expires_at(self, value):
+        if value <= timezone.now():
+            raise serializers.ValidationError("Choose a future expiry date.")
+        return value
 
     def validate_round(self, round_obj):
         organization = self.context["organization"]

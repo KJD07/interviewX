@@ -23,8 +23,7 @@ const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
 function wsUrl(sessionId: number, role: "publish" | "view") {
   const base = API_URL.replace(/^http/, "ws");
-  const access = tokens.getAccess() ?? "";
-  return `${base}/ws/enterprise/live/${sessionId}/?role=${role}&token=${encodeURIComponent(access)}`;
+  return `${base}/ws/enterprise/live/${sessionId}/?role=${role}`;
 }
 
 export function useLiveCameraPublisher(session: InterviewSession | null, stream: MediaStream | null) {
@@ -43,7 +42,7 @@ export function useLiveCameraPublisher(session: InterviewSession | null, stream:
     };
 
     const connect = () => {
-      ws = new WebSocket(wsUrl(session!.id, "publish"));
+      ws = new WebSocket(wsUrl(session!.id, "publish"), ["evalulabs.live", "jwt." + (tokens.getAccess() ?? "")]);
 
       ws.onmessage = async (evt) => {
         if (cancelled || !ws) return;

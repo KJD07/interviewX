@@ -5,6 +5,7 @@ from .views import (
     EndInterviewView,
     InterviewSessionDetailView,
     InterviewSessionListCreateView,
+    InterviewStatusView,
     ProgressView,
     RealInterviewReportListCreateView,
     StartInterviewView,
@@ -18,7 +19,8 @@ urlpatterns = [
     # converter already prevents "progress" from matching it).
     path("progress/", ProgressView.as_view(), name="interview-progress"),
     path("<int:session_id>/", InterviewSessionDetailView.as_view(), name="interview-detail"),
-    # Phase 5: AI engine
+    path("<int:session_id>/status/", InterviewStatusView.as_view(), name="interview-status"),
+    # Interview lifecycle
     path("start/", StartInterviewView.as_view(), name="interview-start"),
     path("<int:session_id>/chat/", ChatView.as_view(), name="interview-chat"),
     path("<int:session_id>/end/", EndInterviewView.as_view(), name="interview-end"),

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.core.cache import cache
+from redis.exceptions import RedisError
 
 CATALOG_VERSION_KEY = "read_cache:companies:catalog_version"
 
@@ -64,16 +65,25 @@ def enterprise_dashboard_aggregates_key(organization_id: int) -> str:
 
 
 def get_cached_enterprise_dashboard_aggregates(organization_id: int):
-    return cache.get(enterprise_dashboard_aggregates_key(organization_id))
+    try:
+        return cache.get(enterprise_dashboard_aggregates_key(organization_id))
+    except RedisError:
+        return None
 
 
 def set_cached_enterprise_dashboard_aggregates(organization_id: int, payload: dict) -> None:
-    cache.set(
-        enterprise_dashboard_aggregates_key(organization_id),
-        payload,
-        timeout=settings.CACHE_ENTERPRISE_DASHBOARD_TTL,
-    )
+    try:
+        cache.set(
+            enterprise_dashboard_aggregates_key(organization_id),
+            payload,
+            timeout=settings.CACHE_ENTERPRISE_DASHBOARD_TTL,
+        )
+    except RedisError:
+        return
 
 
 def invalidate_enterprise_dashboard_cache(organization_id: int) -> None:
-    cache.delete(enterprise_dashboard_aggregates_key(organization_id))
+    try:
+        cache.delete(enterprise_dashboard_aggregates_key(organization_id))
+    except RedisError:
+        return

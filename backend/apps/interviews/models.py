@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.companies.models import Round
 
@@ -28,6 +31,10 @@ class InterviewSession(models.Model):
     )
     # [{"role": "user"/"ai", "text": "...", "ts": "..."}]
     transcript = models.JSONField(default=list)
+    # Private snapshot so mid-interview edits to the question bank cannot
+    # change what a candidate is asked or how their submission is assessed.
+    question_plan = models.JSONField(default=list, blank=True)
+    question_position = models.PositiveSmallIntegerField(default=0)
     # {"communication": 8, "technical": 7, "problem_solving": 9}
     scores = models.JSONField(default=dict)
     feedback = models.TextField(blank=True)
@@ -40,14 +47,33 @@ class InterviewSession(models.Model):
     # Time limit for this session, in minutes. Randomized 45-60 at start.
     duration_minutes = models.PositiveIntegerField(default=45)
     started_at = models.DateTimeField(auto_now_add=True)
+    deadline_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     # Set when the interview is auto-ended because the time limit was hit.
     time_expired = models.BooleanField(default=False)
     # Populated when background scoring fails; user can retry POST .../end/.
     scoring_error = models.TextField(blank=True, default="")
+    scoring_available_at = models.DateTimeField(null=True, blank=True)
+    scoring_claim = models.UUIDField(null=True, blank=True)
+    scoring_attempts = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ["-started_at"]
+        indexes = [
+            models.Index(
+                fields=["scoring_available_at", "id"], name="interview_scoring_ready",
+                condition=Q(status="scoring", scoring_available_at__isnull=False),
+            ),
+            models.Index(
+                fields=["deadline_at", "id"], name="interview_deadline_ready",
+                condition=Q(status="in_progress", deadline_at__isnull=False),
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.deadline_at is None:
+            self.deadline_at = timezone.now() + timedelta(minutes=self.duration_minutes)
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"Session #{self.pk} — {self.user} / {self.round}"

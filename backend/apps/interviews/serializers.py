@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.companies.models import InterviewQuestion
 
+from .engine import current_workspace
 from .models import InterviewSession, RealInterviewReport
 
 # Per-round cap on candidate-submitted questions, kept small since these are
@@ -24,6 +25,8 @@ class InterviewSessionSerializer(serializers.ModelSerializer):
     # stream for org members to watch live. False for every consumer session
     # and for proctored sessions whose org hasn't had the flag turned on.
     live_camera_enabled = serializers.SerializerMethodField()
+    active_workspace = serializers.SerializerMethodField()
+    deadline_at = serializers.DateTimeField(read_only=True)
 
     class Meta:
         model = InterviewSession
@@ -45,17 +48,35 @@ class InterviewSessionSerializer(serializers.ModelSerializer):
             "scoring_error",
             "is_proctored",
             "live_camera_enabled",
+            "active_workspace",
+            "deadline_at",
         ]
         # Sessions are only ever written by the start/chat/end endpoints —
         # a client must not be able to set its own scores or transcript.
         read_only_fields = fields
 
+    def _invite(self, obj):
+        if not hasattr(obj, "_assessment_invite"):
+            obj._assessment_invite = obj.org_invite.select_related("organization").first()
+        return obj._assessment_invite
+
     def get_is_proctored(self, obj):
-        return obj.org_invite.exists()
+        return bool(self._invite(obj) or obj.round.role.company.organization_id)
 
     def get_live_camera_enabled(self, obj):
-        invite = obj.org_invite.select_related("organization").first()
+        invite = self._invite(obj)
         return bool(invite and invite.organization.live_camera_enabled)
+
+    def get_active_workspace(self, obj):
+        return current_workspace(obj.transcript) if obj.status == InterviewSession.Status.IN_PROGRESS else None
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if data["is_proctored"]:
+            data.update(scores={}, feedback="", insights={}, scoring_error="")
+            if obj.status != InterviewSession.Status.IN_PROGRESS:
+                data["transcript"] = []
+        return data
 
     def create(self, validated_data):
         validated_data["user"] = self.context["request"].user

@@ -1,13 +1,16 @@
-import random
-
 import io
+import logging
+import random
+from uuid import uuid4
 
 from django import forms
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Q
+from django.db.models.functions import Lower
 from django.http import HttpResponse
+from django.utils import timezone
 from openpyxl import Workbook
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -17,17 +20,17 @@ from rest_framework.views import APIView
 from apps.careers import talent
 
 from apps.companies.models import Role, Round
+from apps.interviews.engine import opening_turn, response_for_turn
 from apps.interviews.models import InterviewSession
 from apps.interviews.serializers import InterviewSessionSerializer
+from apps.interviews.scoring import scoring_runs_inline
+from apps.interviews.throttles import InterviewThrottle
 from apps.interviews.views import (
-    CHAT_REPLY_MAX_TOKENS,
     MAX_INTERVIEW_MINUTES,
     MIN_INTERVIEW_MINUTES,
-    _fallback_opening_workspace,
     _get_round_with_context,
     _now_iso,
 )
-from core.openrouter_client import build_interview_system_prompt, chat_completion, extract_workspace_action
 from core.read_cache import (
     get_cached_enterprise_dashboard_aggregates,
     invalidate_enterprise_dashboard_cache,
@@ -44,6 +47,9 @@ from .serializers import (
     OrgRoleSerializer,
     ProctoringEventSerializer,
 )
+
+logger = logging.getLogger(__name__)
+MAX_BULK_INVITES = 2000
 
 # Clips are short, triggered captures (up to 15s from the flagged moment),
 # not full-session recordings — this cap just guards against a
@@ -63,43 +69,23 @@ def _normalize_candidate_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _existing_candidate_emails(organization) -> set[str]:
-    return {
-        _normalize_candidate_email(email)
-        for email in OrgCandidateInvite.objects.filter(organization=organization).values_list(
-            "candidate_email", flat=True
-        )
-    }
-
-
-def _new_candidate_seat_count(organization, emails) -> int:
-    """How many of `emails` are not already invited under this org (case-insensitive)."""
-    existing = _existing_candidate_emails(organization)
-    seen: set[str] = set()
-    new_seats = 0
-    for raw in emails:
-        normalized = _normalize_candidate_email(raw)
-        if not normalized or normalized in seen or normalized in existing:
-            continue
-        seen.add(normalized)
-        new_seats += 1
-    return new_seats
-
-
-def _reserve_candidate_quota(organization, count=1):
-    """Atomically check the org still has room for `count` new candidate seats
-    and bump candidates_used by that many. Returns the refreshed Organization
-    row or None when quota would be exceeded."""
-    if count <= 0:
-        return organization
-    with transaction.atomic():
-        org = Organization.objects.select_for_update().get(pk=organization.pk)
-        if org.candidates_used + count > org.candidate_quota:
-            return None
-        org.candidates_used = F("candidates_used") + count
-        org.save(update_fields=["candidates_used"])
-        org.refresh_from_db()
-        return org
+def _reserve_candidate_quota(organization_id, emails):
+    """Serialize seat accounting with invite creation for an organization."""
+    organization = Organization.objects.select_for_update().get(pk=organization_id)
+    if not organization.is_covered:
+        return False
+    emails = {_normalize_candidate_email(email) for email in emails}
+    existing = set(
+        organization.invites.annotate(normalized_email=Lower("candidate_email"))
+        .filter(normalized_email__in=emails).values_list("normalized_email", flat=True)
+    )
+    new_seats = len(emails - existing)
+    if organization.candidates_used + new_seats > organization.candidate_quota:
+        return False
+    if new_seats:
+        organization.candidates_used += new_seats
+        organization.save(update_fields=["candidates_used"])
+    return True
 
 
 def _get_membership(user):
@@ -237,7 +223,7 @@ class OrgCandidateInviteListCreateView(APIView):
             return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
         invites = OrgCandidateInvite.objects.filter(organization=membership.organization).select_related(
             "round__role", "session"
-        )
+        ).defer("session__transcript", "session__question_plan")
         return Response(OrgCandidateInviteSerializer(invites, many=True).data)
 
     def post(self, request):
@@ -250,6 +236,8 @@ class OrgCandidateInviteListCreateView(APIView):
         # so cross-org membership is rejected in the serializer's
         # validate_round instead (see OrgCandidateInviteSerializer).
         round_id = request.data.get("round")
+        if type(round_id) is not int or not 0 < round_id < 2**63:
+            return Response({"round": "Round not found."}, status=400)
         try:
             round_obj = Round.objects.select_related("role__company").get(pk=round_id)
         except (Round.DoesNotExist, ValueError, TypeError):
@@ -265,15 +253,17 @@ class OrgCandidateInviteListCreateView(APIView):
             data=request.data, context={"organization": organization}
         )
         serializer.is_valid(raise_exception=True)
-        candidate_email = serializer.validated_data["candidate_email"]
-        new_seats = _new_candidate_seat_count(organization, [candidate_email])
-        if not _reserve_candidate_quota(organization, new_seats):
-            return Response(
-                {"detail": "This organization has used all of its candidate quota."},
-                status=status.HTTP_403_FORBIDDEN,
+        candidate_email = _normalize_candidate_email(serializer.validated_data["candidate_email"])
+        inline = scoring_runs_inline()
+        with transaction.atomic():
+            if not _reserve_candidate_quota(organization.pk, [candidate_email]):
+                return Response({"detail": "Candidate quota or organization access is unavailable."}, status=403)
+            invite = serializer.save(
+                organization=organization, candidate_email=candidate_email,
+                email_available_at=None if inline else timezone.now(),
             )
-        invite = serializer.save(organization=organization)
-        send_candidate_invite_email(invite)
+        if inline:
+            send_candidate_invite_email(invite)
         invalidate_enterprise_dashboard_cache(organization.pk)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -292,6 +282,8 @@ class OrgCandidateInviteBulkCreateView(APIView):
             return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
 
         round_id = request.data.get("round")
+        if type(round_id) is not int or not 0 < round_id < 2**63:
+            return Response({"round": "Round not found."}, status=400)
         raw_emails = request.data.get("candidate_emails") or []
         expires_at = request.data.get("expires_at")
 
@@ -313,159 +305,153 @@ class OrgCandidateInviteBulkCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        seen = set()
-        emails = []
-        for raw in raw_emails:
-            email = str(raw).strip().lower()
-            if not email or email in seen:
-                continue
-            seen.add(email)
-            emails.append(email)
+        if len(raw_emails) > MAX_BULK_INVITES:
+            return Response({"candidate_emails": f"Maximum {MAX_BULK_INVITES} addresses per batch."}, status=400)
+        try:
+            expiry = serializers.DateTimeField().run_validation(expires_at)
+        except serializers.ValidationError as exc:
+            return Response({"expires_at": exc.detail}, status=400)
+        if expiry <= timezone.now():
+            return Response({"expires_at": "Choose a future expiry date."}, status=400)
 
-        if not emails:
-            return Response(
-                {"candidate_emails": "No valid email addresses were provided."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        errors = []
+        valid_emails = set()
+        email_field = serializers.EmailField(max_length=254)
+        for raw in raw_emails:
+            if not isinstance(raw, str):
+                errors.append({"email": "", "errors": {"candidate_email": ["Enter a valid email address."]}})
+                continue
+            try:
+                valid_emails.add(_normalize_candidate_email(email_field.run_validation(raw)))
+            except serializers.ValidationError as exc:
+                errors.append({"email": raw[:254], "errors": {"candidate_email": exc.detail}})
+        if not valid_emails:
+            return Response({"detail": "No invites were created.", "errors": errors}, status=400)
 
         organization = membership.organization
-        validated = []
-        errors = []
-        for email in emails:
-            serializer = OrgCandidateInviteSerializer(
-                data={"round": round_obj.pk, "candidate_email": email, "expires_at": expires_at},
-                context={"organization": organization},
-            )
-            if serializer.is_valid():
-                validated.append(serializer)
-            else:
-                errors.append({"email": email, "errors": serializer.errors})
-
-        if not validated:
-            return Response(
-                {"detail": "No invites were created.", "errors": errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        new_seats = _new_candidate_seat_count(
-            organization, [s.validated_data["candidate_email"] for s in validated]
-        )
-        if not _reserve_candidate_quota(organization, new_seats):
-            return Response(
-                {"detail": "This organization does not have enough candidate quota for this batch."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        created = []
-        for serializer in validated:
-            invite = serializer.save(organization=organization)
-            send_candidate_invite_email(invite)
-            created.append(serializer.data)
+        # Delivery can take minutes for a large campaign. Persist the outbox
+        # entry in the same row as the invitation and let workers deliver it.
+        delivery_at = timezone.now()
+        with transaction.atomic():
+            if not _reserve_candidate_quota(organization.pk, valid_emails):
+                return Response({"detail": "Insufficient candidate quota or organization access."}, status=403)
+            created = OrgCandidateInvite.objects.bulk_create([
+                OrgCandidateInvite(
+                    organization=organization, round=round_obj, candidate_email=email,
+                    expires_at=expiry, email_available_at=delivery_at,
+                )
+                for email in sorted(valid_emails)
+            ], batch_size=250)
 
         invalidate_enterprise_dashboard_cache(organization.pk)
         return Response(
-            {"created": created, "created_count": len(created), "errors": errors},
+            {
+                "created": OrgCandidateInviteSerializer(created, many=True).data,
+                "created_count": len(created),
+                "errors": errors,
+            },
             status=status.HTTP_201_CREATED,
         )
+
+
+class OrgRetryAssessmentView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, invite_id):
+        from apps.interviews.scoring import request_scoring
+
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not found."}, status=404)
+        session = InterviewSession.objects.filter(
+            org_invite__pk=invite_id, org_invite__organization_id=membership.organization_id,
+        ).only("status", "scoring_error", "user_id").first()
+        if session is None:
+            return Response({"detail": "Not found."}, status=404)
+        if session.status != InterviewSession.Status.SCORING or not session.scoring_error:
+            return Response({"detail": "There is no failed assessment to retry."}, status=409)
+        try:
+            request_scoring(session.pk, session.user_id)
+        except InterviewSession.DoesNotExist:
+            return Response({"detail": "Not found."}, status=404)
+        return Response({"status": "queued"}, status=202)
 
 
 class OrgInviteStartView(APIView):
-    """
-    POST /api/enterprise/invites/<token>/start/ — candidate-facing. Starts
-    the InterviewSession for an org invite.
-
-    Reuses the exact same opening-message construction as the consumer
-    StartInterviewView (apps.interviews.views): round/question fetch, system
-    prompt, and the AI's opening call are identical — only the gating
-    differs, since an invited candidate is checked against the org's
-    candidate_quota rather than a personal subscription plan (they may have
-    none). chat/ and end/ are untouched and apply to this session exactly as
-    to any other.
-    """
+    """Start or resume the verified candidate's private assessment."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
 
     def post(self, request, token):
-        try:
-            invite = OrgCandidateInvite.objects.select_related(
-                "organization", "round__role__company"
-            ).get(token=token)
-        except OrgCandidateInvite.DoesNotExist:
-            return Response({"detail": "Invite not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        if invite.candidate_email.strip().lower() != request.user.email.strip().lower():
-            return Response(
-                {"detail": "This invite was issued to a different email address."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        if invite.status == OrgCandidateInvite.Status.PENDING and invite.is_expired:
-            invite.status = OrgCandidateInvite.Status.EXPIRED
-            invite.save(update_fields=["status"])
-        if invite.status == OrgCandidateInvite.Status.EXPIRED:
-            return Response({"detail": "This invite has expired."}, status=status.HTTP_410_GONE)
-        if invite.status != OrgCandidateInvite.Status.PENDING:
-            return Response(
-                {"detail": f"This invite is already {invite.status}."},
-                status=status.HTTP_409_CONFLICT,
-            )
-
-        organization = invite.organization
-        if not organization.is_covered:
-            return Response({"detail": "This organization's access has expired."}, status=status.HTTP_403_FORBIDDEN)
-        try:
-            round_obj, questions = _get_round_with_context(invite.round_id)
-        except Round.DoesNotExist:
-            return Response({"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        system_prompt = build_interview_system_prompt(
-            company_name=round_obj.role.company.name,
-            company_tone=round_obj.role.company.tone_style or "formal_strict",
-            role_title=round_obj.role.title,
-            round_title=round_obj.title,
-            questions=questions,
-            is_skill=False,
-        )
-        try:
-            opening = chat_completion(
-                [{"role": "system", "content": system_prompt}],
-                max_tokens=CHAT_REPLY_MAX_TOKENS,
-            )
-        except RuntimeError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
-        opening, open_workspace = extract_workspace_action(opening)
-        if not open_workspace:
-            open_workspace = _fallback_opening_workspace(round_obj, questions)
-
         with transaction.atomic():
-            # Re-check under a row lock so parallel requests on one invite
-            # can't each create a session.
-            invite = OrgCandidateInvite.objects.select_for_update().get(pk=invite.pk)
-            if invite.status != OrgCandidateInvite.Status.PENDING:
-                return Response(
-                    {"detail": f"This invite is already {invite.status}."},
-                    status=status.HTTP_409_CONFLICT,
-                )
-            session = InterviewSession.objects.create(
-                user=request.user,
-                round=round_obj,
-                transcript=[{"role": "ai", "text": opening, "ts": _now_iso()}],
-                duration_minutes=random.randint(MIN_INTERVIEW_MINUTES, MAX_INTERVIEW_MINUTES),
-            )
-            invite.session = session
-            invite.status = OrgCandidateInvite.Status.STARTED
-            invite.save(update_fields=["session", "status"])
+            try:
+                invite = OrgCandidateInvite.objects.select_for_update().get(token=token)
+            except OrgCandidateInvite.DoesNotExist:
+                return Response({"detail": "Invite not found."}, status=404)
 
-        invalidate_enterprise_dashboard_cache(organization.pk)
-        serializer = InterviewSessionSerializer(session)
+            if (
+                not request.user.is_email_verified
+                or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
+            ):
+                return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+
+            if invite.status == OrgCandidateInvite.Status.PENDING and invite.is_expired:
+                invite.status = OrgCandidateInvite.Status.EXPIRED
+                invite.save(update_fields=["status"])
+            if invite.status == OrgCandidateInvite.Status.EXPIRED:
+                return Response({"detail": "This invite has expired."}, status=410)
+
+            if invite.session_id:
+                session = InterviewSession.objects.filter(pk=invite.session_id, user=request.user).first()
+                if session is None:
+                    return Response({"detail": "Invite not found."}, status=404)
+                response = self._session_response(session, {}, status.HTTP_200_OK)
+            elif invite.status != OrgCandidateInvite.Status.PENDING:
+                return Response({"detail": "This invite is no longer available."}, status=409)
+            else:
+                response = self._start_invite(invite, request.user)
+
+        if response.status_code == status.HTTP_201_CREATED:
+            try:
+                invalidate_enterprise_dashboard_cache(invite.organization_id)
+            except Exception as exc:
+                logger.warning("Invite dashboard cache invalidation failed: error=%s", type(exc).__name__)
+        return response
+
+    def _start_invite(self, invite, user):
+        if not invite.organization.is_covered:
+            return Response({"detail": "This organization's access has expired."}, status=403)
+        round_obj, questions = _get_round_with_context(invite.round_id)
+        if round_obj.role.company.organization_id != invite.organization_id:
+            return Response({"detail": "Round not found."}, status=404)
+        if not questions:
+            return Response({"detail": "This interview has no approved questions. Contact the hiring team."}, status=409)
+
+        turn = opening_turn(round_obj, questions[0], _now_iso())
+        session = InterviewSession.objects.create(
+            user=user,
+            round=round_obj,
+            transcript=[turn],
+            question_plan=questions,
+            duration_minutes=random.randint(MIN_INTERVIEW_MINUTES, MAX_INTERVIEW_MINUTES),
+        )
+        invite.session = session
+        invite.status = OrgCandidateInvite.Status.STARTED
+        invite.save(update_fields=["session", "status"])
+        return self._session_response(session, response_for_turn(turn, 1), status.HTTP_201_CREATED)
+
+    @staticmethod
+    def _session_response(session, turn_data, status_code):
         return Response(
             {
-                "session_id": session.id,
-                "ai_message": opening,
-                "open_workspace": open_workspace,
-                "session": serializer.data,
+                "session_id": session.pk,
+                "ai_message": "",
+                "open_workspace": None,
+                **turn_data,
+                "session": InterviewSessionSerializer(session).data,
             },
-            status=status.HTTP_201_CREATED,
+            status=status_code,
         )
 
 
@@ -483,36 +469,58 @@ class ProctoringEventCreateView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request, session_id):
-        try:
-            session = InterviewSession.objects.get(pk=session_id, user=request.user)
-        except InterviewSession.DoesNotExist:
-            return Response({"detail": "Session not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        if not session.org_invite.exists():
-            return Response({"detail": "Session not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        if session.status != InterviewSession.Status.IN_PROGRESS:
-            return Response({"detail": "Session is not in progress."}, status=status.HTTP_409_CONFLICT)
-
-        events = ProctoringEvent.objects.filter(session=session)
-        if events.count() >= MAX_PROCTORING_EVENTS_PER_SESSION:
-            return Response({"detail": "Event limit reached for this session."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-
         clip = request.FILES.get("clip")
         if clip is not None:
-            if events.exclude(clip="").exclude(clip__isnull=True).count() >= MAX_PROCTORING_CLIPS_PER_SESSION:
-                return Response({"clip": "Clip limit reached for this session."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-            if not (clip.content_type or "").startswith("video/"):
-                return Response({"clip": "Must be a video file."}, status=status.HTTP_400_BAD_REQUEST)
+            if clip.content_type not in {"video/webm", "video/mp4"}:
+                return Response({"clip": "Upload an MP4 or WebM clip."}, status=400)
             if clip.size > MAX_PROCTORING_CLIP_BYTES:
-                return Response({"clip": "Clip is too large."}, status=status.HTTP_400_BAD_REQUEST)
-
+                return Response({"clip": "Clip is too large."}, status=400)
+            header = clip.read(12)
+            clip.seek(0)
+            webm = clip.content_type == "video/webm"
+            if (webm and header[:4] != bytes.fromhex("1a45dfa3")) or (not webm and header[4:8] != b"ftyp"):
+                return Response({"clip": "The clip is not a supported video file."}, status=400)
+            clip_name = f"{uuid4().hex}.{'webm' if webm else 'mp4'}"
         serializer = ProctoringEventSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save(session=session)
+
+        with transaction.atomic():
+            try:
+                session = InterviewSession.objects.select_for_update().only("status", "deadline_at").get(
+                    pk=session_id, user=request.user
+                )
+            except InterviewSession.DoesNotExist:
+                return Response({"detail": "Session not found."}, status=404)
+            if not session.org_invite.exists():
+                return Response({"detail": "Session not found."}, status=404)
+            if (
+                session.status != InterviewSession.Status.IN_PROGRESS
+                or (session.deadline_at and session.deadline_at <= timezone.now())
+            ):
+                return Response({"detail": "Session is not in progress."}, status=409)
+
+            events = ProctoringEvent.objects.filter(session=session)
+            if events.count() >= MAX_PROCTORING_EVENTS_PER_SESSION:
+                return Response({"detail": "Event limit reached for this session."}, status=429)
+            if clip is not None and events.filter(
+                Q(clip_pending=True) | (~Q(clip="") & Q(clip__isnull=False)),
+            ).count() >= MAX_PROCTORING_CLIPS_PER_SESSION:
+                return Response({"clip": "Clip limit reached for this session."}, status=429)
+            event = serializer.save(session=session, clip=None, clip_pending=clip is not None)
+
+        if clip is not None:
+            try:
+                event.clip.save(clip_name, clip, save=False)
+                event.clip_pending = False
+                event.save(update_fields=["clip", "clip_pending"])
+            except Exception as exc:
+                logger.warning("Proctoring clip upload failed: event=%s error=%s", event.pk, type(exc).__name__)
+                ProctoringEvent.objects.filter(pk=event.pk).update(clip_pending=False)
+                return Response({"detail": "Event recorded. Clip upload failed."}, status=502)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 

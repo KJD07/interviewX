@@ -209,6 +209,7 @@ export interface RegisterResponse {
 }
 
 export interface InterviewInsights {
+  evidence?: string[];
   topics?: { name: string; score: number; note: string }[];
   improvement_areas?: { area: string; suggestion: string }[];
 }
@@ -219,9 +220,7 @@ export interface WorkspacePayload {
   type: "coding" | "system_design";
   content?: string;
   language?: string;
-  // True for the auto-sent mid-attempt snapshots (see the workspace
-  // components' check-in debounce) — the candidate hasn't submitted yet, so
-  // the panel stays open and the AI is told not to grade it.
+  starter_code?: string;
   draft?: boolean;
 }
 
@@ -243,8 +242,10 @@ export interface InterviewSession {
   insights?: InterviewInsights;
   duration_minutes: number;
   started_at: string;
+  deadline_at?: string | null;
   ended_at: string | null;
   time_expired: boolean;
+  active_workspace?: WorkspacePayload | null;
   // True only for sessions started via an org candidate invite
   // (apps.enterprise.OrgCandidateInvite) — gates webcam-based proctoring.
   is_proctored?: boolean;
@@ -292,7 +293,7 @@ export interface CompanyDetail extends Company {
 export interface StartInterviewResponse {
   session_id: number;
   ai_message: string;
-  open_workspace: { type: "coding" | "system_design"; language?: string } | null;
+  open_workspace: WorkspacePayload | null;
   session: InterviewSession;
 }
 
@@ -744,65 +745,44 @@ export const interviews = {
       body: JSON.stringify({ round_id }),
     }),
 
-  chat: (session_id: number, message: string, workspace?: WorkspacePayload) =>
-    request<{ ai_message: string; open_workspace: { type: "coding" | "system_design"; language?: string } | null }>(
-      `/api/interviews/${session_id}/chat/`,
+  status: (sessionId: number) =>
+    request<Pick<InterviewSession, "status" | "scoring_error">>(`/api/interviews/${sessionId}/status/`),
+
+  chat: (
+    sessionId: number,
+    message: string,
+    workspace: WorkspacePayload | undefined,
+    turnId: string,
+    expectedVersion: number,
+  ) =>
+    request<{ ai_message: string; open_workspace: WorkspacePayload | null; finished: boolean; version: number }>(
+      `/api/interviews/${sessionId}/chat/`,
       {
         method: "POST",
-        body: JSON.stringify({ message, workspace }),
+        body: JSON.stringify({ message, workspace, turn_id: turnId, expected_version: expectedVersion }),
       }
     ),
 
-  end: async (session_id: number) => {
-    const access = tokens.getAccess();
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (access) headers["Authorization"] = `Bearer ${access}`;
-    const res = await fetch(`${API_URL}/api/interviews/${session_id}/end/`, {
-      method: "POST",
-      headers,
-    });
-    let body: unknown;
-    try {
-      body = await res.json();
-    } catch {
-      body = undefined;
-    }
-    if (res.status === 202 || res.ok) {
-      return body as InterviewSession;
-    }
-    const detail = extractDetail(body) || `Request failed (${res.status})`;
-    const code =
-      body && typeof body === "object" ? (body as { code?: string }).code : undefined;
-    throw new ApiError(res.status, detail, code, body);
-  },
+  end: (sessionId: number) =>
+    request<InterviewSession>(`/api/interviews/${sessionId}/end/`, { method: "POST" }),
 
   // Enterprise-only: reports a flagged proctoring moment (and optionally a
   // short clip) for an org-invite session. The backend 404s this for any
   // non-org-linked session, so it's a no-op to call for a consumer session.
-  // Bypasses the shared request() wrapper for the same reason as
-  // organizations.uploadQuestions — a multipart body needs its own
-  // browser-set Content-Type boundary.
   reportProctoringEvent: async (
     session_id: number,
     event_type: ProctoringEventType,
     opts?: { confidence?: number; note?: string; clip?: Blob }
   ): Promise<void> => {
-    const access = tokens.getAccess();
     const form = new FormData();
     form.append("event_type", event_type);
     if (opts?.confidence !== undefined) form.append("confidence", String(opts.confidence));
     if (opts?.note) form.append("note", opts.note);
     if (opts?.clip) form.append("clip", opts.clip, "clip.webm");
-    const res = await fetch(`${API_URL}/api/enterprise/sessions/${session_id}/proctoring-events/`, {
-      method: "POST",
-      headers: access ? { Authorization: `Bearer ${access}` } : {},
-      body: form,
-    });
-    if (!res.ok) {
-      // Best-effort telemetry — never let a failed proctoring report
-      // interrupt or fail the candidate's actual interview.
-      return;
-    }
+    await request<unknown>(
+      `/api/enterprise/sessions/${session_id}/proctoring-events/`,
+      { method: "POST", body: form },
+    );
   },
 
   progress: () => request<ProgressResponse>("/api/interviews/progress/"),
@@ -946,6 +926,8 @@ export interface OrgCandidateInvite {
   candidate_status: "pending" | "live" | "finished" | "expired";
   scores: Record<string, number> | null;
   feedback: string | null;
+  scoring_error?: string;
+  email_delivery?: "pending" | "sent" | "failed" | null;
   insights: InterviewInsights | null;
   session: number | null;
   created_at: string;
@@ -977,6 +959,9 @@ export interface TalentSearchResult {
 
 export const organizations = {
   dashboard: () => request<OrgDashboard>("/api/enterprise/dashboard/"),
+
+  retryAssessment: (inviteId: number) =>
+    request<{ status: "queued" }>(`/api/enterprise/invites/${inviteId}/retry-assessment/`, { method: "POST" }),
 
   talentSearch: (description: string, title = "", limit = 20) =>
     request<TalentSearchResult>("/api/enterprise/talent-search/", {

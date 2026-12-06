@@ -96,18 +96,10 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# In-process relay only (no Redis) — fine for the single-daphne-process
-# deploy this app runs (see docker-compose.yml), since it only needs to
-# route two peers' WebRTC signaling messages within one process. Traffic is
-# tiny (a handful of small JSON messages per live-view session, never the
-# video itself), so this is not a scaling bottleneck for the pilot scale
-# apps.enterprise.Organization targets. Move to channels_redis (+ a redis
-# service) if this backend is ever run as more than one process.
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels.layers.InMemoryChannelLayer",
-    }
-}
+# Bound concurrent Django requests per ASGI process. Waiting callers do not
+# hold a Django thread or database connection.
+API_MAX_IN_FLIGHT = max(1, int(os.environ.get("API_MAX_IN_FLIGHT", "24")))
+API_QUEUE_TIMEOUT_SECONDS = float(os.environ.get("API_QUEUE_TIMEOUT_SECONDS", "10"))
 
 DATABASES = {
     "default": {
@@ -117,13 +109,8 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "aiis_pass"),
         "HOST": os.environ.get("POSTGRES_HOST", "db"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        # Reuse each DB connection for up to N seconds instead of opening a
-        # fresh one per request — relieves connection churn now that gthread
-        # workers serve many concurrent requests. Env-tunable; set to 0 when
-        # running behind a transaction-mode pooler (e.g. PgBouncer).
-        "CONN_MAX_AGE": int(os.environ.get("DJANGO_CONN_MAX_AGE", "60")),
-        # With persistent connections, revalidate at the start of each request
-        # so a dropped/stale connection never surfaces as a request error.
+        # Under ASGI, use an external transaction pooler for connection reuse.
+        "CONN_MAX_AGE": int(os.environ.get("DJANGO_CONN_MAX_AGE", "0")),
         "CONN_HEALTH_CHECKS": True,
     }
 }
@@ -344,19 +331,27 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL") or CORS_ALLOWED_ORIGINS[0]
 # it to verify that ID tokens were actually issued for this app.
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 
-# --- Background jobs (interview scoring — issue #60) ---
-# When REDIS_URL or REDIS_HOST is set, POST .../end/ enqueues grading on the
-# ``default`` RQ queue. Run: python manage.py rqworker default
-# Set INTERVIEW_SCORING_SYNC=true to grade inline (tests / no Redis).
+# Redis is used for cache and cross-replica WebRTC signaling. Interview
+# grading is persisted in PostgreSQL and drained by run_interview_workers.
 REDIS_URL = os.environ.get("REDIS_URL", "")
 REDIS_HOST = os.environ.get("REDIS_HOST", "")
 REDIS_PORT = int(os.environ.get("REDIS_PORT", "6379"))
 if not REDIS_URL and REDIS_HOST:
     REDIS_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
 
-# django_rq requires RQ_QUEUES whenever the app is installed. The worker
-# only runs when REDIS_HOST/REDIS_URL is set in compose; scoring falls back
-# to inline when REDIS_URL is empty or INTERVIEW_SCORING_SYNC is true.
+REDIS_CHANNEL_URL = os.environ.get("REDIS_CHANNEL_URL") or REDIS_URL
+CHANNEL_LAYERS = {
+    "default": (
+        {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {"hosts": [REDIS_CHANNEL_URL], "prefix": "evalulabs_signaling"},
+        }
+        if REDIS_CHANNEL_URL
+        else {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    )
+}
+
+# Keep the legacy RQ queue available while previously queued jobs drain.
 RQ_QUEUES = {
     "default": {
         "URL": REDIS_URL or "redis://127.0.0.1:6379/0",
@@ -369,18 +364,20 @@ RQ_QUEUES = {
 # REDIS_CACHE_URL for a dedicated cache instance. LocMem when Redis is unset.
 REDIS_CACHE_URL = os.environ.get("REDIS_CACHE_URL", "")
 if not REDIS_CACHE_URL and REDIS_URL:
-    _cache_base = REDIS_URL.rstrip("/")
-    REDIS_CACHE_URL = (
-        f"{_cache_base[:-1]}1" if _cache_base.endswith("/0") else f"{_cache_base}/1"
+    from urllib.parse import urlsplit, urlunsplit
+
+    _redis_parts = urlsplit(REDIS_URL)
+    _redis_query = "&".join(
+        item for item in _redis_parts.query.split("&") if item and not item.startswith("db=")
     )
-elif not REDIS_CACHE_URL and REDIS_HOST:
-    REDIS_CACHE_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/1"
+    REDIS_CACHE_URL = urlunsplit(_redis_parts._replace(path="/1", query=_redis_query))
 
 if REDIS_CACHE_URL:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
             "LOCATION": REDIS_CACHE_URL,
+            "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
         }
     }
 else:

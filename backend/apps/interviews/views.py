@@ -1,10 +1,15 @@
 import json
+import math
 import random
+from uuid import UUID
 from datetime import datetime, timedelta, timezone
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import RequestDataTooBig
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from rest_framework import status
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -18,17 +23,25 @@ from apps.subscriptions.plans import (
 )
 from core.openrouter_client import (
     build_feedback_prompt,
-    build_interview_system_prompt,
     chat_completion,
-    extract_workspace_action,
 )
 
+from .engine import (
+    build_question_plan,
+    current_workspace,
+    legacy_question_position,
+    opening_turn,
+    question_turn,
+    response_for_turn,
+)
 from .models import InterviewSession, RealInterviewReport
 from .serializers import (
     InterviewSessionListSerializer,
     InterviewSessionSerializer,
     RealInterviewReportSerializer,
 )
+
+from .throttles import InterviewThrottle
 
 User = get_user_model()
 
@@ -49,20 +62,7 @@ MAX_ANSWER_CHARS = 4100
 # re-sent to the LLM every turn, so they need a hard ceiling too.
 MAX_WORKSPACE_CHARS = 30000
 
-# Cap on the AI's own reply length during the live conversation. Set high
-# enough that a normal reply (even a longer pushback/follow-up) finishes
-# naturally well before hitting this ceiling — it's a safety cap, not a
-# length target.
-CHAT_REPLY_MAX_TOKENS = 410
-
-# Only the most recent N transcript entries (a "turn" = one user OR one AI
-# message) are sent to the model as conversation history, instead of the
-# entire session. Sized to comfortably cover a full ~15-question interview
-# (30 entries = 15 exchanges) so the AI doesn't lose track of earlier
-# answers mid-interview, while still capping the true worst-case runaway
-# session cost. Final scoring is unaffected by this — it reads the full,
-# untruncated session.transcript from the database, not this window.
-MAX_CONTEXT_TURNS = 30
+MAX_CHAT_BODY_BYTES = 384 * 1024
 
 # Hard ceiling on candidate answers per session. If hit before the time
 # limit, the session is auto-scored and completed — same as a time-expired
@@ -72,7 +72,7 @@ MAX_CHAT_TURNS = 50
 
 def _seconds_remaining(session: InterviewSession) -> float:
     """How many seconds are left before this session's time limit is hit."""
-    deadline = session.started_at + timedelta(minutes=session.duration_minutes)
+    deadline = session.deadline_at or session.started_at + timedelta(minutes=session.duration_minutes)
     return (deadline - datetime.now(timezone.utc)).total_seconds()
 
 
@@ -86,7 +86,9 @@ class InterviewSessionListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        sessions = InterviewSession.objects.filter(user=request.user).select_related(
+        sessions = InterviewSession.objects.filter(
+            user=request.user, round__role__company__organization__isnull=True, org_invite__isnull=True,
+        ).select_related(
             "round", "round__role", "round__role__company"
         ).defer("transcript", "feedback", "insights").order_by("-started_at")
         serializer = InterviewSessionListSerializer(sessions, many=True)
@@ -99,10 +101,11 @@ class InterviewSessionDetailView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
 
     def _get_session(self, session_id, user):
         try:
-            return InterviewSession.objects.get(pk=session_id, user=user)
+            return InterviewSession.objects.select_related("round__role__company").get(pk=session_id, user=user)
         except InterviewSession.DoesNotExist:
             return None
 
@@ -112,6 +115,27 @@ class InterviewSessionDetailView(APIView):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = InterviewSessionSerializer(session)
         return Response(serializer.data)
+
+
+class InterviewStatusView(APIView):
+    """Lightweight polling endpoint for candidates waiting on a practice assessment."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
+
+    def get(self, request, session_id):
+        from apps.enterprise.models import OrgCandidateInvite
+
+        session = (
+            InterviewSession.objects.filter(pk=session_id, user=request.user)
+            .annotate(invited=Exists(OrgCandidateInvite.objects.filter(session_id=OuterRef("pk"))))
+            .values("status", "scoring_error", "round__role__company__organization_id", "invited")
+            .first()
+        )
+        if session is None:
+            return Response({"detail": "Not found."}, status=404)
+        private = session["invited"] or session["round__role__company__organization_id"]
+        return Response({"status": session["status"], "scoring_error": "" if private else session["scoring_error"]})
 
 
 # ── Phase 5: AI interview engine ──────────────────────────────────────────────
@@ -152,62 +176,13 @@ def _resolve_coding_language(company_name: str, question_language: str | None) -
 
 def _get_round_with_context(round_id: int):
     """Return (round, questions_list) or raise Round.DoesNotExist."""
-    round_obj = (
-        Round.objects.select_related("role__company")
-        .prefetch_related("questions")
-        .get(pk=round_id)
-    )
-    questions = list(
-        round_obj.questions.values(
-            "question_text", "question_type", "ideal_answer", "starter_code", "language"
-        )
-    )
+    round_obj = Round.objects.select_related("role__company").get(pk=round_id)
+    questions = build_question_plan(round_obj, allow_fallback=False)
     company_name = round_obj.role.company.name
     for q in questions:
         if q["question_type"] == "coding":
             q["language"] = _resolve_coding_language(company_name, q.get("language"))
     return round_obj, questions
-
-
-def _fallback_opening_workspace(round_obj: Round, questions: list[dict]) -> dict | None:
-    """
-    Deterministic backup for the AI's opening-message [[OPEN_WORKSPACE:...]]
-    marker (see build_interview_system_prompt). The marker relies on the
-    model remembering to tag its own on-the-fly questions, which it doesn't
-    reliably do — especially for rounds with no attached InterviewQuestion
-    rows, where the whole opening question is improvised. Round.round_type
-    and the first question's question_type are both known ahead of the LLM
-    call, so use them to force the workspace open when the marker is missing,
-    rather than trusting the model alone for something this data already tells us.
-    `questions` has already had its `language` fields resolved by
-    _get_round_with_context, so this can use them as-is.
-
-    Only forces the workspace open when the opening question actually is a
-    coding/system-design one. This used to also force it open for every
-    skill-round opening turn regardless of the first question's actual type
-    (guessing from the skill's name, e.g. "Python" implies a coding task) —
-    that meant candidates got a code editor pinned to the screen even when
-    the opening question was mcq/behavioral and never called for one.
-
-    The question-sourcing pipeline's ALLOWED_TYPES never tags a curated
-    question "system_design" (only mcq/coding/behavioral), so a SYSTEM_DESIGN
-    round with real curated questions can still legitimately open on an
-    mcq/behavioral warm-up first — round_type alone isn't proof the opening
-    question is a design one. It's only proof when there are no curated
-    questions at all: then the opening question is fully improvised by the
-    model, and for a SYSTEM_DESIGN round that improvised opener is guaranteed
-    to be the design prompt.
-    """
-    if questions:
-        first_type = questions[0]["question_type"]
-        if first_type == "coding":
-            return {"type": "coding", "language": questions[0].get("language") or "javascript"}
-        if first_type == "system_design":
-            return {"type": "system_design"}
-        return None
-    if round_obj.round_type == Round.RoundType.SYSTEM_DESIGN:
-        return {"type": "system_design"}
-    return None
 
 
 def _format_workspace_submission(message: str, workspace: dict) -> str:
@@ -242,24 +217,6 @@ def _format_workspace_submission(message: str, workspace: dict) -> str:
     return f"{message}\n\n{block}" if message else block
 
 
-def _build_openrouter_messages(session: InterviewSession, system_prompt: str) -> list:
-    """
-    Convert stored transcript to OpenRouter messages format.
-
-    Only the last MAX_CONTEXT_TURNS entries are included as history — the
-    question list already lives in `system_prompt`, so the model doesn't
-    need the full session to ask a sensible next question. Without this,
-    every call would resend the whole growing transcript, making per-call
-    (and therefore per-interview) cost climb the longer a session runs.
-    """
-    messages = [{"role": "system", "content": system_prompt}]
-    recent_turns = session.transcript[-MAX_CONTEXT_TURNS:]
-    for turn in recent_turns:
-        role = "user" if turn["role"] == "user" else "assistant"
-        messages.append({"role": role, "content": turn["text"]})
-    return messages
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -274,45 +231,15 @@ class StartInterviewView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
 
     def post(self, request):
         round_id = request.data.get("round_id")
-        if not round_id:
+        if type(round_id) is not int or not 0 < round_id < 2**63:
             return Response(
                 {"detail": "round_id is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        # Plan limit check — None means unlimited (Max plan).
-        # Bonus (top-up) credits are consulted first: if the user has any,
-        # they can start an interview even if their monthly plan quota is
-        # used up, and it's the bonus balance that gets decremented below.
-        user = request.user
-        changed_fields = user.sync_subscription_state()
-        if changed_fields:
-            user.save(update_fields=changed_fields)
-        is_sponsored = user.sponsorship_campaign_id is not None
-        limit = effective_monthly_limit(user)
-        used = user.sponsorship_interviews_used if is_sponsored else user.interviews_this_month
-        plan_exhausted = limit is not None and used >= limit
-        # Sponsored seats are never extendable with bonus/top-up credits —
-        # the cap is a fixed per-cycle allowance from the sponsoring
-        # institution, not a purchasable plan quota.
-        if plan_exhausted and (is_sponsored or user.bonus_interviews <= 0):
-            if is_sponsored:
-                detail = (
-                    f"You've used all {limit} interviews from "
-                    f"{user.sponsorship_campaign.name} this cycle. Ask your "
-                    f"institution to renew access, or subscribe personally to "
-                    f"keep going."
-                )
-            else:
-                detail = plan_limit_message(user, limit)
-            return Response(
-                {"detail": detail, "code": "plan_limit_reached"},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        use_bonus_credit = not is_sponsored and plan_exhausted and user.bonus_interviews > 0
 
         try:
             round_obj, questions = _get_round_with_context(round_id)
@@ -328,50 +255,28 @@ class StartInterviewView(APIView):
                 {"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        if not round_obj.role.company.is_accessible_by(effective_plan(user)):
-            company = round_obj.role.company
-            detail = (
-                "Skill-based interviews are available on Premium and Max plans."
-                if company.kind == company.Kind.SKILL
-                else "This company is only available on a paid plan."
-            )
-            return Response(
-                {"detail": detail},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        questions = questions or build_question_plan(round_obj)
+        first_turn = opening_turn(round_obj, questions[0], _now_iso())
 
-        # Build system prompt
-        system_prompt = build_interview_system_prompt(
-            company_name=round_obj.role.company.name,
-            company_tone=round_obj.role.company.tone_style,
-            role_title=round_obj.role.title,
-            round_title=round_obj.title,
-            questions=questions,
-            is_skill=round_obj.role.company.kind == round_obj.role.company.Kind.SKILL,
-        )
-
-        # Get opening message from AI (no user turn yet)
-        try:
-            opening = chat_completion(
-                [{"role": "system", "content": system_prompt}],
-                max_tokens=CHAT_REPLY_MAX_TOKENS,
-            )
-        except RuntimeError as exc:
-            return Response(
-                {"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY
-            )
-        opening, open_workspace = extract_workspace_action(opening)
-        if not open_workspace:
-            open_workspace = _fallback_opening_workspace(round_obj, questions)
-
-        # Re-check and consume quota atomically under a row lock. The
-        # earlier check above is just a fast-path to fail obviously-over-
-        # limit requests before paying for the AI call; without this
-        # second locked check, two concurrent requests could both read the
-        # same interviews_this_month/bonus_interviews values, both pass,
-        # and both get created — over-granting quota.
+        # Recheck the allowance under the same lock used to consume it.
         with transaction.atomic():
-            locked_user = User.objects.select_for_update().get(pk=user.pk)
+            locked_user = User.objects.select_for_update().get(pk=request.user.pk)
+            changed_fields = locked_user.sync_subscription_state()
+            if changed_fields:
+                locked_user.save(update_fields=changed_fields)
+            if not round_obj.role.company.is_accessible_by(effective_plan(locked_user)):
+                company = round_obj.role.company
+                detail = (
+                    "Skill-based interviews are available on Premium and Max plans."
+                    if company.kind == company.Kind.SKILL
+                    else "This company is only available on a paid plan."
+                )
+                return Response(
+                    {"detail": detail},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+
             is_sponsored = locked_user.sponsorship_campaign_id is not None
             limit = effective_monthly_limit(locked_user)
             used = (
@@ -398,15 +303,12 @@ class StartInterviewView(APIView):
                 not is_sponsored and plan_exhausted and locked_user.bonus_interviews > 0
             )
 
-            # Create session with AI opening turn already in transcript
-            opening_turn = {"role": "ai", "text": opening, "ts": _now_iso()}
-            if open_workspace:
-                opening_turn["workspace"] = open_workspace
             session = InterviewSession.objects.create(
                 user=locked_user,
                 round=round_obj,
                 status=InterviewSession.Status.IN_PROGRESS,
-                transcript=[opening_turn],
+                transcript=[first_turn],
+                question_plan=questions,
                 duration_minutes=random.randint(
                     MIN_INTERVIEW_MINUTES, MAX_INTERVIEW_MINUTES
                 ),
@@ -428,179 +330,169 @@ class StartInterviewView(APIView):
         return Response(
             {
                 "session_id": session.pk,
-                "ai_message": opening,
-                "open_workspace": open_workspace,
+                **response_for_turn(first_turn, 1),
                 "session": InterviewSessionSerializer(session).data,
             },
             status=status.HTTP_201_CREATED,
         )
 
 
-class ChatView(APIView):
-    """
-    POST /api/interviews/<session_id>/chat/
-    Body: {"message": "<user's answer>"}
+def _valid_submission_text(value, limit):
+    if not isinstance(value, str) or len(value) > limit or "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
-    Appends user turn, calls OpenRouter, appends AI reply, returns AI reply.
-    """
+
+class ChatView(APIView):
+    """Record one candidate turn and return a server-selected interviewer turn."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
+    parser_classes = [JSONParser]
 
     def post(self, request, session_id):
-        user_message = str(request.data.get("message") or "").strip()[:MAX_ANSWER_CHARS]
-        workspace = request.data.get("workspace") or None
-        if not isinstance(workspace, dict) or not str(workspace.get("content") or "").strip():
-            workspace = None
-        else:
-            # Whitelist the keys we persist — this dict is client-supplied and
-            # gets stored verbatim in the transcript JSONField.
-            workspace = {
-                "type": "coding" if workspace.get("type") == "coding" else "system_design",
-                "content": str(workspace.get("content"))[:MAX_WORKSPACE_CHARS],
-                "language": str(workspace.get("language") or "")[:40] or None,
-                "draft": bool(workspace.get("draft")),
-            }
-        if not user_message and not workspace:
-            return Response(
-                {"detail": "message is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        # What actually gets sent to the LLM / stored as this turn's text —
-        # a workspace submission is folded into the plain-text turn since
-        # chat_completion() only ever deals in strings (see
-        # _format_workspace_submission). The transcript entry keeps the raw
-        # `workspace` dict alongside so the frontend can re-render it as a
-        # code/design block instead of plain paragraph text.
-        turn_text = (
-            _format_workspace_submission(user_message, workspace)
-            if workspace
-            else user_message
-        )
-
-        # Locked read-append-save of the user turn: select_for_update serializes
-        # concurrent requests on the same session (double-click send, client
-        # retries) so they can't both read the same pre-append transcript and
-        # clobber each other, and it lets us persist the candidate's answer
-        # immediately — before the (possibly slow/flaky) LLM call — so a
-        # timeout there never loses what they typed.
-        #
-        # Nothing inside this block may make an external HTTP call: the row
-        # lock (and the DB connection's transaction) is held for its whole
-        # duration, so an LLM call in here would block every other request
-        # touching this session for as long as OpenRouter takes to answer.
-        # The end-of-interview scoring paths below therefore only *decide*
-        # here and do the actual scoring after the lock is released.
-        cutoff_reason = None
-        with transaction.atomic():
-            try:
-                session = InterviewSession.objects.select_for_update().get(
-                    pk=session_id, user=request.user
-                )
-            except InterviewSession.DoesNotExist:
-                return Response(
-                    {"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND
-                )
-
-            if session.status != InterviewSession.Status.IN_PROGRESS:
-                return Response(
-                    {"detail": "Session is not in progress."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            # Time's up — auto-score and complete the session instead of
-            # accepting another answer.
-            if _seconds_remaining(session) <= 0:
-                cutoff_reason = (
-                    "time_expired",
-                    "Time limit reached. Interview has ended.",
-                )
-            else:
-                # Hard ceiling on candidate answers per session — auto-score and
-                # complete the same way a time-expired session does, so no single
-                # interview can run away in turn count regardless of duration_minutes.
-                candidate_turns_so_far = sum(
-                    1 for t in session.transcript if t.get("role") == "user"
-                )
-                if candidate_turns_so_far >= MAX_CHAT_TURNS:
-                    cutoff_reason = (
-                        "turn_limit_reached",
-                        "Maximum interview length reached. Interview has ended.",
-                    )
-
-            if cutoff_reason is None:
-                # Rebuild context
-                try:
-                    round_obj, questions = _get_round_with_context(session.round_id)
-                except Round.DoesNotExist:
-                    return Response(
-                        {"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND
-                    )
-
-                # Build sliding-window message history (see _build_openrouter_messages)
-                # before appending the new user turn to session.transcript.
-                system_prompt = build_interview_system_prompt(
-                    company_name=round_obj.role.company.name,
-                    company_tone=round_obj.role.company.tone_style,
-                    role_title=round_obj.role.title,
-                    round_title=round_obj.title,
-                    questions=questions,
-                    is_skill=round_obj.role.company.kind == round_obj.role.company.Kind.SKILL,
-                )
-                messages = _build_openrouter_messages(session, system_prompt)
-                messages.append({"role": "user", "content": turn_text})
-
-                transcript = list(session.transcript)
-                user_turn = {"role": "user", "text": turn_text, "ts": _now_iso()}
-                if workspace:
-                    user_turn["workspace"] = workspace
-                transcript.append(user_turn)
-                session.transcript = transcript
-                session.save(update_fields=["transcript"])
-
-        # Scoring involves a full-transcript LLM call, so it runs outside the
-        # lock above.
-        if cutoff_reason is not None:
-            code, detail = cutoff_reason
-            from .scoring import begin_session_scoring
-
-            scored = begin_session_scoring(
-                session, time_expired=(code == "time_expired")
-            )
-            serializer = InterviewSessionSerializer(scored)
-            return Response(
-                {"detail": detail, "code": code, "session": serializer.data},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        from .scoring import notify_scoring, queue_scoring
 
         try:
-            ai_reply = chat_completion(messages, max_tokens=CHAT_REPLY_MAX_TOKENS)
-        except RuntimeError as exc:
-            return Response(
-                {"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY
-            )
-        ai_reply, open_workspace = extract_workspace_action(ai_reply)
+            content_length = int(request.META.get("CONTENT_LENGTH") or 0)
+            if content_length < 0 or content_length > MAX_CHAT_BODY_BYTES:
+                raise RequestDataTooBig
+            if len(request.body) > MAX_CHAT_BODY_BYTES:
+                raise RequestDataTooBig
+        except (ValueError, RequestDataTooBig):
+            return Response({"detail": "Interview submission is too large."}, status=413)
 
-        # Re-lock and re-read before appending the AI turn: the user turn was
-        # already committed above, so this only needs to safely append on top
-        # of whatever the transcript looks like now.
+        try:
+            data = request.data
+        except RecursionError:
+            return Response({"detail": "Invalid interview submission."}, status=400)
+        if not isinstance(data, dict):
+            return Response({"detail": "Expected a JSON object."}, status=400)
+        message = data.get("message", "")
+        workspace = data.get("workspace")
+        try:
+            turn_id = str(UUID(data["turn_id"])) if "turn_id" in data else None
+        except (ValueError, AttributeError, TypeError):
+            return Response({"detail": "Invalid turn ID."}, status=400)
+        expected_version = data.get("expected_version")
+        if expected_version is not None and (type(expected_version) is not int or expected_version < 0):
+            return Response({"detail": "Invalid interview version."}, status=400)
+        if not _valid_submission_text(message, MAX_ANSWER_CHARS):
+            return Response({"detail": f"Message must be text up to {MAX_ANSWER_CHARS} characters."}, status=400)
+        message = message.strip()
+        if workspace is not None:
+            if (
+                not isinstance(workspace, dict)
+                or workspace.get("type") not in ("coding", "system_design")
+                or not _valid_submission_text(workspace.get("content"), MAX_WORKSPACE_CHARS)
+                or not workspace["content"].strip()
+                or type(workspace.get("draft", False)) is not bool
+            ):
+                return Response({"detail": "Invalid workspace submission."}, status=400)
+        if not message and workspace is None:
+            return Response({"detail": "Message or workspace submission is required."}, status=400)
+
+        cutoff_code = None
         with transaction.atomic():
             try:
-                session = InterviewSession.objects.select_for_update().get(pk=session_id)
+                session = InterviewSession.objects.select_for_update().get(pk=session_id, user=request.user)
             except InterviewSession.DoesNotExist:
-                return Response({"ai_message": ai_reply})
-            # The session may have been ended from another tab (or auto-ended)
-            # while the LLM was still generating — in that case it has already
-            # been scored, so appending another turn to it would be wrong.
-            if session.status == InterviewSession.Status.IN_PROGRESS:
-                transcript = list(session.transcript)
-                ai_turn = {"role": "ai", "text": ai_reply, "ts": _now_iso()}
-                if open_workspace:
-                    ai_turn["workspace"] = open_workspace
-                transcript.append(ai_turn)
-                session.transcript = transcript
-                session.save(update_fields=["transcript"])
+                return Response({"detail": "Not found."}, status=404)
+            transcript = session.transcript
 
-        return Response({"ai_message": ai_reply, "open_workspace": open_workspace})
+            if turn_id:
+                for position, turn in enumerate(transcript[:-1]):
+                    if turn.get("turn_id") == turn_id:
+                        return Response(response_for_turn(transcript[position + 1], position + 2))
+            if session.status != InterviewSession.Status.IN_PROGRESS:
+                return Response({"detail": "Session is not in progress.", "code": "session_ended"}, status=409)
+            if expected_version is not None and expected_version != len(transcript):
+                return Response({"detail": "The interview changed. Reload to continue.", "code": "stale_interview"}, status=409)
+
+            if _seconds_remaining(session) <= 0:
+                cutoff_code = "time_expired"
+                queue_scoring(session, time_expired=True)
+            elif sum(turn.get("role") == "user" for turn in transcript) >= MAX_CHAT_TURNS:
+                cutoff_code = "turn_limit_reached"
+                queue_scoring(session)
+            else:
+                reply = self._record_turn(session, message, workspace, turn_id)
+                if isinstance(reply, Response):
+                    return reply
+                if reply.get("finished"):
+                    queue_scoring(session)
+
+        if cutoff_code or reply.get("finished"):
+            notify_scoring(session)
+        if cutoff_code:
+            return Response(
+                {"detail": "The interview has ended.", "code": cutoff_code},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(reply)
+
+    def _record_turn(self, session, message, workspace, turn_id):
+        transcript = session.transcript
+        update_fields = ["transcript", "question_position"]
+        if not session.question_plan:
+            update_fields.append("question_plan")
+            round_obj, questions = _get_round_with_context(session.round_id)
+            session.question_plan = questions or build_question_plan(round_obj)
+            session.question_position = legacy_question_position(session.question_plan, transcript)
+        index = session.question_position
+        active_workspace = current_workspace(transcript)
+        if workspace is not None:
+            if active_workspace is None or workspace["type"] != active_workspace["type"]:
+                return Response({"detail": "That workspace is no longer open."}, status=409)
+            workspace = {
+                "type": active_workspace["type"],
+                "language": active_workspace.get("language"),
+                "content": workspace["content"],
+                "draft": workspace.get("draft", False),
+            }
+
+        draft = bool(workspace and workspace["draft"])
+        skip = workspace is None and message.casefold() in {"skip", "pass"}
+        clarification = active_workspace is not None and workspace is None and not skip
+        ts = _now_iso()
+        candidate_turn = {
+            "role": "user",
+            "text": _format_workspace_submission(message, workspace) if workspace else message,
+            "ts": ts,
+            "kind": "draft" if draft else "clarification" if clarification else "skip" if skip else "answer",
+            "question": index,
+        }
+        if workspace:
+            candidate_turn["workspace"] = workspace
+        if turn_id:
+            candidate_turn["turn_id"] = turn_id
+
+        if draft:
+            interviewer_turn = {"role": "ai", "text": "Draft saved. Submit your work when you are ready.", "ts": ts}
+        elif clarification:
+            if active_workspace["type"] == "system_design":
+                guidance = "Use the requirements in the question. For any unspecified scale or constraint, state a reasonable assumption and explain its impact."
+            else:
+                guidance = "Use the requirements in the question. For any unspecified edge case, state your assumption in the submission."
+            interviewer_turn = {"role": "ai", "text": guidance, "ts": ts}
+        else:
+            index += 1
+            session.question_position = index
+            if index < len(session.question_plan):
+                interviewer_turn = question_turn(session.question_plan[index], index, ts)
+            else:
+                interviewer_turn = {
+                    "role": "ai", "text": "That wraps up the interview. Thanks for your time today.",
+                    "ts": ts, "finished": True,
+                }
+
+        transcript.extend([candidate_turn, interviewer_turn])
+        session.save(update_fields=update_fields)
+        return response_for_turn(interviewer_turn, len(transcript))
 
 
 # Non-attempts that should never earn meaningful credit, regardless of what
@@ -686,58 +578,92 @@ def _clamp_scores_to_engagement(scores: dict, engagement: dict) -> dict:
     return {k: min(v, cap) if isinstance(v, (int, float)) else v for k, v in scores.items()}
 
 
-def _score_and_complete_session(session: InterviewSession, *, time_expired: bool = False):
-    """
-    Shared scoring/completion logic used by both the manual "End interview"
-    action and the automatic cutoff when a session's time limit is reached.
+SCORE_FIELDS = ("communication", "technical", "problem_solving", "overall")
 
-    Returns either a Response (on error) or the completed InterviewSession.
-    """
-    try:
+
+def _grading_evidence(transcript):
+    """Only submitted work counts. Legacy sessions may lack explicit turn metadata."""
+    evidence = []
+    workspace_open = False
+    for turn in transcript:
+        workspace = turn.get("workspace") or {}
+        if turn.get("role") == "ai":
+            workspace_open = workspace_open or bool(workspace)
+            evidence.append(turn)
+            continue
+        if turn.get("kind") in {"draft", "clarification", "skip"} or workspace.get("draft"):
+            if turn.get("kind") == "skip":
+                workspace_open = False
+            continue
+        if workspace_open and not workspace and not turn.get("kind"):
+            continue
+        if workspace:
+            workspace_open = False
+            turn = {**turn, "text": workspace.get("content", "")}
+        evidence.append(turn)
+    return evidence
+
+
+def _validated_score(value):
+    if type(value) not in (int, float) or not 0 <= value <= 10 or not math.isfinite(value):
+        raise ValueError("Invalid grading score")
+    return value
+
+
+def _validated_text(value, limit):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError("Invalid grading text")
+    return value.strip()
+
+
+def _grade_session(session):
+    round_obj = session.round
+    questions = session.question_plan
+    if not questions:
         round_obj, questions = _get_round_with_context(session.round_id)
-    except Round.DoesNotExist:
-        return Response(
-            {"detail": "Round not found."}, status=status.HTTP_404_NOT_FOUND
-        )
+    is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
+    detailed = is_enterprise or has_insights(effective_plan(session.user))
+    evidence = _grading_evidence(session.transcript)
+    engagement = _analyze_candidate_engagement(evidence)
+    if engagement["total_turns"] == 0:
+        return {
+            "scores": dict.fromkeys(SCORE_FIELDS, 0),
+            "feedback": "No answers were submitted for this interview.",
+            "insights": {},
+        }
 
-    detailed = has_insights(effective_plan(session.user))
-
-    engagement = _analyze_candidate_engagement(session.transcript)
-
-    feedback_messages = build_feedback_prompt(
-        transcript=session.transcript,
+    messages = build_feedback_prompt(
+        transcript=evidence,
         company_name=round_obj.role.company.name,
         role_title=round_obj.role.title,
         round_title=round_obj.title,
         questions=questions,
         detailed=detailed,
         engagement_summary=engagement["summary_text"],
+        require_evidence=is_enterprise,
     )
+    raw = chat_completion(messages, max_tokens=1600, temperature=0)
+    clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    result = json.loads(clean)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid grading result")
+    scores = {key: _validated_score(result.get(key)) for key in SCORE_FIELDS}
+    quotes = []
+    if is_enterprise and any(score > 2 for score in scores.values()):
+        quotes = result.get("evidence")
+        answers = [turn["text"] for turn in evidence if turn.get("role") == "user"]
+        if not isinstance(quotes, list) or not 1 <= len(quotes) <= 8:
+            raise ValueError("Missing grading evidence")
+        for quote in quotes:
+            quote = _validated_text(quote, 260)
+            if len(quote) < 8 or not any(quote in answer for answer in answers):
+                raise ValueError("Grading cited text the candidate did not submit")
 
-    try:
-        raw = chat_completion(feedback_messages)
-        # Strip markdown fences if model wraps JSON in ```json ... ```
-        clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        result = json.loads(clean)
-    except RuntimeError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
-    except json.JSONDecodeError:
-        return Response(
-            {"detail": f"AI returned non-JSON feedback: {raw[:200]}"},
-            status=status.HTTP_502_BAD_GATEWAY,
-        )
-
-    scores = {
-        "communication": result.get("communication", 0),
-        "technical": result.get("technical", 0),
-        "problem_solving": result.get("problem_solving", 0),
-        "overall": result.get("overall", 0),
-    }
     scores_before_clamp = dict(scores)
     scores = _clamp_scores_to_engagement(scores, engagement)
     was_clamped = scores != scores_before_clamp
 
-    feedback_text = result.get("feedback", "")
+    feedback_text = _validated_text(result.get("feedback"), 2600)
     if was_clamped and engagement["total_words"] == 0:
         feedback_text = (
             "No answers were provided during this interview, so no real assessment "
@@ -754,97 +680,53 @@ def _score_and_complete_session(session: InterviewSession, *, time_expired: bool
 
     insights = {}
     if detailed:
-        topics = result.get("topics", [])
-        improvement_areas = result.get("improvement_areas", [])
-        if was_clamped:
-            cap = max(scores.values()) if scores else 2
-            topics = [
-                {**t, "score": min(t.get("score", 0), cap)} if isinstance(t, dict) else t
-                for t in topics
-            ]
+        raw_topics = result.get("topics", [])
+        raw_improvements = result.get("improvement_areas", [])
+        if not isinstance(raw_topics, list) or not isinstance(raw_improvements, list):
+            raise ValueError("Invalid grading insights")
+        cap = max(scores.values()) if was_clamped else 10
+        topics = [
+            {
+                "name": _validated_text(topic["name"], 120),
+                "score": min(_validated_score(topic["score"]), cap),
+                "note": _validated_text(topic["note"], 600),
+            }
+            for topic in raw_topics[:6]
+        ]
+        improvement_areas = [
+            {
+                "area": _validated_text(item["area"], 160),
+                "suggestion": _validated_text(item["suggestion"], 650),
+            }
+            for item in raw_improvements[:4]
+        ]
         insights = {
             "topics": topics,
             "improvement_areas": improvement_areas,
+            **({"evidence": quotes} if quotes else {}),
         }
 
-    session.scores = scores
-    session.feedback = feedback_text
-    session.insights = insights
-    session.status = InterviewSession.Status.COMPLETED
-    session.ended_at = datetime.now(timezone.utc)
-    session.time_expired = time_expired
-    session.scoring_error = ""
-    session.save(
-        update_fields=[
-            "scores",
-            "feedback",
-            "insights",
-            "status",
-            "ended_at",
-            "time_expired",
-            "scoring_error",
-        ]
-    )
-
-    # Local import to avoid a module-level circular import (apps.enterprise
-    # imports several names from this module). A session started via an org
-    # invite (apps.enterprise.OrgCandidateInvite) never otherwise transitions
-    # its invite past "started" — OrgInviteStartView sets that, but nothing
-    # else advances it to "completed" once the interview actually finishes,
-    # so the org dashboard's Pending/Live/Finished view needs this here.
-    from apps.enterprise.models import OrgCandidateInvite
-
-    OrgCandidateInvite.objects.filter(session=session).exclude(
-        status=OrgCandidateInvite.Status.COMPLETED
-    ).update(status=OrgCandidateInvite.Status.COMPLETED)
-
-    return session
+    return {"scores": scores, "feedback": feedback_text, "insights": insights}
 
 
 class EndInterviewView(APIView):
-    """
-    POST /api/interviews/<session_id>/end/
-
-    Enqueues OpenRouter scoring in a background worker (or runs inline when
-    INTERVIEW_SCORING_SYNC is set). Returns 202 while status is ``scoring``;
-    poll GET /api/interviews/<id>/ until ``completed``.
-    """
+    """Submit an interview for scoring. Repeated requests return the same job."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
 
     def post(self, request, session_id):
-        from .scoring import begin_session_scoring, enqueue_session_scoring
+        from .scoring import request_scoring
 
         try:
-            session = InterviewSession.objects.get(
-                pk=session_id, user=request.user
-            )
+            session = request_scoring(session_id, request.user.pk)
         except InterviewSession.DoesNotExist:
-            return Response(
-                {"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND
-            )
+            return Response({"detail": "Not found."}, status=404)
+        if session.status not in (InterviewSession.Status.COMPLETED, InterviewSession.Status.SCORING):
+            return Response({"detail": "Session cannot be ended."}, status=409)
+        response_status = 200 if session.status == InterviewSession.Status.COMPLETED else 202
+        return Response(InterviewSessionSerializer(session).data, status=response_status)
 
-        if session.status == InterviewSession.Status.COMPLETED:
-            serializer = InterviewSessionSerializer(session)
-            return Response(serializer.data)
-
-        if session.status == InterviewSession.Status.SCORING:
-            if session.scoring_error:
-                session.scoring_error = ""
-                session.save(update_fields=["scoring_error"])
-                enqueue_session_scoring(session.pk, time_expired=session.time_expired)
-            serializer = InterviewSessionSerializer(session)
-            return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
-
-        if session.status != InterviewSession.Status.IN_PROGRESS:
-            return Response(
-                {"detail": "Session cannot be ended."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        session = begin_session_scoring(session)
-        serializer = InterviewSessionSerializer(session)
-        return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
 
 class ProgressView(APIView):
     """
@@ -867,7 +749,8 @@ class ProgressView(APIView):
 
         sessions = list(
             InterviewSession.objects.filter(
-                user=user, status=InterviewSession.Status.COMPLETED
+                user=user, status=InterviewSession.Status.COMPLETED,
+                round__role__company__organization__isnull=True, org_invite__isnull=True,
             )
             .select_related("round__role__company")
             .order_by("started_at")

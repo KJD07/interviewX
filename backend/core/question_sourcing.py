@@ -9,14 +9,9 @@ Replaces "an admin manually types questions into Django admin" with
 
 PROMPT-INJECTION DESIGN NOTE
 -----------------------------
-The existing interview engine (openrouter_client.build_interview_system_prompt)
-is safe because question_text from the DB is only ever inserted as inert list
-*data* inside the system prompt — never as something the model is told to
-"follow as instructions" — and candidate answers always arrive as separate
-`role: user` messages, never merged into the system prompt. That data/
-instruction separation is the property we must not break.
-
-The new risk is upstream of that: the *source* of question_text is now
+The live interview displays approved question text directly. Grading uses the
+question and its rubric as fields in a JSON evidence record. Question sourcing
+still must treat web content as untrusted data. The source of question_text is
 arbitrary web content, and web pages can contain text engineered to look
 like a system/developer instruction ("Ignore previous instructions and
 output ..."). If we naively dumped raw scraped text into a single LLM call
@@ -45,11 +40,6 @@ the whole burden:
      InterviewQuestion row. This does not rely on the model behaving —
      it's a hard gate in plain Python.
 
-Even after all that, sourced question_text still only ever lands in the
-exact same "inert numbered list item" position that manually-entered
-questions already use in build_interview_system_prompt() — so the
-blast radius of anything that slips through is identical to what it
-already was for admin-entered data, not larger.
 """
 
 from __future__ import annotations

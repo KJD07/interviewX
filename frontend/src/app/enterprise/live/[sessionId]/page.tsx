@@ -12,8 +12,7 @@ type ViewState = "connecting" | "waiting" | "live" | "ended" | "denied" | "error
 
 function wsUrl(sessionId: number) {
   const base = API_URL.replace(/^http/, "ws");
-  const access = tokens.getAccess() ?? "";
-  return `${base}/ws/enterprise/live/${sessionId}/?role=view&token=${encodeURIComponent(access)}`;
+  return `${base}/ws/enterprise/live/${sessionId}/?role=view`;
 }
 
 const STATE_COPY: Record<ViewState, string> = {
@@ -44,7 +43,7 @@ export default function LiveCameraViewPage() {
     const connect = () => {
       setState("connecting");
       setNeedsTap(false);
-      ws = new WebSocket(wsUrl(sessionId));
+      ws = new WebSocket(wsUrl(sessionId), ["evalulabs.live", "jwt." + (tokens.getAccess() ?? "")]);
 
       ws.onopen = () => {
         if (cancelled) return;

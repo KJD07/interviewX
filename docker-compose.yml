@@ -22,15 +22,7 @@ services:
       context: ./backend
     container_name: aiis_backend
     restart: unless-stopped
-    # daphne (ASGI) rather than gunicorn (WSGI) — needed so the WebSocket
-    # signaling for apps.enterprise's live-camera viewer can share the same
-    # port as normal HTTP/DRF traffic (see config/asgi.py). Single process:
-    # the in-memory channel layer (see CHANNEL_LAYERS) only relays messages
-    # within one process, and this is a low-throughput signaling channel,
-    # not a bottleneck for the pilot scale this targets — revisit with
-    # channels_redis + multiple daphne processes if that changes.
-    # Runs through the image ENTRYPOINT (docker-entrypoint.sh), which applies
-    # migrations first — so every `docker compose up --build` migrates.
+    # Daphne serves both HTTP and WebRTC signaling. Replicas share Redis.
     command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
     volumes:
       - ./backend:/app
@@ -45,6 +37,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-aiis_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiis_pass}
       REDIS_HOST: redis
+      INTERVIEW_SCORING_SYNC: "false"
       # job_sweeper (below) refreshes live jobs; requests only step in if it's down.
       JOB_SWEEPER_EXTERNAL: "true"
     depends_on:
@@ -80,9 +73,9 @@ services:
   scoring_worker:
     build:
       context: ./backend
-    container_name: aiis_scoring_worker
     restart: unless-stopped
-    command: python manage.py rqworker default --verbosity 1
+    command: ["python", "manage.py", "run_interview_workers", "--concurrency", "${INTERVIEW_SCORING_WORKERS:-8}"]
+    stop_grace_period: 45s
     volumes:
       - ./backend:/app
     env_file:
@@ -97,6 +90,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-aiis_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiis_pass}
       REDIS_HOST: redis
+      INTERVIEW_SCORING_SYNC: "false"
     depends_on:
       db:
         condition: service_healthy

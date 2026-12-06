@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 
@@ -128,9 +130,20 @@ class OrgCandidateInvite(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
+    email_available_at = models.DateTimeField(null=True, blank=True)
+    email_attempts = models.PositiveSmallIntegerField(default=0)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+    email_failed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index("organization", Lower("candidate_email"), name="org_invite_seat_lookup"),
+            models.Index(
+                fields=["email_available_at", "id"], name="org_invite_email_ready",
+                condition=Q(email_available_at__isnull=False),
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.candidate_email} → {self.round} ({self.status})"
@@ -162,6 +175,7 @@ class ProctoringEvent(models.Model):
         "interviews.InterviewSession", on_delete=models.CASCADE, related_name="proctoring_events"
     )
     event_type = models.CharField(max_length=20, choices=EventType.choices)
+    clip_pending = models.BooleanField(default=False)
     confidence = models.FloatField(
         default=0.0, help_text="Client-reported detection confidence, 0-1."
     )

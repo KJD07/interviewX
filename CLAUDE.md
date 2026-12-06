@@ -33,12 +33,12 @@ python manage.py test apps.accounts            # one app
 python manage.py test apps.accounts.tests.SubscriptionCycleTests.test_free_user_counter_resets_after_30_days  # one test
 python manage.py seed_companies                # apps/companies management command
 python manage.py seed_skills                   # apps/companies management command
-python manage.py rqworker default              # background interview-scoring worker (needs Redis)
+python manage.py run_interview_workers        # interview grading and invite delivery
 python manage.py discover_job_boards           # find Indian companies' job boards (careers/data/india_companies.json) → job_boards.json; --dry-run, --only NAME
 ```
 Test gotchas: settings default to `DEBUG=False`, which turns on `SECURE_SSL_REDIRECT` — run tests with
 `DJANGO_DEBUG=True` (or `DJANGO_SECURE_SSL_REDIRECT=False`) or API tests get 301s. The DB is Postgres
-(`POSTGRES_HOST`, default `db` = the compose service). Without Redis, interview scoring runs inline
+(`POSTGRES_HOST`, default `db` = the compose service). Without Redis, development can run scoring inline
 (`INTERVIEW_SCORING_SYNC=true` forces it).
 
 ### Frontend (Next.js, from `frontend/`)
@@ -75,9 +75,9 @@ There is no automated frontend test suite (see STATE.md "Known issues").
 - `apps/careers` (live jobs, ATS resume check, typed practice) runs its multi-step ATS check through `core/graph.py`, a tiny plain-Python graph runner (nodes return partial state, routers decided in code, `on_error` fallbacks, `max_steps`, per-run trace). The ATS graph lives in `apps/careers/graphs.py` (parse → job → keyword score → quota pre-check → optional Jev → rescore → save); `ResumeCheckView` just runs it and maps its state to a Response. Practice scoring is plain keyword scoring (`careers/practice.py`), not a graph; the per-application practice set is assembled from the company bank + skill bank + static `careers/practice_library.py` (no LLM). The optional TypeSafe Jev model (`careers/jev.py`) is used **only** for the ATS check, is off unless `TYPESAFE_API_KEY` is set, and every failure falls back to the deterministic keyword result.
 
 ### The interview loop (core of the product)
-1. `POST /api/interviews/start/` — checks plan/top-up limit via `subscriptions/plans.py`, builds a system prompt via `build_interview_system_prompt()` (per-company tone: `formal_strict` / `casual_friendly` / `aggressive`, driving the AI's persona), creates an `InterviewSession` with a randomized 45–60 min `duration_minutes`.
-2. `POST /api/interviews/<id>/chat/` — appends to `transcript` JSONField, calls `core/openrouter_client.chat_completion()`.
-3. `POST /api/interviews/<id>/end/` — moves the session to scoring and hands grading to `apps/interviews/scoring.py`: enqueued on the RQ `default` queue (the compose `scoring_worker` service) when `REDIS_URL`/`REDIS_HOST` is set, otherwise run inline. Grading runs `build_feedback_prompt()` against the full transcript to get `scores` (communication/technical/problem_solving/overall, 0–10) and `feedback`. Paid plans (`has_insights()` in plans.py) additionally get `insights` (topic breakdown + improvement areas) via `detailed=True` — free plan sessions never request this, to keep free interviews cheap. The grading rubric is deliberately strict (anchored 0–10 scale, blank/"I don't know" answers must score 0–2) — see the prompt-building functions in `core/openrouter_client.py` before changing scoring behavior.
+1. Starting a practice interview or enterprise invite snapshots approved questions and returns the server-owned opening prompt. Enterprise invites are one verified candidate per interview.
+2. The chat endpoint commits each submitted answer and its server-selected reply together. The candidate text is assessment data.
+3. Finishing an interview queues assessment in PostgreSQL. Background workers claim it, call OpenRouter with private rubric and submitted evidence, validate the result, and save it with the completion state.
 - `core/question_sourcing.py` — separate, admin-triggered pipeline (`POST .../generate-questions/`) that uses a web-search-enabled OpenRouter model to source real candidate-reported interview questions, distinct from the interview/feedback prompts above.
 
 ### Frontend: Next.js App Router
@@ -93,7 +93,6 @@ There is no automated frontend test suite (see STATE.md "Known issues").
 - Plan/limit logic must be checked in exactly one place: `apps/subscriptions/plans.py`. If you're adding a feature gated by plan tier, add the check there, not inline — and gate on `effective_plan(user)`/`effective_monthly_limit(user)`, not the raw `user.subscription_plan` field, so sponsored users are covered too.
 - `InterviewSession.round` uses `Round`, not `Company`/`Role` directly — company/role names are reached through the FK chain (`round.role.company`).
 - `Round.infer_round_type()` is a best-effort classifier used by seed commands only, based on keyword matching in the round title — not run at request time.
-- Company `tone_style` values in seed data must match the tone keys `build_interview_system_prompt()` understands (`formal_strict`, `casual_friendly`, `aggressive`); see STATE.md "Known issues" — some seeded companies currently don't match and fall back to a generic tone.
 - Production hardening (HSTS, secure cookies, SSL redirect) in `config/settings.py` is gated on `DEBUG=False` — don't test prod-only behavior with `DJANGO_DEBUG=True` set.
-- Background processes: the optional RQ interview-scoring worker (inline fallback) and the `job_sweeper` service (`manage.py sweep_jobs`), which runs the live-jobs sweep every `JOB_REFRESH_HOURS` outside the web process. The web container sets `JOB_SWEEPER_EXTERNAL=true`, so `careers/feeds.refresh_if_stale()` only sweeps on-request (on a background thread) once the feed is twice as stale — i.e. the sweeper is down or not deployed. There is no Celery/cron — everything else resembling a scheduled job (subscription renewal, monthly counter reset) must be lazy, evaluated on the next request (see `User.sync_subscription_state()`).
+- Background processes include the interview grading and invite delivery worker and the existing live-jobs sweeper. See [enterprise interview operations](docs/enterprise-interviews.md).
 - Redis, when configured, is used twice: DB 0 for RQ, DB 1 for the Django cache behind `core/read_cache.py` (hot catalog reads, versioned invalidation). Without Redis the cache is LocMem.

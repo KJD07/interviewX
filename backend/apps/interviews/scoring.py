@@ -1,97 +1,149 @@
-"""Background interview scoring (issue #60).
-
-When REDIS_URL is configured and INTERVIEW_SCORING_SYNC is not true, end-of-
-session grading runs in an RQ worker. Otherwise grading runs inline (tests and
-local dev without Redis).
-"""
+"""Durable grading queue and job leases backed by the interview database."""
 
 import logging
 import os
+from datetime import timedelta
+from uuid import uuid4
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connections, transaction
+from django.utils import timezone
 
 from .models import InterviewSession
 
 logger = logging.getLogger(__name__)
+MAX_ATTEMPTS = 3
+LEASE_DURATION = timedelta(minutes=3)
+SCORING_ERROR = "We could not generate the assessment. Please retry scoring."
 
 
-def scoring_runs_inline() -> bool:
-    if os.environ.get("INTERVIEW_SCORING_SYNC", "").lower() in ("1", "true", "yes"):
-        return True
-    return not getattr(settings, "REDIS_URL", "")
+def scoring_runs_inline():
+    override = os.environ.get("INTERVIEW_SCORING_SYNC", "").lower()
+    if override:
+        return override in ("1", "true", "yes")
+    return settings.DEBUG and not settings.REDIS_URL
 
 
-def enqueue_session_scoring(session_id: int, *, time_expired: bool = False) -> None:
+def queue_scoring(session, *, time_expired=False):
+    """Record the submission and its grading job in the caller's transaction."""
+    now = timezone.now()
+    session.status = InterviewSession.Status.SCORING
+    session.ended_at = now
+    session.time_expired = time_expired
+    session.scoring_available_at = now
+    session.save(update_fields=["status", "ended_at", "time_expired", "scoring_available_at"])
+
+
+def notify_scoring(session):
     if scoring_runs_inline():
-        run_scoring_job(session_id, time_expired=time_expired)
-        return
-
-    import django_rq
-
-    queue = django_rq.get_queue("default")
-    queue.enqueue(
-        run_scoring_job,
-        session_id,
-        time_expired=time_expired,
-        job_timeout=600,
-        result_ttl=0,
-        failure_ttl=86400,
-    )
+        run_scoring_job(session.pk)
+        session.refresh_from_db()
 
 
-def begin_session_scoring(session: InterviewSession, *, time_expired: bool = False) -> InterviewSession:
-    """Move an in-progress session to scoring and enqueue grading (idempotent)."""
+def request_scoring(session_id, user_id):
     with transaction.atomic():
-        locked = InterviewSession.objects.select_for_update().get(pk=session.pk)
-        if locked.status == InterviewSession.Status.COMPLETED:
-            return locked
-        if locked.status == InterviewSession.Status.SCORING:
-            return locked
-        if locked.status != InterviewSession.Status.IN_PROGRESS:
-            return locked
-        locked.status = InterviewSession.Status.SCORING
-        locked.scoring_error = ""
-        locked.save(update_fields=["status", "scoring_error"])
+        session = InterviewSession.objects.select_for_update().get(pk=session_id, user_id=user_id)
+        if session.status == InterviewSession.Status.IN_PROGRESS:
+            from .views import _seconds_remaining
 
-    enqueue_session_scoring(locked.pk, time_expired=time_expired)
-    locked.refresh_from_db()
-    return locked
+            queue_scoring(session, time_expired=_seconds_remaining(session) <= 0)
+        elif session.status == InterviewSession.Status.SCORING and session.scoring_error:
+            session.scoring_error = ""
+            session.scoring_attempts = 0
+            session.scoring_available_at = timezone.now()
+            session.save(update_fields=["scoring_error", "scoring_attempts", "scoring_available_at"])
+
+    if session.status == InterviewSession.Status.SCORING:
+        notify_scoring(session)
+    return session
 
 
-def run_scoring_job(session_id: int, *, time_expired: bool = False) -> None:
-    from .views import _score_and_complete_session
+def _claim(session_id):
+    now = timezone.now()
+    with transaction.atomic():
+        ready = InterviewSession.objects.select_for_update(skip_locked=True).filter(
+            status=InterviewSession.Status.SCORING, scoring_available_at__lte=now,
+        )
+        if session_id is not None:
+            ready = ready.filter(pk=session_id)
+        session = ready.order_by("scoring_available_at", "pk").only("scoring_attempts").first()
+        if session is None:
+            return None
+        if session.scoring_attempts >= MAX_ATTEMPTS:
+            session.scoring_error = SCORING_ERROR
+            session.scoring_available_at = None
+            session.scoring_claim = None
+            session.save(update_fields=["scoring_error", "scoring_available_at", "scoring_claim"])
+            return ()
+        session.scoring_attempts += 1
+        session.scoring_claim = uuid4()
+        session.scoring_available_at = now + LEASE_DURATION
+        session.save(update_fields=["scoring_attempts", "scoring_claim", "scoring_available_at"])
+        return session.pk, session.scoring_claim, session.scoring_attempts
 
+
+def run_scoring_job(session_id=None, *, time_expired=False):
+    """Grade the next job or a specific job submitted by a legacy RQ worker."""
+    from apps.enterprise.models import OrgCandidateInvite
+
+    from .views import _grade_session
+
+    claim = _claim(session_id)
+    if claim is None:
+        return False
+    if not claim:
+        return True
+    session_id, token, attempts = claim
+    claimed = InterviewSession.objects.filter(
+        pk=session_id, status=InterviewSession.Status.SCORING, scoring_claim=token,
+    )
     try:
-        session = InterviewSession.objects.get(pk=session_id)
+        session = claimed.select_related("user", "round__role__company").get()
     except InterviewSession.DoesNotExist:
-        logger.warning("Scoring job skipped — session %s not found", session_id)
-        return
+        return True
 
-    if session.status == InterviewSession.Status.COMPLETED:
-        return
-    if session.status != InterviewSession.Status.SCORING:
-        logger.info(
-            "Scoring job skipped — session %s status is %s",
-            session_id,
-            session.status,
-        )
-        return
-
+    inline = scoring_runs_inline()
+    if not inline:
+        connections.close_all()
     try:
-        result = _score_and_complete_session(session, time_expired=time_expired)
-    except Exception:
-        logger.exception("Scoring job failed for session %s", session_id)
-        InterviewSession.objects.filter(pk=session_id).update(
-            scoring_error="Scoring failed. Please try ending the interview again."
+        grade = _grade_session(session)
+    except Exception as exc:
+        logger.warning("Interview grading failed: session=%s attempt=%s error=%s", session_id, attempts, type(exc).__name__)
+        terminal = inline or attempts >= MAX_ATTEMPTS
+        claimed.update(
+            scoring_claim=None,
+            scoring_error=SCORING_ERROR if terminal else "",
+            scoring_available_at=None if terminal else timezone.now() + timedelta(seconds=5 * 2 ** (attempts - 1)),
         )
-        return
+        return True
 
-    from rest_framework.response import Response
+    with transaction.atomic():
+        completed = claimed.update(
+            **grade,
+            status=InterviewSession.Status.COMPLETED,
+            time_expired=session.time_expired or time_expired,
+            ended_at=session.ended_at or timezone.now(),
+            scoring_claim=None,
+            scoring_available_at=None,
+            scoring_error="",
+        )
+        if completed:
+            OrgCandidateInvite.objects.filter(session_id=session_id).update(status=OrgCandidateInvite.Status.COMPLETED)
+    return True
 
-    if isinstance(result, Response):
-        detail = "Scoring failed."
-        if isinstance(result.data, dict):
-            detail = str(result.data.get("detail") or detail)
-        InterviewSession.objects.filter(pk=session_id).update(scoring_error=detail[:500])
-        logger.error("Scoring job returned error for session %s: %s", session_id, detail)
+
+def expire_due_interviews():
+    now = timezone.now()
+    with transaction.atomic():
+        due_ids = list(
+            InterviewSession.objects.select_for_update(skip_locked=True)
+            .filter(status=InterviewSession.Status.IN_PROGRESS, deadline_at__lte=now)
+            .order_by("deadline_at", "pk")
+            .values_list("pk", flat=True)[:128]
+        )
+        return InterviewSession.objects.filter(pk__in=due_ids).update(
+            status=InterviewSession.Status.SCORING,
+            ended_at=now,
+            time_expired=True,
+            scoring_available_at=now,
+        )

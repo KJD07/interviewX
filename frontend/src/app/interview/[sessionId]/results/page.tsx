@@ -98,9 +98,43 @@ export default function ResultsPage() {
   const [showRealReportModal, setShowRealReportModal] = useState(false);
   const [eligibleForRealReport, setEligibleForRealReport] = useState(false);
 
+  const [retrying, setRetrying] = useState(false);
+  const [pollGeneration, setPollGeneration] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2500;
+
+    const schedulePoll = () => {
+      if (cancelled) return;
+      pollTimer = setTimeout(poll, delay + Math.random() * 1000);
+      delay = Math.min(Math.round(delay * 1.5), 15000);
+    };
+
+    const poll = async () => {
+      try {
+        const state = await interviews.status(sessionId);
+        if (cancelled) return;
+        if (state.scoring_error) {
+          setError(state.scoring_error);
+          setLoading(false);
+        } else if (state.status === "scoring") {
+          schedulePoll();
+        } else {
+          applySession(await interviews.detail(sessionId));
+        }
+      } catch (err) {
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          if (!cancelled) {
+            setError(err.detail);
+            setLoading(false);
+          }
+        } else {
+          schedulePoll();
+        }
+      }
+    };
 
     const applySession = (s: InterviewSession) => {
       if (cancelled) return;
@@ -109,42 +143,44 @@ export default function ResultsPage() {
         router.replace(`/interview/${sessionId}`);
         return;
       }
-      if (s.status === "scoring") {
+      if (s.status === "scoring" && !s.is_proctored && !s.scoring_error) {
         setLoading(true);
-        pollTimer = setTimeout(() => {
-          interviews.detail(sessionId).then(applySession).catch(() => {
-            if (!cancelled) setError("Could not load results.");
-          });
-        }, 2000);
+        schedulePoll();
         return;
       }
       setLoading(false);
-      if (s.status === "completed" && plan.hasInsights) {
+      setError(s.scoring_error ?? "");
+      if (s.status === "completed" && !s.is_proctored && plan.hasInsights) {
         const seenKey = `ix_rr_seen_${sessionId}`;
-        if (!localStorage.getItem(seenKey)) {
-          setEligibleForRealReport(true);
-        }
-      }
-      if (s.scoring_error) {
-        setError(s.scoring_error);
+        if (!localStorage.getItem(seenKey)) setEligibleForRealReport(true);
       }
     };
 
-    interviews
-      .detail(sessionId)
-      .then(applySession)
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof ApiError) setError(err.detail);
-        else setError("Could not load results.");
-        setLoading(false);
-      });
+    interviews.detail(sessionId).then(applySession).catch((err) => {
+      if (cancelled) return;
+      setError(err instanceof ApiError ? err.detail : "Could not load results.");
+      setLoading(false);
+    });
 
     return () => {
       cancelled = true;
       if (pollTimer) clearTimeout(pollTimer);
     };
-  }, [sessionId, router, plan.hasInsights]);
+  }, [sessionId, router, plan.hasInsights, pollGeneration]);
+
+  const retryScoring = async () => {
+    setRetrying(true);
+    try {
+      await interviews.end(sessionId);
+      setError("");
+      setLoading(true);
+      setPollGeneration((generation) => generation + 1);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not retry scoring.");
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Called by ReviewCard once it knows whether it will render itself.
   // If the review card is showing, the real-report modal sits out this
@@ -161,7 +197,22 @@ export default function ResultsPage() {
     setShowRealReportModal(false);
   };
 
-  if (loading || session?.status === "scoring") {
+  if (session?.is_proctored && (session.status === "scoring" || session.status === "completed")) {
+    return (
+      <ProtectedRoute>
+        <main className="min-h-screen flex items-center justify-center px-6" style={{ background: "var(--page)" }}>
+          <div className="max-w-md text-center">
+            <h1 className="text-2xl font-bold" style={{ color: "var(--ink)" }}>Interview submitted</h1>
+            <p className="mt-3 text-sm" style={{ color: "var(--ink-dim)" }}>
+              Your responses have been recorded. The hiring team will review your assessment.
+            </p>
+          </div>
+        </main>
+      </ProtectedRoute>
+    );
+  }
+
+  if (loading) {
     return (
       <ProtectedRoute>
         <div
@@ -189,6 +240,11 @@ export default function ResultsPage() {
             <p className="text-sm mb-4" style={{ color: "var(--danger)" }}>
               {error || "Session not found."}
             </p>
+            {session?.status === "scoring" && (
+              <button onClick={retryScoring} disabled={retrying} className="mr-4 text-sm hover:underline">
+                {retrying ? "Retrying…" : "Retry scoring"}
+              </button>
+            )}
             <button
               onClick={() => router.push("/dashboard")}
               className="text-sm hover:underline"

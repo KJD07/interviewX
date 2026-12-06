@@ -15,7 +15,8 @@ boto3==1.35.36
 # WebRTC signaling for apps.enterprise's superuser-opt-in live camera
 # viewer (see Organization.live_camera_enabled) — relays SDP/ICE messages
 # only, actual video never touches the backend.
-channels==4.1.0
+channels==4.3.2
+channels-redis==4.3.0
 daphne==4.1.2
 django-rq==2.10.2
 # django-rq 2.10 imports rq.Connection, which rq 2.0 removed.
