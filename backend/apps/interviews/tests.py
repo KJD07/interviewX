@@ -130,7 +130,8 @@ class EndInterviewScoringTests(TestCase):
         self.client.force_authenticate(self.user)
 
     @patch("apps.interviews.views.chat_completion")
-    def test_end_returns_completed_session_with_scores(self, mock_llm):
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=True)
+    def test_end_returns_completed_session_with_scores(self, mock_inline, mock_llm):
         mock_llm.return_value = (
             '{"communication": 6, "technical": 6, "problem_solving": 6, '
             '"overall": 6, "feedback": "Good effort."}'
@@ -154,7 +155,8 @@ class EndInterviewScoringTests(TestCase):
         self.assertEqual(self.session.scoring_available_at, available)
 
     @patch("apps.interviews.views.chat_completion", return_value="{}")
-    def test_invalid_provider_result_does_not_publish_scores(self, mock_llm):
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=True)
+    def test_invalid_provider_result_does_not_publish_scores(self, mock_inline, mock_llm):
         url = f"/api/interviews/{self.session.pk}/end/"
         self.assertEqual(self.client.post(url).status_code, 202)
         self.session.refresh_from_db()
@@ -183,6 +185,35 @@ class EndInterviewScoringTests(TestCase):
         replacement = _claim(self.session.pk)
         self.assertNotEqual(first[1], replacement[1])
         self.assertEqual(replacement[2], 2)
+
+    @patch("apps.interviews.views.chat_completion")
+    @patch("apps.interviews.scoring.threading.Thread")
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_status_poll_grades_job_no_worker_picked_up(self, mock_inline, mock_thread, mock_llm):
+        from .scoring import WORKER_GRACE, _run_scoring_job_in_thread
+
+        mock_llm.return_value = (
+            '{"communication": 6, "technical": 6, "problem_solving": 6, '
+            '"overall": 6, "feedback": "Good effort."}'
+        )
+        status_url = f"/api/interviews/{self.session.pk}/status/"
+        self.client.post(f"/api/interviews/{self.session.pk}/end/")
+
+        # Freshly queued: leave it to the worker.
+        self.assertEqual(self.client.get(status_url).data["status"], "scoring")
+        mock_thread.assert_not_called()
+
+        # Unclaimed past the grace period: the poll grades it off-request.
+        InterviewSession.objects.filter(pk=self.session.pk).update(
+            scoring_available_at=timezone.now() - WORKER_GRACE - timedelta(seconds=1),
+        )
+        self.client.get(status_url)
+        mock_thread.assert_called_once()
+        self.assertIs(mock_thread.call_args.kwargs["target"], _run_scoring_job_in_thread)
+        # A real thread has its own DB connection; keep the test's one open.
+        with patch("apps.interviews.scoring.connections"), patch("apps.interviews.scoring.close_old_connections"):
+            _run_scoring_job_in_thread(*mock_thread.call_args.kwargs["args"])
+        self.assertEqual(self.client.get(status_url).data["status"], "completed")
 
     def test_timed_out_interview_is_submitted_without_a_client(self):
         from .scoring import expire_due_interviews

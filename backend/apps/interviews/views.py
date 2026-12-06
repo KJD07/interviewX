@@ -135,6 +135,12 @@ class InterviewStatusView(APIView):
         if session is None:
             return Response({"detail": "Not found."}, status=404)
         private = session["invited"] or session["round__role__company__organization_id"]
+        if session["status"] == InterviewSession.Status.SCORING and not private:
+            from .scoring import rescue_stalled_scoring
+
+            # Practice candidates are waiting on this page; don't leave them
+            # spinning forever if no grading worker is running.
+            rescue_stalled_scoring(session_id)
         return Response({"status": session["status"], "scoring_error": "" if private else session["scoring_error"]})
 
 

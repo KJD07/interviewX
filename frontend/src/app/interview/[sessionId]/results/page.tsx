@@ -100,6 +100,17 @@ export default function ResultsPage() {
 
   const [retrying, setRetrying] = useState(false);
   const [pollGeneration, setPollGeneration] = useState(0);
+  const [slowScoring, setSlowScoring] = useState(false);
+
+  const waitingOnScores = loading && session?.status === "scoring";
+  useEffect(() => {
+    if (!waitingOnScores) {
+      setSlowScoring(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowScoring(true), 60000);
+    return () => clearTimeout(timer);
+  }, [waitingOnScores]);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,11 +230,28 @@ export default function ResultsPage() {
           className="min-h-screen flex items-center justify-center"
           style={{ background: "var(--page)" }}
         >
-          <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
-            {session?.status === "scoring"
-              ? "Generating your scores and feedback…"
-              : "Loading results…"}
-          </p>
+          <div className="max-w-sm px-6 text-center">
+            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+              {session?.status === "scoring"
+                ? "Generating your scores and feedback…"
+                : "Loading results…"}
+            </p>
+            {slowScoring && (
+              <>
+                <p className="mt-3 text-xs" style={{ color: "var(--ink-faint)" }}>
+                  This is taking longer than usual. You can keep this page open, or come back later —
+                  your scores will be on your dashboard once they&apos;re ready.
+                </p>
+                <button
+                  onClick={() => router.push("/dashboard")}
+                  className="mt-4 text-sm hover:underline"
+                  style={{ color: "var(--accent)" }}
+                >
+                  ← Dashboard
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </ProtectedRoute>
     );
