@@ -2,11 +2,12 @@
 
 import logging
 import os
+import threading
 from datetime import timedelta
 from uuid import uuid4
 
 from django.conf import settings
-from django.db import connections, transaction
+from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
 from .models import InterviewSession
@@ -14,6 +15,8 @@ from .models import InterviewSession
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 LEASE_DURATION = timedelta(minutes=3)
+# How long a ready job may sit unclaimed before a status poll grades it itself.
+WORKER_GRACE = timedelta(seconds=20)
 SCORING_ERROR = "We could not generate the assessment. Please retry scoring."
 
 
@@ -129,6 +132,41 @@ def run_scoring_job(session_id=None, *, time_expired=False):
         )
         if completed:
             OrgCandidateInvite.objects.filter(session_id=session_id).update(status=OrgCandidateInvite.Status.COMPLETED)
+    return True
+
+
+def _run_scoring_job_in_thread(session_id):
+    try:
+        run_scoring_job(session_id)
+    except Exception:
+        logger.exception("Fallback interview grading failed: session=%s", session_id)
+    finally:
+        close_old_connections()
+
+
+def rescue_stalled_scoring(session_id):
+    """Request-path fallback for when no grading worker is draining the queue.
+
+    A running worker claims a ready job within about a second (moving
+    scoring_available_at into the future), so a job that has sat ready for
+    WORKER_GRACE means nothing is grading it: the worker isn't deployed, is
+    down, or died mid-lease. Grade it off-request; _claim's row lock and lease
+    keep concurrent polls from grading it twice.
+    """
+    stalled = InterviewSession.objects.filter(
+        pk=session_id,
+        status=InterviewSession.Status.SCORING,
+        scoring_error="",
+        scoring_available_at__lte=timezone.now() - WORKER_GRACE,
+    ).exists()
+    if not stalled:
+        return False
+    if scoring_runs_inline():
+        run_scoring_job(session_id)
+    else:
+        threading.Thread(
+            target=_run_scoring_job_in_thread, args=(session_id,), name="interview-scoring-fallback", daemon=True,
+        ).start()
     return True
 
 

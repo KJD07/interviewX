@@ -1,8 +1,23 @@
 """Server-owned questions and workspace instructions for live interviews."""
 
+import re
+
 from apps.companies.models import InterviewQuestion, Round
 
 MAX_QUESTIONS = 16
+# Practice interviews: interviewer turns allowed per question before the
+# server moves on regardless of what the model picks.
+MAX_FOLLOW_UPS = 2
+MAX_CLARIFICATIONS = 3
+FALLBACK_CLARIFICATION = (
+    "Good question. Where the question doesn't say, state the assumption you'd make "
+    "and answer based on it. Take it from there whenever you're ready."
+)
+_CLARIFYING_START = re.compile(
+    r"^(sorry[, ]+)?(can|could|would|will|do|does|is|are|should|what|which|how|when|where|who|why)\b"
+    r"|^(repeat|clarify|rephrase)\b|\b(repeat the question|what do you mean|didn'?t (get|understand))\b",
+    re.IGNORECASE,
+)
 MAX_QUESTION_CHARS = 4000
 MAX_RUBRIC_CHARS = 3500
 MAX_STARTER_CODE_CHARS = 4000
@@ -99,6 +114,31 @@ def response_for_turn(turn, version):
         "finished": turn.get("finished", False),
         "version": version,
     }
+
+
+def question_thread(transcript, index):
+    """The turns that belong to question `index`: the question, the candidate's
+    turns on it, and the interviewer's follow-ups and clarifications."""
+    return [
+        turn for turn in transcript
+        if turn.get("question") == index or turn.get("for_question") == index
+    ]
+
+
+def interviewer_turn_counts(transcript, index):
+    counts = {"follow_up": 0, "clarification": 0}
+    for turn in transcript:
+        if turn.get("role") == "ai" and turn.get("for_question") == index and turn.get("kind") in counts:
+            counts[turn["kind"]] += 1
+    return counts
+
+
+def looks_like_clarifying_question(text):
+    """Offline fallback only: a short message phrased as a question about the question."""
+    text = text.strip()
+    if not text or len(text.split()) > 30:
+        return False
+    return text.endswith("?") or bool(_CLARIFYING_START.search(text))
 
 
 def legacy_question_position(plan, transcript):
