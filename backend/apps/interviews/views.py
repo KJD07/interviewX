@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 import random
 from uuid import UUID
@@ -23,14 +24,21 @@ from apps.subscriptions.plans import (
 )
 from core.openrouter_client import (
     build_feedback_prompt,
+    build_interviewer_turn_prompt,
     chat_completion,
 )
 
 from .engine import (
+    FALLBACK_CLARIFICATION,
+    MAX_CLARIFICATIONS,
+    MAX_FOLLOW_UPS,
     build_question_plan,
     current_workspace,
+    interviewer_turn_counts,
     legacy_question_position,
+    looks_like_clarifying_question,
     opening_turn,
+    question_thread,
     question_turn,
     response_for_turn,
 )
@@ -68,6 +76,13 @@ MAX_CHAT_BODY_BYTES = 384 * 1024
 # limit, the session is auto-scored and completed — same as a time-expired
 # session — so no single interview can run away in turn count.
 MAX_CHAT_TURNS = 50
+
+# Practice interviews ask the model for each interviewer turn; past this the
+# turn falls back to the server script rather than keep the candidate waiting.
+INTERVIEWER_TURN_TIMEOUT = 15
+INTERVIEWER_ACTIONS = {"clarify", "follow_up", "next"}
+
+logger = logging.getLogger(__name__)
 
 
 def _seconds_remaining(session: InterviewSession) -> float:
@@ -343,6 +358,12 @@ class StartInterviewView(APIView):
         )
 
 
+def _is_practice(session):
+    """Practice interviews get a conversational interviewer; enterprise
+    assessments keep the fixed, load-tested script."""
+    return not session.round.role.company.organization_id and not session.org_invite.exists()
+
+
 def _valid_submission_text(value, limit):
     if not isinstance(value, str) or len(value) > limit or "\x00" in value:
         return False
@@ -402,6 +423,10 @@ class ChatView(APIView):
         if not message and workspace is None:
             return Response({"detail": "Message or workspace submission is required."}, status=400)
 
+        # The model call happens before the row lock; the locked path below
+        # only uses its answer if the transcript is still the one it saw.
+        decision = self._plan_interviewer_turn(session_id, request.user, message, workspace, turn_id, expected_version)
+
         cutoff_code = None
         with transaction.atomic():
             try:
@@ -426,7 +451,9 @@ class ChatView(APIView):
                 cutoff_code = "turn_limit_reached"
                 queue_scoring(session)
             else:
-                reply = self._record_turn(session, message, workspace, turn_id)
+                if decision and decision["version"] != len(transcript):
+                    decision = None
+                reply = self._record_turn(session, message, workspace, turn_id, decision)
                 if isinstance(reply, Response):
                     return reply
                 if reply.get("finished"):
@@ -441,7 +468,88 @@ class ChatView(APIView):
             )
         return Response(reply)
 
-    def _record_turn(self, session, message, workspace, turn_id):
+    def _plan_interviewer_turn(self, session_id, user, message, workspace, turn_id, expected_version):
+        """Let the model choose a practice interview's next turn: answer a
+        clarifying question, ask a follow-up, or move on.
+
+        Returns None to keep the fixed script (enterprise interviews, drafts,
+        skips, turns the locked path will replay or reject, exhausted caps).
+        Returns {"action": None} for a practice turn the model couldn't plan,
+        so the locked path can still catch an obvious clarifying question.
+        """
+        if (workspace and workspace.get("draft")) or (workspace is None and message.casefold() in {"skip", "pass"}):
+            return None
+        session = (
+            InterviewSession.objects.select_related("round__role__company")
+            .filter(pk=session_id, user=user).first()
+        )
+        if (
+            session is None
+            or session.status != InterviewSession.Status.IN_PROGRESS
+            or not session.question_plan
+            or session.question_position >= len(session.question_plan)
+            or not _is_practice(session)
+        ):
+            return None
+        transcript = session.transcript
+        if (
+            (expected_version is not None and expected_version != len(transcript))
+            or (turn_id and any(turn.get("turn_id") == turn_id for turn in transcript))
+            or _seconds_remaining(session) <= 0
+            or sum(turn.get("role") == "user" for turn in transcript) >= MAX_CHAT_TURNS
+        ):
+            return None
+
+        index = session.question_position
+        counts = interviewer_turn_counts(transcript, index)
+        workspace_open = workspace is None and current_workspace(transcript) is not None
+        clarifications_left = MAX_CLARIFICATIONS - counts["clarification"]
+        follow_ups_left = MAX_FOLLOW_UPS - counts["follow_up"]
+        if workspace_open and clarifications_left <= 0:
+            return None
+        if follow_ups_left <= 0 and (clarifications_left <= 0 or workspace is not None):
+            return None
+
+        planned = {"version": len(transcript), "action": None}
+        latest = _format_workspace_submission(message, workspace) if workspace else message
+        round_obj = session.round
+        messages = build_interviewer_turn_prompt(
+            company_name=round_obj.role.company.name,
+            role_title=round_obj.role.title,
+            round_title=round_obj.title,
+            question=session.question_plan[index]["question_text"],
+            question_number=index + 1,
+            question_count=len(session.question_plan),
+            thread=question_thread(transcript, index) + [{"role": "user", "text": latest}],
+            follow_ups_left=follow_ups_left,
+            workspace_open=workspace_open,
+        )
+        try:
+            raw = chat_completion(messages, max_tokens=300, temperature=0.4, timeout=INTERVIEWER_TURN_TIMEOUT)
+            clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            result = json.loads(clean)
+            action = result.get("action") if isinstance(result, dict) else None
+            text = _validated_text(result.get("message"), 1200) if action != "next" else (result.get("message") or "")
+        except Exception as exc:
+            logger.warning("Interviewer turn planning failed: session=%s error=%s", session_id, type(exc).__name__)
+            return planned
+        if action not in INTERVIEWER_ACTIONS:
+            return planned
+
+        # The server, not the model, enforces what each turn may do.
+        chosen = action
+        if workspace_open:
+            action = "clarify"
+        elif action == "clarify" and (workspace is not None or clarifications_left <= 0):
+            action = "follow_up" if workspace is not None and follow_ups_left > 0 else "next"
+        if action == "follow_up" and follow_ups_left <= 0:
+            action = "next"
+        if action == "next":
+            # An overridden follow-up/clarification is a question, not an acknowledgement.
+            text = text.strip()[:300] if chosen == "next" and isinstance(text, str) else ""
+        return {**planned, "action": action, "message": text}
+
+    def _record_turn(self, session, message, workspace, turn_id, decision=None):
         transcript = session.transcript
         update_fields = ["transcript", "question_position"]
         if not session.question_plan:
@@ -463,7 +571,17 @@ class ChatView(APIView):
 
         draft = bool(workspace and workspace["draft"])
         skip = workspace is None and message.casefold() in {"skip", "pass"}
-        clarification = active_workspace is not None and workspace is None and not skip
+        action = decision.get("action") if decision else None
+        if (
+            decision and action is None and workspace is None and not skip and active_workspace is None
+            and looks_like_clarifying_question(message)
+            and interviewer_turn_counts(transcript, index)["clarification"] < MAX_CLARIFICATIONS
+        ):
+            # Practice interview, model unavailable: still don't spend a
+            # question on "can you repeat that?".
+            action, decision = "clarify", {**decision, "message": FALLBACK_CLARIFICATION}
+        clarification = workspace is None and not skip and (active_workspace is not None or action == "clarify")
+        follow_up = not draft and not skip and not clarification and action == "follow_up"
         ts = _now_iso()
         candidate_turn = {
             "role": "user",
@@ -480,11 +598,17 @@ class ChatView(APIView):
         if draft:
             interviewer_turn = {"role": "ai", "text": "Draft saved. Submit your work when you are ready.", "ts": ts}
         elif clarification:
-            if active_workspace["type"] == "system_design":
+            if action == "clarify":
+                guidance = decision["message"]
+            elif active_workspace["type"] == "system_design":
                 guidance = "Use the requirements in the question. For any unspecified scale or constraint, state a reasonable assumption and explain its impact."
             else:
                 guidance = "Use the requirements in the question. For any unspecified edge case, state your assumption in the submission."
-            interviewer_turn = {"role": "ai", "text": guidance, "ts": ts}
+            interviewer_turn = {"role": "ai", "text": guidance, "ts": ts, "kind": "clarification", "for_question": index}
+        elif follow_up:
+            interviewer_turn = {
+                "role": "ai", "text": decision["message"], "ts": ts, "kind": "follow_up", "for_question": index,
+            }
         else:
             index += 1
             session.question_position = index
@@ -495,6 +619,11 @@ class ChatView(APIView):
                     "role": "ai", "text": "That wraps up the interview. Thanks for your time today.",
                     "ts": ts, "finished": True,
                 }
+            # The closing line already ends the interview; don't prefix it.
+            finished = interviewer_turn.get("finished", False)
+            acknowledgement = decision.get("message", "") if action == "next" and not finished else ""
+            if acknowledgement:
+                interviewer_turn["text"] = f"{acknowledgement}\n\n{interviewer_turn['text']}"
 
         transcript.extend([candidate_turn, interviewer_turn])
         session.save(update_fields=update_fields)

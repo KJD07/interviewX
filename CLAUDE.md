@@ -76,7 +76,7 @@ There is no automated frontend test suite (see STATE.md "Known issues").
 
 ### The interview loop (core of the product)
 1. Starting a practice interview or enterprise invite snapshots approved questions and returns the server-owned opening prompt. Enterprise invites are one verified candidate per interview.
-2. The chat endpoint commits each submitted answer and its server-selected reply together. The candidate text is assessment data.
+2. The chat endpoint commits each submitted answer and its server-selected reply together. The candidate text is assessment data. Practice interviews (not enterprise) ask the model, before taking the row lock, whether to `clarify`, `follow_up` or go `next` (`ChatView._plan_interviewer_turn`, prompt `build_interviewer_turn_prompt`); the server still owns the question list, advancing and finishing, and caps follow-ups/clarifications per question (`MAX_FOLLOW_UPS`/`MAX_CLARIFICATIONS` in `engine.py`). If the model fails, an obvious clarifying question still doesn't spend a question. Enterprise invites keep the fixed script, with no model call per turn.
 3. Finishing an interview queues assessment in PostgreSQL. Background workers claim it, call OpenRouter with private rubric and submitted evidence, validate the result, and save it with the completion state.
 - `core/question_sourcing.py` — separate, admin-triggered pipeline (`POST .../generate-questions/`) that uses a web-search-enabled OpenRouter model to source real candidate-reported interview questions, distinct from the interview/feedback prompts above.
 

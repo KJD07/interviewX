@@ -247,6 +247,75 @@ class SessionIsReadOnlyTests(TestCase):
         self.assertEqual(session.scores, InterviewSession._meta.get_field("scores").get_default())
 
 
+class PracticeInterviewerTurnTests(TestCase):
+    """A practice round with only a couple of questions must not spend them
+    (and end the interview) on the candidate's doubts, and should probe answers."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="practice", email="practice@example.com", password="pw12345!")
+        company = Company.objects.create(name="TinyCo", tone_style="formal_strict")
+        role = Role.objects.create(company=company, title="Backend Engineer")
+        self.round = Round.objects.create(role=role, title="Tech Screen")
+        for text in ("Design a rate limiter.", "How do indexes speed up queries?"):
+            InterviewQuestion.objects.create(round=self.round, question_type="other", question_text=text)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        started = self.client.post("/api/interviews/start/", {"round_id": self.round.pk}, format="json")
+        self.assertEqual(started.status_code, 201)
+        self.session_id = started.json()["session_id"]
+        self.version = started.json()["version"]
+
+    def _say(self, message, model_reply):
+        side_effect = model_reply if isinstance(model_reply, Exception) else None
+        with patch("apps.interviews.views.chat_completion", return_value=model_reply, side_effect=side_effect) as llm:
+            res = self.client.post(
+                f"/api/interviews/{self.session_id}/chat/",
+                {"message": message, "turn_id": str(uuid4()), "expected_version": self.version},
+                format="json",
+            )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.version = res.json()["version"]
+        return res.json(), llm
+
+    def test_clarifying_question_is_answered_without_moving_on(self):
+        reply, _ = self._say("Per user or per IP?", '{"action": "clarify", "message": "Either; state your assumption."}')
+        self.assertEqual(reply["ai_message"], "Either; state your assumption.")
+        self.assertFalse(reply["finished"])
+        session = InterviewSession.objects.get(pk=self.session_id)
+        self.assertEqual(session.question_position, 0)
+        self.assertEqual(session.transcript[-2]["kind"], "clarification")
+
+    def test_follow_ups_are_capped_then_the_server_moves_on(self):
+        follow_up = '{"action": "follow_up", "message": "How would you make that atomic?"}'
+        for _ in range(2):
+            reply, _ = self._say("A token bucket in Redis.", follow_up)
+            self.assertEqual(reply["ai_message"], "How would you make that atomic?")
+        # The model asks for a third follow-up; the server's cap overrides it.
+        reply, _ = self._say("A Lua script.", follow_up)
+        self.assertEqual(reply["ai_message"], "How do indexes speed up queries?")
+
+    def test_doubts_alone_never_finish_a_short_interview(self):
+        clarify = '{"action": "clarify", "message": "Sure: design a rate limiter."}'
+        for doubt in ("Can you repeat the question?", "What do you mean?", "Sorry, which API?"):
+            reply, _ = self._say(doubt, clarify)
+            self.assertFalse(reply["finished"])
+        self.assertEqual(InterviewSession.objects.get(pk=self.session_id).status, InterviewSession.Status.IN_PROGRESS)
+
+    def test_model_outage_still_catches_a_clarifying_question(self):
+        reply, _ = self._say("Can you repeat the question?", RuntimeError("provider down"))
+        self.assertEqual(InterviewSession.objects.get(pk=self.session_id).question_position, 0)
+        self.assertFalse(reply["finished"])
+        reply, _ = self._say("I would use a sliding window counter.", RuntimeError("provider down"))
+        self.assertEqual(reply["ai_message"], "How do indexes speed up queries?")
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_last_answer_finishes_without_a_dangling_acknowledgement(self, mock_inline):
+        self._say("Token bucket.", '{"action": "next", "message": "Thanks."}')
+        reply, _ = self._say("B-trees.", '{"action": "next", "message": "Thanks, moving on."}')
+        self.assertTrue(reply["finished"])
+        self.assertEqual(reply["ai_message"], "That wraps up the interview. Thanks for your time today.")
+
+
 class EnterpriseInterviewBoundaryTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="applicant", email="applicant@example.com", is_email_verified=True)
