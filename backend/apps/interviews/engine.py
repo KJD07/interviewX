@@ -5,10 +5,20 @@ import re
 from apps.companies.models import InterviewQuestion, Round
 
 MAX_QUESTIONS = 16
-# Practice interviews: interviewer turns allowed per question before the
-# server moves on regardless of what the model picks.
+# Interviewer turns allowed per question before the server moves on
+# regardless of what the model picks (practice and enterprise alike).
 MAX_FOLLOW_UPS = 2
 MAX_CLARIFICATIONS = 3
+# What the interview page sends when the candidate stays silent for the whole
+# answer window in voice mode. The first silence on a question gets a firm
+# nudge; after MAX_NUDGES the server moves on, like a real interviewer would.
+NO_RESPONSE_MESSAGE = "(No response)"
+MAX_NUDGES = 1
+NUDGE_TEXT = (
+    "I didn't hear an answer. Take a moment if you need to, but I do need a response here. "
+    "Walk me through your thinking, even if it's incomplete."
+)
+MOVE_ON_TEXT = "We'll leave that one there and move on."
 FALLBACK_CLARIFICATION = (
     "Good question. Where the question doesn't say, state the assumption you'd make "
     "and answer based on it. Take it from there whenever you're ready."
@@ -126,7 +136,7 @@ def question_thread(transcript, index):
 
 
 def interviewer_turn_counts(transcript, index):
-    counts = {"follow_up": 0, "clarification": 0}
+    counts = {"follow_up": 0, "clarification": 0, "nudge": 0}
     for turn in transcript:
         if turn.get("role") == "ai" and turn.get("for_question") == index and turn.get("kind") in counts:
             counts[turn["kind"]] += 1

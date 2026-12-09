@@ -32,6 +32,10 @@ from .engine import (
     FALLBACK_CLARIFICATION,
     MAX_CLARIFICATIONS,
     MAX_FOLLOW_UPS,
+    MAX_NUDGES,
+    MOVE_ON_TEXT,
+    NO_RESPONSE_MESSAGE,
+    NUDGE_TEXT,
     build_question_plan,
     current_workspace,
     interviewer_turn_counts,
@@ -359,9 +363,13 @@ class StartInterviewView(APIView):
 
 
 def _is_practice(session):
-    """Practice interviews get a conversational interviewer; enterprise
-    assessments keep the fixed, load-tested script."""
+    """Practice interviews get a friendlier mock interviewer; enterprise
+    assessments get the same follow-ups in a stricter, real-interview tone."""
     return not session.round.role.company.organization_id and not session.org_invite.exists()
+
+
+def _is_no_response(message, workspace):
+    return workspace is None and message == NO_RESPONSE_MESSAGE
 
 
 def _valid_submission_text(value, limit):
@@ -469,15 +477,19 @@ class ChatView(APIView):
         return Response(reply)
 
     def _plan_interviewer_turn(self, session_id, user, message, workspace, turn_id, expected_version):
-        """Let the model choose a practice interview's next turn: answer a
-        clarifying question, ask a follow-up, or move on.
+        """Let the model choose the interview's next turn: answer a clarifying
+        question, ask a follow-up, or move on.
 
-        Returns None to keep the fixed script (enterprise interviews, drafts,
-        skips, turns the locked path will replay or reject, exhausted caps).
-        Returns {"action": None} for a practice turn the model couldn't plan,
-        so the locked path can still catch an obvious clarifying question.
+        Returns None to keep the fixed script (drafts, skips, silences, turns
+        the locked path will replay or reject, exhausted caps).
+        Returns {"action": None} for a turn the model couldn't plan, so the
+        locked path can still catch an obvious clarifying question.
         """
-        if (workspace and workspace.get("draft")) or (workspace is None and message.casefold() in {"skip", "pass"}):
+        if (
+            (workspace and workspace.get("draft"))
+            or (workspace is None and message.casefold() in {"skip", "pass"})
+            or _is_no_response(message, workspace)
+        ):
             return None
         session = (
             InterviewSession.objects.select_related("round__role__company")
@@ -488,7 +500,6 @@ class ChatView(APIView):
             or session.status != InterviewSession.Status.IN_PROGRESS
             or not session.question_plan
             or session.question_position >= len(session.question_plan)
-            or not _is_practice(session)
         ):
             return None
         transcript = session.transcript
@@ -523,6 +534,7 @@ class ChatView(APIView):
             thread=question_thread(transcript, index) + [{"role": "user", "text": latest}],
             follow_ups_left=follow_ups_left,
             workspace_open=workspace_open,
+            assessment=not _is_practice(session),
         )
         try:
             raw = chat_completion(messages, max_tokens=300, temperature=0.4, timeout=INTERVIEWER_TURN_TIMEOUT)
@@ -571,6 +583,8 @@ class ChatView(APIView):
 
         draft = bool(workspace and workspace["draft"])
         skip = workspace is None and message.casefold() in {"skip", "pass"}
+        silent = _is_no_response(message, workspace) and active_workspace is None
+        nudge = silent and interviewer_turn_counts(transcript, index)["nudge"] < MAX_NUDGES
         action = decision.get("action") if decision else None
         if (
             decision and action is None and workspace is None and not skip and active_workspace is None
@@ -580,14 +594,20 @@ class ChatView(APIView):
             # Practice interview, model unavailable: still don't spend a
             # question on "can you repeat that?".
             action, decision = "clarify", {**decision, "message": FALLBACK_CLARIFICATION}
-        clarification = workspace is None and not skip and (active_workspace is not None or action == "clarify")
-        follow_up = not draft and not skip and not clarification and action == "follow_up"
+        clarification = (
+            workspace is None and not skip and not silent
+            and (active_workspace is not None or action == "clarify")
+        )
+        follow_up = not draft and not skip and not silent and not clarification and action == "follow_up"
         ts = _now_iso()
         candidate_turn = {
             "role": "user",
             "text": _format_workspace_submission(message, workspace) if workspace else message,
             "ts": ts,
-            "kind": "draft" if draft else "clarification" if clarification else "skip" if skip else "answer",
+            "kind": (
+                "draft" if draft else "clarification" if clarification else "skip" if skip
+                else "no_response" if silent else "answer"
+            ),
             "question": index,
         }
         if workspace:
@@ -597,6 +617,8 @@ class ChatView(APIView):
 
         if draft:
             interviewer_turn = {"role": "ai", "text": "Draft saved. Submit your work when you are ready.", "ts": ts}
+        elif nudge:
+            interviewer_turn = {"role": "ai", "text": NUDGE_TEXT, "ts": ts, "kind": "nudge", "for_question": index}
         elif clarification:
             if action == "clarify":
                 guidance = decision["message"]
@@ -621,7 +643,10 @@ class ChatView(APIView):
                 }
             # The closing line already ends the interview; don't prefix it.
             finished = interviewer_turn.get("finished", False)
-            acknowledgement = decision.get("message", "") if action == "next" and not finished else ""
+            if silent:
+                acknowledgement = MOVE_ON_TEXT if not finished else ""
+            else:
+                acknowledgement = decision.get("message", "") if action == "next" and not finished else ""
             if acknowledgement:
                 interviewer_turn["text"] = f"{acknowledgement}\n\n{interviewer_turn['text']}"
 
@@ -636,7 +661,7 @@ class ChatView(APIView):
 _NON_ANSWER_PHRASES = {
     "", "i don't know", "i dont know", "idk", "no idea", "not sure",
     "skip", "pass", "next", "i have no idea", "dont know", "don't know",
-    "no clue", "no comment", "n/a", "na",
+    "no clue", "no comment", "n/a", "na", "no response",
 }
 
 
