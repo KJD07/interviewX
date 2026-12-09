@@ -346,7 +346,7 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         )
         self.start_url = f"/api/enterprise/invites/{self.invite.token}/start/"
 
-    @patch("apps.interviews.views.chat_completion")
+    @patch("apps.interviews.views.chat_completion", return_value='{"action": "next", "message": "Noted."}')
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
     def test_live_content_and_workspace_are_server_owned(self, mock_inline, mock_llm):
         started = self.client.post(self.start_url)
@@ -366,7 +366,7 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         }
         response = self.client.post(url, answer, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["ai_message"], "Write the function.")
+        self.assertEqual(response.json()["ai_message"], "Noted.\n\nWrite the function.")
         self.assertEqual(response.json()["open_workspace"]["type"], "coding")
         self.assertEqual(response.json()["open_workspace"]["starter_code"], "def answer():")
         self.assertEqual(self.client.post(url, answer, format="json").json(), response.json())
@@ -382,7 +382,39 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         self.assertEqual(final.status_code, 200)
         self.assertTrue(final.json()["finished"])
         self.assertEqual(InterviewSession.objects.get(pk=session_id).transcript[-2]["workspace"]["language"], "python")
-        mock_llm.assert_not_called()
+        # The interviewer model plans the spoken turn but never sees the private rubric.
+        self.assertTrue(mock_llm.called)
+        for call in mock_llm.call_args_list:
+            self.assertNotIn("Private rubric", str(call.args[0]))
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_enterprise_interviewer_asks_follow_ups_in_assessment_tone(self, mock_inline):
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        url = f"/api/interviews/{session_id}/chat/"
+        follow_up = '{"action": "follow_up", "message": "What was your own part in that, specifically?"}'
+        with patch("apps.interviews.views.chat_completion", return_value=follow_up) as llm:
+            reply = self.client.post(url, {"message": "We built a payments system."}, format="json").json()
+        self.assertEqual(reply["ai_message"], "What was your own part in that, specifically?")
+        self.assertIn("real", llm.call_args.args[0][0]["content"])
+        self.assertIn("screening", llm.call_args.args[0][0]["content"])
+        session = InterviewSession.objects.get(pk=session_id)
+        self.assertEqual(session.question_position, 0)
+        self.assertEqual(session.transcript[-1]["kind"], "follow_up")
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_silence_gets_one_nudge_then_moves_on_without_a_model_call(self, mock_inline):
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        url = f"/api/interviews/{session_id}/chat/"
+        with patch("apps.interviews.views.chat_completion") as llm:
+            first = self.client.post(url, {"message": "(No response)"}, format="json").json()
+            self.assertIn("I didn't hear an answer", first["ai_message"])
+            self.assertEqual(InterviewSession.objects.get(pk=session_id).question_position, 0)
+            second = self.client.post(url, {"message": "(No response)"}, format="json").json()
+        llm.assert_not_called()
+        self.assertEqual(second["ai_message"], "We'll leave that one there and move on.\n\nWrite the function.")
+        session = InterviewSession.objects.get(pk=session_id)
+        self.assertEqual(session.question_position, 1)
+        self.assertEqual([t.get("kind") for t in session.transcript if t["role"] == "user"], ["no_response"] * 2)
 
     def test_invitation_requires_verified_email_and_candidate_cannot_read_grade(self):
         self.user.is_email_verified = False

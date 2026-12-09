@@ -65,3 +65,60 @@ class GraphRunnerTests(SimpleTestCase):
         bad = Graph("bad").node("a", lambda s: None).route("a", lambda s: "nope")
         with self.assertRaises(GraphError):
             bad.run()
+
+
+class ResendEmailBackendTests(SimpleTestCase):
+    """Failed sends must surface Resend's own reason, not just the class name."""
+
+    def _send(self, response=None, error=None, fail_silently=False):
+        from unittest import mock
+
+        from django.core.mail import EmailMessage
+
+        from .resend_email_backend import ResendEmailBackend
+
+        msg = EmailMessage("Subject", "Body", "EvaluLabs <a@example.com>", ["to@example.com"])
+        with self.settings(RESEND_API_KEY="re_test"), mock.patch(
+            "core.resend_email_backend.requests.post",
+            return_value=response, side_effect=error,
+        ):
+            return ResendEmailBackend(fail_silently=fail_silently).send_messages([msg])
+
+    def _response(self, status_code, text):
+        import requests
+
+        response = requests.Response()
+        response.status_code = status_code
+        response._content = text.encode()
+        response.reason = "Forbidden"
+        return response
+
+    def test_rejected_send_raises_and_logs_resend_reason(self):
+        from .resend_email_backend import ResendSendError
+
+        body = '{"statusCode":403,"name":"validation_error","message":"The example.com domain is not verified."}'
+        with self.assertLogs("core.resend_email_backend", "ERROR") as logs:
+            with self.assertRaises(ResendSendError) as ctx:
+                self._send(self._response(403, body))
+        self.assertIn("HTTP 403", str(ctx.exception))
+        self.assertIn("domain is not verified", str(ctx.exception))
+        self.assertIn("domain is not verified", logs.output[0])
+
+    def test_network_error_is_described(self):
+        import requests
+
+        from .resend_email_backend import ResendSendError
+
+        with self.assertLogs("core.resend_email_backend", "ERROR"):
+            with self.assertRaises(ResendSendError) as ctx:
+                self._send(error=requests.ConnectTimeout("timed out"))
+        self.assertIn("ConnectTimeout: timed out", str(ctx.exception))
+
+    def test_fail_silently_logs_without_raising(self):
+        with self.assertLogs("core.resend_email_backend", "ERROR") as logs:
+            sent = self._send(self._response(422, '{"message":"Invalid `to` field."}'), fail_silently=True)
+        self.assertEqual(sent, 0)
+        self.assertIn("Invalid `to` field.", logs.output[0])
+
+    def test_success_counts_message(self):
+        self.assertEqual(self._send(self._response(200, '{"id":"abc"}')), 1)

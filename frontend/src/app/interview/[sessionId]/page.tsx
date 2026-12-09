@@ -10,6 +10,8 @@ import CodeWorkspace from "@/components/interview/CodeWorkspace";
 import SystemDesignWorkspace from "@/components/interview/SystemDesignWorkspace";
 import { useProctoring } from "@/hooks/useProctoring";
 import { useLiveCameraPublisher } from "@/hooks/useLiveCameraPublisher";
+import MicCheck, { MicProblemCard } from "@/components/interview/MicCheck";
+import { MicProblem, openMicrophone, speechServiceProblem } from "@/lib/micCheck";
 import icon from "@/app/icon.png";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -326,8 +328,12 @@ function EndModal({
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 const SILENCE_MS = 2000; // pause length that triggers auto-send in voice mode
-const INITIAL_WAIT_MS = 5000; // max wait for the user to start speaking on the very first turn
-const SUBSEQUENT_WAIT_MS = 5000; // max wait for the user to start speaking on every turn after that
+// How long the mic waits for the candidate to START speaking before telling
+// the server they stayed silent. The server answers the first silence on a
+// question with a nudge and only moves on after the second, so this is
+// thinking time, not a cutoff.
+const INITIAL_WAIT_MS = 15000; // very first turn
+const SUBSEQUENT_WAIT_MS = 12000; // every turn after the candidate has spoken once
 const NO_RESPONSE_MESSAGE = "(No response)";
 
 export default function InterviewPage() {
@@ -397,6 +403,9 @@ export default function InterviewPage() {
   const [interimText, setInterimText] = useState("");
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState("");
+  // Why the mic stopped working mid-interview (our site, the browser or the
+  // candidate's computer), diagnosed after the speech recognizer fails.
+  const [micProblem, setMicProblem] = useState<MicProblem | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -836,12 +845,28 @@ export default function InterviewPage() {
     };
 
     recognition.onerror = (e: Event) => {
-      const err = (e as unknown as { error?: string }).error;
-      if (err === "not-allowed" || err === "service-not-allowed") {
-        setVoiceError("Microphone access denied. Please allow mic access to use voice mode.");
+      const err = (e as unknown as { error?: string }).error ?? "";
+      if (["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(err)) {
+        // The mic can't hear the candidate. Stop voice mode *before* the
+        // wait timer reports a silence, so a broken mic never skips a
+        // question, then work out whose problem it is.
         shouldListenRef.current = false;
-        setVoiceMode(false);
+        micMutedRef.current = true;
         clearInitialWaitTimer();
+        clearSilenceTimer();
+        setVoiceMode(false);
+        setVoiceError("Voice answers stopped. You can keep going by typing.");
+        const known = speechServiceProblem(err);
+        if (known) {
+          setMicProblem(known);
+        } else {
+          openMicrophone().then(({ stream, problem }) => {
+            stream?.getTracks().forEach((t) => t.stop());
+            // The mic itself opens fine, so the browser's speech service is
+            // what refused.
+            setMicProblem(problem ?? speechServiceProblem("service-not-allowed"));
+          });
+        }
       } else if (err === "no-speech") {
         // Harmless — just restart if we still want to be listening; our own
         // initial-wait timer (not this browser event) governs the cutoff.
@@ -910,6 +935,7 @@ export default function InterviewPage() {
     } else {
       // Turning ON
       setVoiceError("");
+      setMicProblem(null);
       setVoiceMode(true);
       shouldListenRef.current = true;
       if (!sending && !aiTyping && !isAiSpeaking && !timeUp) {
@@ -1293,6 +1319,7 @@ export default function InterviewPage() {
                 interview ends automatically — so make sure you&apos;re ready before
                 continuing.
               </p>
+              {voiceMode && <MicCheck />}
               <button
                 onClick={enterFullscreen}
                 className="w-full py-3.5 rounded-full text-sm font-semibold transition-opacity"
@@ -1591,6 +1618,11 @@ export default function InterviewPage() {
             style={{ background: "rgba(239,68,68,0.1)", color: "var(--danger)" }}
           >
             {voiceError}
+          </div>
+        )}
+        {micProblem && (
+          <div className="px-4 py-2 shrink-0 max-w-2xl w-full mx-auto">
+            <MicProblemCard problem={micProblem} />
           </div>
         )}
 

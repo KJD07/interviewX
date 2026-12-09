@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from asgiref.sync import async_to_sync
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -407,3 +408,77 @@ class TalentSearchTests(TestCase):
         self.assertEqual(self._search(description="python").status_code, 400)
         res = self._search(description="We are a friendly team that values kindness and growth. " * 3)
         self.assertEqual(res.status_code, 400)
+
+
+@override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
+class LiveCameraSignalingTests(TransactionTestCase):
+    """The viewer's one-off viewer-join is lost if the candidate's socket isn't
+    connected yet, so the publisher announces itself on connect."""
+
+    def setUp(self):
+        self.recruiter = User.objects.create_user(username="watcher", email="watcher@acme.test", password="pw12345!")
+        self.candidate = User.objects.create_user(username="cand", email="cand@acme.test", password="pw12345!")
+        org = Organization.objects.create(
+            name="Acme Live", contact_email="live@acme.test", candidate_quota=5,
+            contract_ends=timezone.now() + timedelta(days=30), live_camera_enabled=True,
+        )
+        OrganizationMember.objects.create(organization=org, user=self.recruiter, role=OrganizationMember.Role.RECRUITER)
+        company = Company.objects.create(name="Acme Live", kind=Company.Kind.ENTERPRISE, organization=org)
+        rnd = Round.objects.create(role=Role.objects.create(company=company, title="SWE"), title="Screen")
+        self.session = InterviewSession.objects.create(
+            user=self.candidate, round=rnd, status=InterviewSession.Status.IN_PROGRESS,
+        )
+        OrgCandidateInvite.objects.create(
+            organization=org, round=rnd, candidate_email="cand@acme.test",
+            expires_at=timezone.now() + timedelta(days=7), session=self.session,
+            status=OrgCandidateInvite.Status.STARTED,
+        )
+
+    def _socket(self, user, role):
+        from channels.testing import WebsocketCommunicator
+
+        from .consumers import LiveCameraConsumer
+
+        comm = WebsocketCommunicator(
+            LiveCameraConsumer.as_asgi(),
+            f"/ws/enterprise/live/{self.session.id}/?role={role}",
+            subprotocols=["evalulabs.live", "jwt.x"],
+        )
+        comm.scope["url_route"] = {"kwargs": {"session_id": str(self.session.id)}}
+        comm.scope["user"] = user
+        return comm
+
+    def test_publisher_ready_reaches_a_viewer_who_joined_first(self):
+        async def run():
+            viewer = self._socket(self.recruiter, "view")
+            connected, _ = await viewer.connect()
+            self.assertTrue(connected)
+            await viewer.send_json_to({"type": "viewer-join"})  # nobody to hear it yet
+
+            publisher = self._socket(self.candidate, "publish")
+            connected, _ = await publisher.connect()
+            self.assertTrue(connected)
+            self.assertTrue(await publisher.receive_nothing())
+            await publisher.send_json_to({"type": "publisher-ready"})
+            self.assertEqual(await viewer.receive_json_from(), {"type": "publisher-ready"})
+
+            # The viewer asks again, and this time the candidate gets it.
+            await viewer.send_json_to({"type": "viewer-join"})
+            self.assertEqual(await publisher.receive_json_from(), {"type": "viewer-join"})
+            await viewer.disconnect()
+            await publisher.disconnect()
+
+        async_to_sync(run)()
+
+    def test_viewer_cannot_send_publisher_ready(self):
+        async def run():
+            publisher = self._socket(self.candidate, "publish")
+            await publisher.connect()
+            viewer = self._socket(self.recruiter, "view")
+            await viewer.connect()
+            await viewer.send_json_to({"type": "publisher-ready"})
+            self.assertTrue(await publisher.receive_nothing())
+            await viewer.disconnect()
+            await publisher.disconnect()
+
+        async_to_sync(run)()

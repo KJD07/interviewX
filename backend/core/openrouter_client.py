@@ -81,11 +81,14 @@ def build_interviewer_turn_prompt(
     thread: list[dict],
     follow_ups_left: int,
     workspace_open: bool,
+    assessment: bool = False,
 ) -> list[dict[str, str]]:
     """Ask the model what the interviewer does next on the current question.
 
     The server owns the question list, when to advance, and when the interview
     ends; the model only picks clarify / follow_up / next and words the reply.
+    `assessment` is a real enterprise screening rather than a mock interview:
+    same actions, stricter tone, and probing by default.
     """
     if workspace_open:
         allowed = (
@@ -103,8 +106,18 @@ def build_interviewer_turn_prompt(
   The message is ONE short, neutral acknowledgement of their answer (no praise inflation, no score,
   no question, and don't say what comes next). The server adds the next step automatically."""
 
-    system = f"""You are Alex, a friendly but rigorous interviewer running a mock "{round_title}" interview \
-for the {role_title} role at {company_name}. You are on question {question_number} of {question_count}.
+    if assessment:
+        persona = f"""You are Alex, a professional, demanding interviewer running a real "{round_title}" screening \
+interview for the {role_title} role at {company_name}. Candidates are being assessed for an actual job, so \
+hold them to the standard of a real interview: probe vague or rehearsed answers, ask for concrete specifics \
+(numbers, trade-offs, their own contribution), and press when an answer dodges the question. Stay polite and \
+neutral; never coach, hint at the answer, or reassure. Prefer "follow_up" over "next" while the answer is \
+thin and follow-ups remain. You are on question {question_number} of {question_count}."""
+    else:
+        persona = f"""You are Alex, a friendly but rigorous interviewer running a mock "{round_title}" interview \
+for the {role_title} role at {company_name}. You are on question {question_number} of {question_count}."""
+
+    system = f"""{persona}
 
 The current question (fixed; do not change or replace it):
 <question>

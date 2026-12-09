@@ -55,7 +55,7 @@ export const candidateTour: TourDef = {
       route: "/companies",
       demo: "voice",
       title: "Answer by speaking",
-      body: "Interviews start in voice mode: the interviewer reads each question out loud and you answer by talking. Tap the mic, answer, then pause for 2 seconds and it sends. Prefer typing? Switch off Answer by voice. Coding and system-design rounds open an editor or whiteboard instead.",
+      body: "Interviews start in voice mode: the interviewer reads each question out loud and you answer by talking. Before you start, Test your microphone: if it doesn't work, we tell you whether it's your browser, your computer or us. Answer, then pause for 2 seconds and it sends. Prefer typing? Switch off Answer by voice. Coding and system-design rounds open an editor or whiteboard instead.",
     },
     {
       id: "results",

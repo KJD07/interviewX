@@ -8,23 +8,16 @@
 // that case.
 //
 // Deliberately lightweight even when enabled: this only opens one small
-// WebSocket to wait for a viewer. No video encoding/streaming happens (no
-// RTCPeerConnection, no addTrack) until a viewer actually joins and asks
-// for an offer — so an org whose live view nobody is watching pays no
+// WebSocket to wait for a viewer, announcing itself with "publisher-ready"
+// so a viewer who was already waiting asks again. No video encoding/
+// streaming happens (no RTCPeerConnection, no addTrack) until a viewer
+// actually joins and asks for an offer — so an org whose live view nobody is watching pays no
 // meaningful CPU/network cost beyond that idle socket.
 "use client";
 
 import { useEffect, useRef } from "react";
-import { tokens } from "@/lib/api";
 import type { InterviewSession } from "@/lib/api";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
-
-function wsUrl(sessionId: number, role: "publish" | "view") {
-  const base = API_URL.replace(/^http/, "ws");
-  return `${base}/ws/enterprise/live/${sessionId}/?role=${role}`;
-}
+import { ICE_SERVERS, LIVE_RECONNECT_MS, WS_FORBIDDEN, WS_UNAUTHENTICATED, openLiveSocket } from "@/lib/liveCamera";
 
 export function useLiveCameraPublisher(session: InterviewSession | null, stream: MediaStream | null) {
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -35,17 +28,45 @@ export function useLiveCameraPublisher(session: InterviewSession | null, stream:
 
     let cancelled = false;
     let ws: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshedForAuth = false;
 
     const cleanupPeer = () => {
       pcRef.current?.close();
       pcRef.current = null;
     };
 
-    const connect = () => {
-      ws = new WebSocket(wsUrl(session!.id, "publish"), ["evalulabs.live", "jwt." + (tokens.getAccess() ?? "")]);
+    const connect = async (refreshToken = false) => {
+      const socket = await openLiveSocket(session!.id, "publish", refreshToken);
+      if (cancelled) {
+        socket.close();
+        return;
+      }
+      ws = socket;
 
-      ws.onmessage = async (evt) => {
-        if (cancelled || !ws) return;
+      // A viewer may already be waiting (they opened the page before the
+      // candidate's camera came on, or before this socket reconnected) —
+      // their one-off viewer-join went to nobody, so tell them to ask again.
+      socket.onopen = () => {
+        refreshedForAuth = false;
+        socket.send(JSON.stringify({ type: "publisher-ready" }));
+      };
+
+      // Keep the publisher reachable for the whole interview: reconnect on
+      // any drop (network blip, backend restart), refreshing the access
+      // token once if that's why it was refused.
+      socket.onclose = (evt) => {
+        if (cancelled || ws !== socket) return;
+        cleanupPeer();
+        if (evt.code === WS_FORBIDDEN) return;
+        const refresh = evt.code === WS_UNAUTHENTICATED;
+        if (refresh && refreshedForAuth) return;
+        refreshedForAuth = refresh;
+        retryTimer = setTimeout(() => connect(refresh), LIVE_RECONNECT_MS);
+      };
+
+      socket.onmessage = async (evt) => {
+        if (cancelled || ws !== socket) return;
         const msg = JSON.parse(evt.data);
 
         if (msg.type === "view-left") {
@@ -74,11 +95,11 @@ export function useLiveCameraPublisher(session: InterviewSession | null, stream:
           pcRef.current = pc;
           stream!.getTracks().forEach((track) => pc.addTrack(track, stream!));
           pc.onicecandidate = (e) => {
-            if (e.candidate) ws?.send(JSON.stringify({ type: "ice-candidate", candidate: e.candidate }));
+            if (e.candidate) socket.send(JSON.stringify({ type: "ice-candidate", candidate: e.candidate }));
           };
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          ws.send(JSON.stringify({ type: "offer", sdp: offer }));
+          socket.send(JSON.stringify({ type: "offer", sdp: offer }));
         }
       };
     };
@@ -87,6 +108,7 @@ export function useLiveCameraPublisher(session: InterviewSession | null, stream:
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
       cleanupPeer();
     };

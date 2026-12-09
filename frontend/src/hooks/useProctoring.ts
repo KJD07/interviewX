@@ -12,6 +12,13 @@ import { interviews, InterviewSession, ProctoringEventType } from "@/lib/api";
 const RECORD_MS = 15_000; // 15s clip captured from the moment a violation is flagged
 const FACE_CHECK_INTERVAL_MS = 2000;
 const FACE_CONFIRM_STREAK = 3; // require 3 consecutive same-count checks before flagging
+// The tiny detector's defaults (input 416, score >= 0.5) lose a real face as
+// soon as it is a little small or dim in a 640x480 webcam frame, which flagged
+// "no face" with the candidate sitting right there. Counting faces stays
+// strict (so a poster or shadow isn't a second person), but "no face" is only
+// concluded after a second, more sensitive pass also finds nothing.
+const FACE_STRICT = { inputSize: 416, scoreThreshold: 0.5 };
+const FACE_LENIENT = { inputSize: 608, scoreThreshold: 0.35 };
 const DEVTOOLS_CHECK_INTERVAL_MS = 2000;
 const DEVTOOLS_THRESHOLD_PX = 160;
 const PHONE_CHECK_INTERVAL_MS = 2000;
@@ -258,8 +265,11 @@ export function useProctoring(session: InterviewSession | null) {
         const video = videoRef.current;
         if (!video || video.readyState < 2) return;
         try {
-          const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions());
-          const count = detections.length;
+          let count = (await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions(FACE_STRICT))).length;
+          if (count === 0) {
+            const lenient = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions(FACE_LENIENT));
+            count = Math.min(lenient.length, 1);
+          }
           const streak = faceStreakRef.current;
           if (count === streak.count) {
             streak.streak += 1;
