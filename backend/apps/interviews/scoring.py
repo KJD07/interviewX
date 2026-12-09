@@ -27,14 +27,15 @@ def scoring_runs_inline():
     return settings.DEBUG and not settings.REDIS_URL
 
 
-def queue_scoring(session, *, time_expired=False):
+def queue_scoring(session, *, reason):
     """Record the submission and its grading job in the caller's transaction."""
     now = timezone.now()
     session.status = InterviewSession.Status.SCORING
     session.ended_at = now
-    session.time_expired = time_expired
+    session.end_reason = reason
+    session.time_expired = reason == InterviewSession.EndReason.TIME_EXPIRED
     session.scoring_available_at = now
-    session.save(update_fields=["status", "ended_at", "time_expired", "scoring_available_at"])
+    session.save(update_fields=["status", "ended_at", "end_reason", "time_expired", "scoring_available_at"])
 
 
 def notify_scoring(session):
@@ -43,13 +44,15 @@ def notify_scoring(session):
         session.refresh_from_db()
 
 
-def request_scoring(session_id, user_id):
+def request_scoring(session_id, user_id, *, reason=InterviewSession.EndReason.CANDIDATE_ENDED):
     with transaction.atomic():
         session = InterviewSession.objects.select_for_update().get(pk=session_id, user_id=user_id)
         if session.status == InterviewSession.Status.IN_PROGRESS:
             from .views import _seconds_remaining
 
-            queue_scoring(session, time_expired=_seconds_remaining(session) <= 0)
+            if _seconds_remaining(session) <= 0:
+                reason = InterviewSession.EndReason.TIME_EXPIRED
+            queue_scoring(session, reason=reason)
         elif session.status == InterviewSession.Status.SCORING and session.scoring_error:
             session.scoring_error = ""
             session.scoring_attempts = 0
@@ -182,6 +185,7 @@ def expire_due_interviews():
         return InterviewSession.objects.filter(pk__in=due_ids).update(
             status=InterviewSession.Status.SCORING,
             ended_at=now,
+            end_reason=InterviewSession.EndReason.TIME_EXPIRED,
             time_expired=True,
             scoring_available_at=now,
         )

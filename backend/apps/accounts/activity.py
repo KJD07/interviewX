@@ -1,8 +1,10 @@
 """First-party activity with a small, validated event vocabulary."""
 
 import logging
+from uuid import NAMESPACE_URL, uuid5
 
 from django.db import DatabaseError, transaction
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -53,9 +55,15 @@ class RecordActivityView(APIView):
         event.is_valid(raise_exception=True)
         if not request.user.is_staff:
             data = event.validated_data
+            occurred_at = timezone.now()
+            event_id = data["id"]
+            if data["kind"] == "page_view":
+                # Keep the first visit to each section per user per product day.
+                day = timezone.localdate(occurred_at)
+                event_id = uuid5(NAMESPACE_URL, f"evalulabs.com/activity/page/{day}/{data['name']}")
             UserActivity.objects.get_or_create(
-                user=request.user, event_id=data["id"],
-                defaults={"kind": data["kind"], "name": data["name"]},
+                user=request.user, event_id=event_id,
+                defaults={"kind": data["kind"], "name": data["name"], "occurred_at": occurred_at},
             )
         return Response(status=204)
 

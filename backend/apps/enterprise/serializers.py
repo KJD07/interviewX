@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.companies.models import InterviewQuestion, Role, Round
+from apps.interviews.models import InterviewSession
 
 from .models import Organization, OrgCandidateInvite, ProctoringEvent, EnterpriseLead
 
@@ -45,7 +46,7 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     # trusting invite.status alone, since invite.status only ever transitions
     # pending -> started (see OrgInviteStartView) and started -> completed is
     # driven by the linked InterviewSession's own status instead (see
-    # apps.interviews.views._score_and_complete_session).
+    # apps.interviews.scoring).
     candidate_status = serializers.SerializerMethodField()
     # Only populated once the linked session has actually been scored.
     scores = serializers.SerializerMethodField()
@@ -57,27 +58,39 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     insights = serializers.SerializerMethodField()
     scoring_error = serializers.SerializerMethodField()
     email_delivery = serializers.SerializerMethodField()
+    end_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = OrgCandidateInvite
         fields = [
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery",
+            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery",
+            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason",
         ]
 
     def get_candidate_status(self, obj):
         if obj.status == OrgCandidateInvite.Status.PENDING:
-            return "pending"
+            return "expired" if obj.is_expired else "pending"
         if obj.status == OrgCandidateInvite.Status.EXPIRED:
             return "expired"
         if obj.session_id and obj.session.status == "in_progress":
             return "live"
         return "finished"
+
+    def get_end_reason(self, obj):
+        if not obj.session_id or obj.session.status == InterviewSession.Status.IN_PROGRESS:
+            return None
+        if obj.session.end_reason:
+            return obj.session.get_end_reason_display()
+        if obj.session.time_expired:
+            return InterviewSession.EndReason.TIME_EXPIRED.label
+        if obj.session.status == InterviewSession.Status.ABANDONED:
+            return "Interview abandoned"
+        return None
 
     def get_scores(self, obj):
         if obj.session_id and obj.session.status == "completed":

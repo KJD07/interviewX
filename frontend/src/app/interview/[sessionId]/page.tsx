@@ -5,7 +5,7 @@ import { useRouter, useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { interviews, ApiError } from "@/lib/api";
-import type { InterviewSession, WorkspacePayload } from "@/lib/api";
+import type { BrowserInterviewEndReason, InterviewSession, WorkspacePayload } from "@/lib/api";
 import CodeWorkspace from "@/components/interview/CodeWorkspace";
 import SystemDesignWorkspace from "@/components/interview/SystemDesignWorkspace";
 import { useProctoring } from "@/hooks/useProctoring";
@@ -22,6 +22,11 @@ interface Message {
   ts: string;
   workspace?: WorkspacePayload;
 }
+
+const EXIT_WARNINGS = {
+  fullscreen_exit: "You exited full-screen mode.",
+  tab_hidden: "Your window was minimized or you switched tabs.",
+} as const;
 
 // The AI's signal to show a workspace — no `content` yet, just what kind and
 // (for coding) which language, until the candidate actually submits.
@@ -1064,11 +1069,11 @@ export default function InterviewPage() {
   // Wrapped in a ref so the event listeners below (registered once) always call
   // the latest version without needing to re-subscribe on every render.
   const autoEndInterview = useCallback(
-    async (reason: string) => {
+    async (reason: BrowserInterviewEndReason, message: string) => {
       if (autoExitHandledRef.current || timeUpHandledRef.current) return;
       autoExitHandledRef.current = true;
 
-      setAutoExitReason(reason);
+      setAutoExitReason(message);
       setShowEndModal(false);
       setEnding(true);
       shouldListenRef.current = false;
@@ -1076,7 +1081,7 @@ export default function InterviewPage() {
       window.speechSynthesis?.cancel();
 
       try {
-        await interviews.end(sessionId);
+        await interviews.end(sessionId, reason);
         const { trackEvent } = await import("@/lib/posthog");
         trackEvent("interview_completed", { session_id: sessionId, auto: true });
       } catch {
@@ -1098,6 +1103,7 @@ export default function InterviewPage() {
   useEffect(() => {
     if (proctoringLimitReached) {
       autoEndInterviewRef.current(
+        "proctoring_limit",
         "Repeated suspicious activity was detected and this interview was ended automatically."
       );
     }
@@ -1111,6 +1117,7 @@ export default function InterviewPage() {
   useEffect(() => {
     if (proctoringBlocked) {
       autoEndInterviewRef.current(
+        "camera_required",
         proctoringBlockedReason || "Camera access is required for this proctored interview."
       );
     }
@@ -1138,8 +1145,9 @@ export default function InterviewPage() {
   // Escape / alt-tab before a credit gets burned.
   const GRACE_PERIOD_SECONDS = 10;
   const beginExitWarning = useCallback(
-    (reason: string) => {
+    (cause: keyof typeof EXIT_WARNINGS) => {
       if (ending || autoExitHandledRef.current || exitWarningTimeoutRef.current) return;
+      const reason = EXIT_WARNINGS[cause];
 
       // Cumulative strikes persist across refreshes (sessionStorage), so
       // repeatedly exiting full-screen and refreshing to reset the "one free
@@ -1151,6 +1159,7 @@ export default function InterviewPage() {
       if (strikes > MAX_EXIT_STRIKES) {
         sessionStorage.removeItem(exitPendingKey);
         autoEndInterviewRef.current(
+          cause,
           `${reason} This happened multiple times, so the interview was automatically ended.`
         );
         return;
@@ -1172,6 +1181,7 @@ export default function InterviewPage() {
       exitWarningTimeoutRef.current = setTimeout(() => {
         cancelExitWarning();
         autoEndInterviewRef.current(
+          cause,
           `${reason} You didn't return in time, so the interview was automatically ended.`
         );
       }, GRACE_PERIOD_SECONDS * 1000);
@@ -1191,6 +1201,7 @@ export default function InterviewPage() {
     if (pendingReason) {
       sessionStorage.removeItem(exitPendingKey);
       autoEndInterviewRef.current(
+        pendingReason === EXIT_WARNINGS.fullscreen_exit ? "fullscreen_exit" : "tab_hidden",
         `${pendingReason} You didn't return in time, so the interview was automatically ended.`
       );
     }
@@ -1209,7 +1220,7 @@ export default function InterviewPage() {
         return;
       }
       if (hasEnteredFullscreenRef.current && !ending && !autoExitHandledRef.current) {
-        beginExitWarning("You exited full-screen mode.");
+        beginExitWarning("fullscreen_exit");
       }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
@@ -1234,7 +1245,7 @@ export default function InterviewPage() {
         return;
       }
       if (hasEnteredFullscreenRef.current && !ending && !autoExitHandledRef.current) {
-        beginExitWarning("Your window was minimized or you switched tabs.");
+        beginExitWarning("tab_hidden");
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);

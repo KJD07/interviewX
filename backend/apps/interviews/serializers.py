@@ -11,6 +11,18 @@ MAX_QUESTIONS_PER_ROUND = 10
 MAX_QUESTION_LENGTH = 1000
 
 
+class EndInterviewInput(serializers.Serializer):
+    reason = serializers.ChoiceField(
+        choices=(
+            InterviewSession.EndReason.FULLSCREEN_EXIT,
+            InterviewSession.EndReason.TAB_HIDDEN,
+            InterviewSession.EndReason.CAMERA_REQUIRED,
+            InterviewSession.EndReason.PROCTORING_LIMIT,
+        ),
+        default=InterviewSession.EndReason.CANDIDATE_ENDED,
+    )
+
+
 class InterviewSessionSerializer(serializers.ModelSerializer):
     user = serializers.PrimaryKeyRelatedField(read_only=True)
     company_name = serializers.CharField(source="round.role.company.name", read_only=True)

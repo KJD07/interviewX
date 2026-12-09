@@ -754,6 +754,8 @@ export type ProgressResponse = ProgressResponseFree | ProgressResponseDetailed;
 
 // ── Interview endpoints ───────────────────────────────────────────────────────
 
+export type BrowserInterviewEndReason = "fullscreen_exit" | "tab_hidden" | "camera_required" | "proctoring_limit";
+
 export const interviews = {
   list: () => request<InterviewSession[]>("/api/interviews/"),
   detail: (id: number) => request<InterviewSession>(`/api/interviews/${id}/`),
@@ -782,8 +784,11 @@ export const interviews = {
       }
     ),
 
-  end: (sessionId: number) =>
-    request<InterviewSession>(`/api/interviews/${sessionId}/end/`, { method: "POST" }),
+  end: (sessionId: number, reason?: BrowserInterviewEndReason) =>
+    request<InterviewSession>(`/api/interviews/${sessionId}/end/`, {
+      method: "POST",
+      body: reason ? JSON.stringify({ reason }) : undefined,
+    }),
 
   // Enterprise-only: reports a flagged proctoring moment (and optionally a
   // short clip) for an org-invite session. The backend 404s this for any
@@ -947,13 +952,14 @@ export interface OrgCandidateInvite {
   feedback: string | null;
   scoring_error?: string;
   email_delivery?: "pending" | "sent" | "failed" | null;
+  end_reason: string | null;
   insights: InterviewInsights | null;
   session: number | null;
   created_at: string;
   expires_at: string;
 }
 
-export interface TalentCandidate {
+interface TalentProfile {
   id: number;
   name: string;
   headline: string;
@@ -961,12 +967,19 @@ export interface TalentCandidate {
   experience_years: number | null;
   current_role: string;
   education: string;
+  contact: { email: string; phone: string; linkedin_url: string; github_url: string; portfolio_url: string };
+  updated_at: string;
+}
+
+export interface TalentSuggestion extends TalentProfile {
+  skills: string[];
+}
+
+export interface TalentCandidate extends TalentProfile {
   score: number; // 0–100 ATS fit against the pasted JD
   matched_skills: string[];
   missing_skills: string[];
   breakdown: { key: string; label: string; score: number; weight: number }[];
-  contact: { email: string; phone: string; linkedin_url: string; github_url: string; portfolio_url: string };
-  updated_at: string;
 }
 
 export interface TalentSearchResult {
@@ -987,6 +1000,8 @@ export const organizations = {
       method: "POST",
       body: JSON.stringify({ description, title, limit }),
     }),
+  talentSuggestions: (signal?: AbortSignal) =>
+    request<{ results: TalentSuggestion[] }>("/api/enterprise/talent-search/", { signal }),
 
   // Bypasses the shared request() wrapper: it always sets
   // Content-Type: application/json, which breaks a multipart file upload

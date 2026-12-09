@@ -141,11 +141,13 @@ class EndInterviewScoringTests(TestCase):
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
         self.assertEqual(self.session.scores.get("overall"), 6)
+        self.assertEqual(self.session.end_reason, InterviewSession.EndReason.CANDIDATE_ENDED)
 
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
     def test_end_durably_queues_once(self, mock_inline):
         url = f"/api/interviews/{self.session.pk}/end/"
-        self.assertEqual(self.client.post(url).status_code, 202)
+        self.assertEqual(self.client.post(url, {"reason": "time_expired"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"reason": "camera_required"}, format="json").status_code, 202)
         self.session.refresh_from_db()
         available = self.session.scoring_available_at
         self.assertIsNotNone(available)
@@ -153,6 +155,7 @@ class EndInterviewScoringTests(TestCase):
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
         self.assertEqual(self.session.scoring_available_at, available)
+        self.assertEqual(self.session.end_reason, InterviewSession.EndReason.CAMERA_REQUIRED)
 
     @patch("apps.interviews.views.chat_completion", return_value="{}")
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=True)
@@ -222,6 +225,7 @@ class EndInterviewScoringTests(TestCase):
         self.assertEqual(expire_due_interviews(), 1)
         self.session.refresh_from_db()
         self.assertTrue(self.session.time_expired)
+        self.assertEqual(self.session.end_reason, InterviewSession.EndReason.TIME_EXPIRED)
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
 
 

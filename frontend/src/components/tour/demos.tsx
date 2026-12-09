@@ -444,6 +444,10 @@ function EnterpriseReportDemo() {
         </span>
       </div>
       <div className="px-3.5 space-y-1">
+        <div className="flex gap-2 pb-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+          <Pill tone="plain">Stage · All stages</Pill>
+          <Pill tone="plain">Sort by · Newest first</Pill>
+        </div>
         {rows.map((row, i) => (
           <div key={row.email}>
             <div
@@ -464,7 +468,10 @@ function EnterpriseReportDemo() {
               )}
             </div>
             {i === 0 && open && (
-              <motion.div {...fade} className="grid grid-cols-[1fr_1fr] gap-3 px-3 py-1">
+              <motion.div {...fade} className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-1 px-3 py-1">
+                <p className="col-span-2 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold">Reason for ending the interview</span> · All interview questions completed
+                </p>
                 <div className="space-y-0.5">
                   {([["Communication", 8.2], ["Technical", 7.6], ["Problem solving", 7.4]] as [string, number][]).map(([l, v], j) => (
                     <div key={l}>
@@ -519,6 +526,16 @@ function TalentDemo() {
         <span className="mt-2 inline-block rounded-full px-3 py-1.5 text-[10.5px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
           {phase === 1 ? "Finding candidates…" : "Find top candidates"}
         </span>
+        {phase < 2 && (
+          <div className="mt-2 text-[11px]" style={{ color: "var(--ink-dim)" }}>
+            <p className="font-semibold" style={{ color: "var(--ink)" }}>Suggested profiles</p>
+            {results.slice(0, 2).map(([name, role]) => (
+              <p key={name} className="mt-1 rounded-[9px] px-2.5 py-1" style={{ border: "1px solid var(--border)" }}>
+                {name} · {role}
+              </p>
+            ))}
+          </div>
+        )}
         {phase === 2 && (
           <motion.ol {...fade} className="mt-2 space-y-1.5">
             {results.map(([name, role, score, skills], i) => (
