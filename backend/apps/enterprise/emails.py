@@ -36,9 +36,16 @@ def send_candidate_invite_email(invite) -> bool:
             recipient_list=[invite.candidate_email],
             fail_silently=False,
         )
+        logger.info("Sent invite email: invite=%s via %s", invite.pk, settings.EMAIL_BACKEND)
         return True
     except Exception as exc:
-        logger.warning("Invite delivery failed: invite=%s error=%s", invite.pk, type(exc).__name__)
+        # Log the provider's own reason (e.g. Resend's "domain is not
+        # verified", an SMTP timeout), not just the exception class.
+        logger.warning(
+            "Invite delivery failed: invite=%s attempt=%s backend=%s error=%s: %s",
+            invite.pk, invite.email_attempts, settings.EMAIL_BACKEND,
+            type(exc).__name__, str(exc)[:500],
+        )
         return False
 
 
