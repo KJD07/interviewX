@@ -25,7 +25,9 @@ from .models import OrgCandidateInvite, OrganizationMember
 
 MAX_SIGNAL_MESSAGE_BYTES = 64 * 1024
 ALLOWED_SIGNALS = {
-    "publish": {"offer", "ice-candidate"},
+    # publisher-ready: the candidate's socket (re)connected, so a viewer
+    # already waiting should send viewer-join again.
+    "publish": {"offer", "ice-candidate", "publisher-ready"},
     "view": {"answer", "ice-candidate", "viewer-join"},
 }
 

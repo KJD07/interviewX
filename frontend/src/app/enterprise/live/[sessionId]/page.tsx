@@ -3,24 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
-import { tokens } from "@/lib/api";
+import { ICE_SERVERS, LIVE_RECONNECT_MS, WS_FORBIDDEN, WS_UNAUTHENTICATED, openLiveSocket } from "@/lib/liveCamera";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
+type ViewState = "connecting" | "waiting" | "live" | "offline" | "unreachable" | "denied" | "error";
 
-type ViewState = "connecting" | "waiting" | "live" | "ended" | "denied" | "error";
-
-function wsUrl(sessionId: number) {
-  const base = API_URL.replace(/^http/, "ws");
-  return `${base}/ws/enterprise/live/${sessionId}/?role=view`;
-}
+// Re-asks for an offer this many times after a peer connection fails before
+// leaving the "unreachable" message up.
+const MAX_ICE_RETRIES = 3;
 
 const STATE_COPY: Record<ViewState, string> = {
   connecting: "Connecting…",
   waiting: "Waiting for the candidate's camera to come online…",
   live: "Live",
-  ended: "This live view has ended.",
-  denied: "You don't have permission to watch this session, or live viewing isn't enabled for this org.",
+  offline: "The candidate's camera went offline. The view resumes if it reconnects.",
+  unreachable: "Couldn't reach the candidate's camera from this network. Retrying…",
+  denied: "This session isn't live, or you don't have permission to watch it (live viewing must be enabled for your org).",
   error: "Couldn't connect. Retrying…",
 };
 
@@ -39,39 +36,66 @@ export default function LiveCameraViewPage() {
     let cancelled = false;
     let ws: WebSocket | null = null;
     let pc: RTCPeerConnection | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshedForAuth = false;
+    let iceRetries = 0;
 
-    const connect = () => {
-      setState("connecting");
-      setNeedsTap(false);
-      ws = new WebSocket(wsUrl(sessionId), ["evalulabs.live", "jwt." + (tokens.getAccess() ?? "")]);
+    const closePeer = () => {
+      pc?.close();
+      pc = null;
+    };
 
-      ws.onopen = () => {
+    const askForOffer = () => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "viewer-join" }));
+    };
+
+    const connect = async (refreshToken = false) => {
+      const socket = await openLiveSocket(sessionId, "view", refreshToken);
+      if (cancelled) {
+        socket.close();
+        return;
+      }
+      ws = socket;
+
+      socket.onopen = () => {
         if (cancelled) return;
+        refreshedForAuth = false;
         setState("waiting");
-        ws?.send(JSON.stringify({ type: "viewer-join" }));
+        askForOffer();
       };
 
-      ws.onclose = (evt) => {
-        if (cancelled) return;
-        if (evt.code === 4401 || evt.code === 4403) {
+      // Reconnect on any drop. An expired access token gets one refresh;
+      // a refusal after that (or a 4403) means no access, so stop.
+      socket.onclose = (evt) => {
+        if (cancelled || ws !== socket) return;
+        closePeer();
+        if (evt.code === WS_FORBIDDEN || (evt.code === WS_UNAUTHENTICATED && refreshedForAuth)) {
           setState("denied");
           return;
         }
-        setState((s) => (s === "live" ? "ended" : s));
+        const refresh = evt.code === WS_UNAUTHENTICATED;
+        refreshedForAuth = refresh;
+        if (!refresh) setState("error");
+        retryTimer = setTimeout(() => connect(refresh), LIVE_RECONNECT_MS);
       };
 
-      ws.onerror = () => {
-        if (!cancelled) setState("error");
-      };
-
-      ws.onmessage = async (msgEvt) => {
-        if (cancelled) return;
+      socket.onmessage = async (msgEvt) => {
+        if (cancelled || ws !== socket) return;
         const msg = JSON.parse(msgEvt.data);
 
+        // The candidate's side (re)connected after we joined — our earlier
+        // viewer-join went nowhere, so ask again.
+        if (msg.type === "publisher-ready") {
+          closePeer();
+          iceRetries = 0;
+          setState("waiting");
+          askForOffer();
+          return;
+        }
+
         if (msg.type === "publish-left") {
-          pc?.close();
-          pc = null;
-          setState("ended");
+          closePeer();
+          setState("offline");
           return;
         }
 
@@ -85,9 +109,10 @@ export default function LiveCameraViewPage() {
         }
 
         if (msg.type === "offer") {
-          pc?.close();
-          pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-          pc.ontrack = (e) => {
+          closePeer();
+          const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+          pc = peer;
+          peer.ontrack = (e) => {
             const video = videoRef.current;
             if (video) {
               video.srcObject = e.streams[0];
@@ -95,23 +120,42 @@ export default function LiveCameraViewPage() {
             }
             setState("live");
           };
-          pc.onicecandidate = (e) => {
-            if (e.candidate) ws?.send(JSON.stringify({ type: "ice-candidate", candidate: e.candidate }));
+          // ontrack fires before the media path exists; if ICE can't find a
+          // route (strict NATs with no TURN relay) the video stays black, so
+          // say so and ask for a fresh offer a few times.
+          peer.onconnectionstatechange = () => {
+            if (pc !== peer) return;
+            if (peer.connectionState === "connected") {
+              iceRetries = 0;
+            } else if (peer.connectionState === "failed") {
+              closePeer();
+              setState("unreachable");
+              if (iceRetries < MAX_ICE_RETRIES) {
+                iceRetries += 1;
+                retryTimer = setTimeout(askForOffer, LIVE_RECONNECT_MS);
+              }
+            }
           };
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          ws?.send(JSON.stringify({ type: "answer", sdp: answer }));
+          peer.onicecandidate = (e) => {
+            if (e.candidate) socket.send(JSON.stringify({ type: "ice-candidate", candidate: e.candidate }));
+          };
+          await peer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          socket.send(JSON.stringify({ type: "answer", sdp: answer }));
         }
       };
     };
 
+    setState("connecting");
+    setNeedsTap(false);
     connect();
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
-      pc?.close();
+      closePeer();
     };
   }, [sessionId]);
 

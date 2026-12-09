@@ -334,7 +334,26 @@ export interface RealInterviewReport extends RealInterviewReportPayload {
 let isRefreshing = false;
 let refreshQueue: Array<(token: string) => void> = [];
 
-async function refreshAccessToken(): Promise<string | null> {
+// One refresh at a time: refresh tokens may rotate, so two concurrent refreshes
+// with the same token would get the second one blacklisted.
+let inflightRefresh: Promise<string | null> | null = null;
+
+function refreshAccessToken(): Promise<string | null> {
+  if (!inflightRefresh) {
+    inflightRefresh = doRefreshAccessToken().finally(() => {
+      inflightRefresh = null;
+    });
+  }
+  return inflightRefresh;
+}
+
+// For callers outside the fetch wrapper (the live-camera WebSocket) that need
+// a new access token after the server rejected the old one.
+export function getFreshAccessToken(): Promise<string | null> {
+  return refreshAccessToken().catch(() => null);
+}
+
+async function doRefreshAccessToken(): Promise<string | null> {
   const refresh = tokens.getRefresh();
   if (!refresh) return null;
 
