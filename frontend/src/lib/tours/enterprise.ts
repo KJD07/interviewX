@@ -5,7 +5,7 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 2,
+  version: 3,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
   paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
@@ -89,9 +89,9 @@ export const enterpriseTour: TourDef = {
       target: "ent-candidates",
       placement: "bottom",
       demo: "ent-report",
-      since: 2,
+      since: 3,
       title: "Track interviews and reports",
-      body: "Interviews lists every invite and its status: pending, live or finished. Open a finished one for its scored report and proctoring flags such as tab switches or looking away. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+      body: "Filter invites by stage and sort them by role or score. Open a finished interview to see why it ended, its assessment and proctoring flags. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
     },
     {
       id: "invite-link",
@@ -108,8 +108,9 @@ export const enterpriseTour: TourDef = {
       target: "ent-talent",
       placement: "bottom",
       demo: "talent",
+      since: 3,
       title: "Find candidates",
-      body: "Paste a job description and get EvaluLabs candidates ranked by how well their resume fits: skills, experience, job title and education, with their contact details.",
+      body: "Browse suggested profiles when you open Find candidates. Paste a job description to rank candidates by how well their skills and experience fit the role.",
     },
     {
       id: "help",

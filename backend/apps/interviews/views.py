@@ -48,6 +48,7 @@ from .engine import (
 )
 from .models import InterviewSession, RealInterviewReport
 from .serializers import (
+    EndInterviewInput,
     InterviewSessionListSerializer,
     InterviewSessionSerializer,
     RealInterviewReportSerializer,
@@ -454,10 +455,10 @@ class ChatView(APIView):
 
             if _seconds_remaining(session) <= 0:
                 cutoff_code = "time_expired"
-                queue_scoring(session, time_expired=True)
+                queue_scoring(session, reason=InterviewSession.EndReason.TIME_EXPIRED)
             elif sum(turn.get("role") == "user" for turn in transcript) >= MAX_CHAT_TURNS:
                 cutoff_code = "turn_limit_reached"
-                queue_scoring(session)
+                queue_scoring(session, reason=InterviewSession.EndReason.TURN_LIMIT)
             else:
                 if decision and decision["version"] != len(transcript):
                     decision = None
@@ -465,7 +466,7 @@ class ChatView(APIView):
                 if isinstance(reply, Response):
                     return reply
                 if reply.get("finished"):
-                    queue_scoring(session)
+                    queue_scoring(session, reason=InterviewSession.EndReason.QUESTIONS_COMPLETED)
 
         if cutoff_code or reply.get("finished"):
             notify_scoring(session)
@@ -878,8 +879,10 @@ class EndInterviewView(APIView):
     def post(self, request, session_id):
         from .scoring import request_scoring
 
+        serializer = EndInterviewInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
         try:
-            session = request_scoring(session_id, request.user.pk)
+            session = request_scoring(session_id, request.user.pk, reason=serializer.validated_data["reason"])
         except InterviewSession.DoesNotExist:
             return Response({"detail": "Not found."}, status=404)
         if session.status not in (InterviewSession.Status.COMPLETED, InterviewSession.Status.SCORING):

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth.models import Group, Permission
@@ -58,6 +59,27 @@ class AdminInsightsTests(TestCase):
         event.update(id=str(uuid4()), name="/enterprise/invite/secret")
         self.assertEqual(self.client.post(self.ingest, event, format="json").status_code, 400)
         self.assertEqual(UserActivity.objects.count(), 1)
+
+    def test_repeated_navigation_writes_once_per_section_per_day(self):
+        self.client.force_authenticate(self.member)
+        now = timezone.now()
+
+        def record(kind, name):
+            response = self.client.post(self.ingest, {"id": str(uuid4()), "kind": kind, "name": name}, format="json")
+            self.assertEqual(response.status_code, 204)
+
+        with patch("apps.accounts.activity.timezone.now", return_value=now):
+            record("page_view", "jobs")
+            record("page_view", "jobs")
+            record("page_view", "profile")
+            record("feature", "checkout_started")
+            record("feature", "checkout_started")
+        with patch("apps.accounts.activity.timezone.now", return_value=now + timedelta(days=1)):
+            record("page_view", "jobs")
+
+        self.assertEqual(UserActivity.objects.filter(kind="page_view", name="jobs").count(), 2)
+        self.assertEqual(UserActivity.objects.filter(kind="page_view", name="profile").count(), 1)
+        self.assertEqual(UserActivity.objects.filter(kind="feature").count(), 2)
 
     def test_activity_metrics_merge_sources_and_keep_prior_period(self):
         earlier = timezone.now() - timedelta(days=9)

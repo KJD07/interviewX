@@ -15,6 +15,16 @@ class InterviewSession(models.Model):
         COMPLETED = "completed", "Completed"
         ABANDONED = "abandoned", "Abandoned"
 
+    class EndReason(models.TextChoices):
+        QUESTIONS_COMPLETED = "questions_completed", "All interview questions completed"
+        CANDIDATE_ENDED = "candidate_ended", "Ended by the candidate"
+        TIME_EXPIRED = "time_expired", "Time limit reached"
+        TURN_LIMIT = "turn_limit", "Interview response limit reached"
+        FULLSCREEN_EXIT = "fullscreen_exit", "Full-screen session interrupted (browser reported)"
+        TAB_HIDDEN = "tab_hidden", "Tab switched or window minimized (browser reported)"
+        CAMERA_REQUIRED = "camera_required", "Required camera access unavailable (browser reported)"
+        PROCTORING_LIMIT = "proctoring_limit", "Proctoring warning limit reached (browser reported)"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -49,6 +59,7 @@ class InterviewSession(models.Model):
     started_at = models.DateTimeField(auto_now_add=True)
     deadline_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=24, choices=EndReason.choices, blank=True, default="")
     # Set when the interview is auto-ended because the time limit was hit.
     time_expired = models.BooleanField(default=False)
     # Populated when background scoring fails; user can retry POST .../end/.

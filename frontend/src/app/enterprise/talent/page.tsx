@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
 import { organizations, ApiError } from "@/lib/api";
-import type { TalentCandidate, TalentSearchResult } from "@/lib/api";
+import type { TalentCandidate, TalentSearchResult, TalentSuggestion } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
 
 const field = { borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" } as const;
@@ -36,8 +36,11 @@ function years(y: number | null) {
   return y < 1 ? "Fresher" : `${y % 1 === 0 ? y : y.toFixed(1)} yrs exp`;
 }
 
-function CandidateCard({ c, rank }: { c: TalentCandidate; rank: number }) {
-  const tone = scoreTone(c.score);
+function CandidateCard({ c, rank }: { c: TalentCandidate | TalentSuggestion; rank?: number }) {
+  const score = "score" in c ? c.score : null;
+  const tone = scoreTone(score ?? 0);
+  const skills = "matched_skills" in c ? c.matched_skills : c.skills;
+  const missingSkills = "missing_skills" in c ? c.missing_skills : [];
   const meta = [c.location, years(c.experience_years)].filter(Boolean).join(" · ");
   const links = [
     c.contact.linkedin_url && { href: c.contact.linkedin_url, label: "LinkedIn" },
@@ -48,17 +51,19 @@ function CandidateCard({ c, rank }: { c: TalentCandidate; rank: number }) {
   return (
     <li className="rounded-[16px] p-4 sm:p-5" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}>
       <div className="flex items-start gap-4">
-        <div
-          className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[12px]"
-          style={{ background: tone.bg, color: tone.fg }}
-          title="Fit against your job description (0–100)"
-        >
-          <span className="font-display text-xl font-bold leading-none tabular-nums">{c.score}</span>
-          <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.1em]">fit</span>
-        </div>
+        {score !== null && (
+          <div
+            className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[12px]"
+            style={{ background: tone.bg, color: tone.fg }}
+            title="Fit against your job description (0–100)"
+          >
+            <span className="font-display text-xl font-bold leading-none tabular-nums">{score}</span>
+            <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.1em]">fit</span>
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>#{rank}</span>
+            {rank !== undefined && <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>#{rank}</span>}
             <h3 className="font-display text-lg font-semibold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>{c.name}</h3>
           </div>
           {(c.headline || c.current_role) && (
@@ -67,15 +72,15 @@ function CandidateCard({ c, rank }: { c: TalentCandidate; rank: number }) {
           {meta && <p className="mt-0.5 text-xs" style={{ color: "var(--ink-faint)" }}>{meta}</p>}
           {c.education && <p className="mt-0.5 text-xs" style={{ color: "var(--ink-faint)" }}>{c.education}</p>}
 
-          {c.matched_skills.length > 0 && (
+          {skills.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {c.matched_skills.map((s) => <Chip key={s}>{s}</Chip>)}
+              {skills.map((s) => <Chip key={s}>{s}</Chip>)}
             </div>
           )}
-          {c.missing_skills.length > 0 && (
+          {missingSkills.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-xs" style={{ color: "var(--ink-faint)" }}>Missing:</span>
-              {c.missing_skills.map((s) => <Chip key={s} muted>{s}</Chip>)}
+              {missingSkills.map((s) => <Chip key={s} muted>{s}</Chip>)}
             </div>
           )}
 
@@ -107,6 +112,20 @@ function TalentSearch() {
   const [error, setError] = useState("");
   const [notMember, setNotMember] = useState(false);
   const [result, setResult] = useState<TalentSearchResult | null>(null);
+  const [suggestions, setSuggestions] = useState<TalentSuggestion[] | null>(null);
+  const [suggestionsError, setSuggestionsError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    organizations.talentSuggestions(controller.signal).then(({ results }) => {
+      setSuggestions(results);
+    }).catch((err) => {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && err.status === 404) setNotMember(true);
+      else setSuggestionsError(err instanceof ApiError ? err.detail : "Could not load suggested profiles.");
+    });
+    return () => controller.abort();
+  }, []);
 
   const search = async () => {
     setBusy(true);
@@ -187,6 +206,30 @@ function TalentSearch() {
         </div>
         {error && <p className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
       </div>
+
+      {!result && (
+        <section className="mt-8" aria-live="polite">
+          <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
+            Suggested profiles
+          </h2>
+          {suggestionsError ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--danger)" }}>{suggestionsError}</p>
+          ) : suggestions === null ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>Loading suggested profiles…</p>
+          ) : suggestions.length === 0 ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>No suggested profiles yet.</p>
+          ) : (
+            <>
+              <p className="mb-3 mt-1 text-sm" style={{ color: "var(--ink-dim)" }}>
+                Candidates with detailed profiles who are visible to recruiters.
+              </p>
+              <ul className="grid gap-3 md:grid-cols-2">
+                {suggestions.map((candidate) => <CandidateCard key={candidate.id} c={candidate} />)}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       {result && (
         <section className="mt-8" aria-live="polite">

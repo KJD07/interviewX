@@ -11,6 +11,7 @@ from django.http import HttpResponse
 from django.utils import timezone
 from openpyxl import Workbook
 from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -528,22 +529,25 @@ TALENT_JD_MAX_CHARS = 20000
 
 
 class TalentSearchView(APIView):
-    """POST /api/enterprise/talent-search/ {title?, description} — the org's
-    recruiters paste a JD and get the best-fitting EvaluLabs candidates, ranked
-    by apps.careers.talent. Searches every candidate profile except ones staff
-    hid in admin (open_to_recruiters). 404 for non-members, 403 once the org's contract lapses."""
+    """GET suggests profiles before search. POST ranks candidates against a job description."""
 
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "enterprise_talent_search"
 
-    def post(self, request):
-        membership = _get_membership(request.user)
+    def _check_access(self, user):
+        membership = _get_membership(user)
         if membership is None:
-            return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
+            raise NotFound("Not a member of any organization.")
         if not membership.organization.is_covered:
-            return Response({"detail": "Your organization's contract has ended. Contact us to renew."},
-                            status=status.HTTP_403_FORBIDDEN)
+            raise PermissionDenied("Your organization's contract has ended. Contact us to renew.")
+
+    def get(self, request):
+        self._check_access(request.user)
+        return Response({"results": talent.suggestions(exclude_user=request.user)})
+
+    def post(self, request):
+        self._check_access(request.user)
         title = str(request.data.get("title") or "")[:200]
         description = str(request.data.get("description") or "")
         if len(description.strip()) < 50:

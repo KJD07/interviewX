@@ -145,6 +145,31 @@ class OrgDashboardActivityTests(TestCase):
         self.assertEqual(res.status_code, 404)
         self.assertNotIn("invite_series", res.json())
 
+    def test_invite_list_reports_stage_and_reason_before_scoring_finishes(self):
+        self._invite("pending@acme.test")
+        self._invite("expired@acme.test", expires_at=timezone.now() - timedelta(days=1))
+        live = InterviewSession.objects.create(user=self.user, round=self.round)
+        self._invite("live@acme.test", session=live, status=OrgCandidateInvite.Status.STARTED)
+        scoring = InterviewSession.objects.create(
+            user=self.user, round=self.round, status=InterviewSession.Status.SCORING,
+            end_reason=InterviewSession.EndReason.QUESTIONS_COMPLETED, ended_at=timezone.now(),
+        )
+        self._invite("scoring@acme.test", session=scoring, status=OrgCandidateInvite.Status.STARTED)
+        legacy = InterviewSession.objects.create(
+            user=self.user, round=self.round, status=InterviewSession.Status.COMPLETED, time_expired=True,
+        )
+        self._invite("timeout@acme.test", session=legacy, status=OrgCandidateInvite.Status.COMPLETED)
+
+        res = self.client.get("/api/enterprise/invites/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual({row["candidate_email"]: (row["candidate_status"], row["end_reason"]) for row in res.json()}, {
+            "pending@acme.test": ("pending", None),
+            "expired@acme.test": ("expired", None),
+            "live@acme.test": ("live", None),
+            "scoring@acme.test": ("finished", "All interview questions completed"),
+            "timeout@acme.test": ("finished", "Time limit reached"),
+        })
+
     def test_invite_dashboard_counts_use_candidate_status(self):
         pending = self._invite("pending@acme.test")
         expired = self._invite(
@@ -400,9 +425,23 @@ class TalentSearchTests(TestCase):
         c.force_authenticate(outsider)
         self.assertEqual(c.post("/api/enterprise/talent-search/", {"description": self.JD}, format="json")
                          .status_code, 404)
+        self.assertEqual(c.get("/api/enterprise/talent-search/").status_code, 404)
         self.org.contract_ends = timezone.now() - timedelta(days=1)
         self.org.save()
         self.assertEqual(self._search().status_code, 403)
+        self.assertEqual(self.client.get("/api/enterprise/talent-search/").status_code, 403)
+
+    def test_suggestions_rank_visible_profiles_without_assigning_a_fit_score(self):
+        from apps.careers.models import CandidateProfile
+
+        CandidateProfile.objects.create(user=self.recruiter, full_name="Recruiter", skills=["Python"])
+        response = self.client.get("/api/enterprise/talent-search/")
+        self.assertEqual(response.status_code, 200, response.data)
+        results = response.data["results"]
+        self.assertEqual(results[0]["id"], self.strong.id)
+        self.assertEqual({row["id"] for row in results}, {self.strong.id, self.partial.id, self.unrelated.id})
+        self.assertNotIn("score", results[0])
+        self.assertIn("Django", results[0]["skills"])
 
     def test_rejects_short_or_skill_less_descriptions(self):
         self.assertEqual(self._search(description="python").status_code, 400)

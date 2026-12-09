@@ -607,6 +607,14 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
   return (
     <div className="px-4 pb-5 pt-1">
       <div className="rounded-xl p-4 space-y-4" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+        {invite.candidate_status === "finished" && (
+          <dl>
+            <dt className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
+              Reason for ending the interview
+            </dt>
+            <dd className="text-sm" style={{ color: "var(--ink)" }}>{invite.end_reason ?? "Not recorded"}</dd>
+          </dl>
+        )}
         {scoreEntries.length > 0 ? (
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
@@ -711,9 +719,26 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
   );
 }
 
+type InterviewStage = "all" | OrgCandidateInvite["candidate_status"];
+type InterviewSort = "recent" | "role" | "score-desc" | "score-asc";
+
 function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean }) {
+  const [stage, setStage] = useState<InterviewStage>("all");
+  const [sort, setSort] = useState<InterviewSort>("recent");
+  const visibleInvites = useMemo(() => {
+    const filtered = stage === "all" ? invites : invites.filter((invite) => invite.candidate_status === stage);
+    if (sort === "recent") return filtered;
+    if (sort === "role") return [...filtered].sort((a, b) => a.role_title.localeCompare(b.role_title));
+    return [...filtered].sort((a, b) => {
+      const first = a.scores?.overall;
+      const second = b.scores?.overall;
+      if (first == null) return second == null ? 0 : 1;
+      if (second == null) return -1;
+      return sort === "score-desc" ? second - first : first - second;
+    });
+  }, [invites, stage, sort]);
   const search = useSearchAndPaginate(
-    invites,
+    visibleInvites,
     (inv) => `${inv.candidate_email} ${inv.role_title} ${inv.round_title} ${inv.candidate_status}`
   );
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -749,15 +774,46 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
         <>
           <input
             type="text"
+            aria-label="Search invited candidates"
             value={search.query}
             onChange={(e) => search.setQuery(e.target.value)}
             placeholder="Search by candidate, role, or round…"
             className="w-full rounded-full px-4 py-2.5 text-sm mb-4 outline-none"
             style={{ background: "var(--surface-alt)", border: "1px solid var(--border-mid)", color: "var(--ink)" }}
           />
+          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
+              Stage
+              <select
+                value={stage}
+                onChange={(e) => { setStage(e.target.value as InterviewStage); search.setPage(1); }}
+                className="rounded-lg border px-2.5 py-1.5"
+                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+              >
+                <option value="all">All stages</option>
+                {Object.entries(STATUS_STYLE).map(([value, { label }]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
+              Sort by
+              <select
+                value={sort}
+                onChange={(e) => { setSort(e.target.value as InterviewSort); search.setPage(1); }}
+                className="rounded-lg border px-2.5 py-1.5"
+                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+              >
+                <option value="recent">Newest first</option>
+                <option value="role">Role (A–Z)</option>
+                <option value="score-desc">Score (highest first)</option>
+                <option value="score-asc">Score (lowest first)</option>
+              </select>
+            </label>
+          </div>
 
           {search.results.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No candidates match &quot;{search.query}&quot;.</p>
+            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No candidates match the current filters.</p>
           ) : (
             <div className="hidden md:block rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--border-mid)" }}>
               <div
