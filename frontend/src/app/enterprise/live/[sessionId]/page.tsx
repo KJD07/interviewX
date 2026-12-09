@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import { ICE_SERVERS, LIVE_RECONNECT_MS, WS_FORBIDDEN, WS_UNAUTHENTICATED, openLiveSocket } from "@/lib/liveCamera";
@@ -161,9 +162,16 @@ export default function LiveCameraViewPage() {
 
   return (
     <ProtectedRoute>
-      <AppShell>
+      <AppShell enterprise>
         <div className="min-h-screen" style={{ background: "var(--page)" }}>
           <main className="max-w-3xl mx-auto px-6 py-10 fade-up">
+            <Link
+              href="/enterprise/interviews"
+              className="inline-flex items-center gap-1 text-xs font-medium mb-4 hover:opacity-70"
+              style={{ color: "var(--ink-dim)" }}
+            >
+              ← Back to interviews
+            </Link>
             <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
               Enterprise · Live candidate view
             </p>

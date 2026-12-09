@@ -64,7 +64,7 @@ Do not rewrite architecture or break existing product behavior.
 
 - **Disallow** authenticated / low-value crawl paths:
   - Existing: `/dashboard`, `/progress`, `/interview/`, `/malik/`, `/verify-email`, `/reset-password`, `/forgot-password`, `/enterprise/invite/`, `/partner`, `/api/`
-  - Add: `/enterprise/dashboard`, `/enterprise/candidate`, `/enterprise/live/`, `/enterprise/questions`, `/analytics`
+  - Add: `/enterprise/dashboard`, `/enterprise/candidate`, `/enterprise/interviews`, `/enterprise/live/`, `/enterprise/questions`, `/analytics`
   - Align: `/partner` (already `noIndex` in layout)
 - **Allow** `/` for `*` — do not block legitimate AI/search crawlers unnecessarily.
 - Optional explicit `allow: /` rules for `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot` (same effective policy as `*`).
@@ -82,6 +82,7 @@ Add thin server `layout.tsx` with `pageMetadata({ …, noIndex: true })` for any
 
 - `/enterprise/dashboard`
 - `/enterprise/candidate`
+- `/enterprise/interviews`
 - `/enterprise/live/[sessionId]`
 - `/enterprise/questions`
 

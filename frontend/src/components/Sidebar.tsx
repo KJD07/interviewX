@@ -74,6 +74,15 @@ function UserIcon() {
   );
 }
 
+function VideoIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
+      <rect x="2" y="4.75" width="11.5" height="10.5" rx="2.25" />
+      <path d="M14.75 8.6 18 6.6v6.8l-3.25-2V8.6Z" />
+    </svg>
+  );
+}
+
 function SearchIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -241,7 +250,8 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
     : enterprise
     ? [
         { href: "/enterprise/dashboard", label: "Dashboard", icon: GridIcon },
-        { href: "/enterprise/candidate", label: "Candidate", icon: UserIcon },
+        { href: "/enterprise/interviews", label: "Interviews", icon: VideoIcon },
+        { href: "/enterprise/candidate", label: "Invite candidates", icon: UserIcon },
         { href: "/enterprise/talent", label: "Find candidates", icon: SearchIcon },
         { href: "/enterprise/questions", label: "Question bank", icon: QuestionsIcon },
       ]
@@ -275,7 +285,8 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
   const bonus = enterprise || partner ? 0 : bonusInterviews;
 
   const isActive = (href: string) => {
-    if (partner || enterprise) return pathname === href || pathname?.startsWith(href + "/");
+    // Watching a live session belongs to the Interviews list it was opened from.
+    if (enterprise && href === "/enterprise/interviews" && pathname?.startsWith("/enterprise/live/")) return true;
     return pathname === href || pathname?.startsWith(href + "/");
   };
 

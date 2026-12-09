@@ -414,40 +414,68 @@ function AtsImproveDemo() {
   );
 }
 
-// ── Enterprise: candidate report ─────────────────────────────────────────────
+// ── Enterprise: Interviews page (invited candidates + report) ───────────────
 
-const REPORT_PHASES = [1200, 900, 4400];
+// Phases: idle → click the finished row → report open → cursor to "+ Invite candidates".
+const REPORT_PHASES = [1200, 900, 3800, 1700];
 
 function EnterpriseReportDemo() {
   const { phase, still } = usePhases(REPORT_PHASES, 2);
-  const open = phase === 2;
-  const rows: [string, string, "ok" | "warn" | "plain"][] = [
-    ["Priya S.", "Finished · 7.8", "ok"],
-    ["Rahul K.", "Live now", "warn"],
-    ["Ananya M.", "Pending", "plain"],
+  const open = phase >= 2;
+  const toInvite = phase === 3;
+  // Same labels as the real table: StatusBadge text, "overall/10" scores, "Watch live".
+  const rows: { email: string; status: string; tone: "ok" | "warn" | "plain"; score: string; live?: boolean }[] = [
+    { email: "priya.s@gmail.com", status: "Finished", tone: "ok", score: "7.8/10" },
+    { email: "rahul.k@gmail.com", status: "Live", tone: "warn", score: "—", live: true },
+    { email: "ananya.m@gmail.com", status: "Pending", tone: "plain", score: "—" },
   ];
   return (
-    <Frame path="/enterprise/candidate">
-      <div className="px-3.5 pt-2.5 space-y-1">
-        {rows.map(([name, status, tone], i) => (
-          <div key={name}>
-            <div className="flex items-center justify-between rounded-[9px] px-3 py-1" style={{ border: "1px solid var(--border)", background: i === 0 && open ? "var(--surface-2)" : undefined }}>
-              <span className="text-[11.5px] font-semibold" style={{ color: "var(--ink)" }}>{name} <span className="font-normal" style={{ color: "var(--ink-faint)" }}>· Backend · Round 1</span></span>
-              <Pill tone={tone}>{status}</Pill>
+    <Frame path="/enterprise/interviews">
+      <div className="flex items-center justify-between px-3.5 pt-2 pb-1.5">
+        <div>
+          <div className="font-display text-[13px] font-bold leading-tight" style={{ color: "var(--ink)" }}>Invited candidates</div>
+          <div className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>3 round invite(s) sent</div>
+        </div>
+        <span
+          className="rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-shadow duration-300"
+          style={{ background: "var(--ink)", color: "var(--page)", boxShadow: toInvite ? "0 0 0 3px var(--lime)" : "none" }}
+        >
+          + Invite candidates
+        </span>
+      </div>
+      <div className="px-3.5 space-y-1">
+        {rows.map((row, i) => (
+          <div key={row.email}>
+            <div
+              className="grid grid-cols-[1fr_auto_40px_auto] items-center gap-2 rounded-[9px] px-3 py-[3px]"
+              style={{ border: "1px solid var(--border)", background: i === 0 && open ? "var(--surface-2)" : undefined }}
+            >
+              <span className="text-[11px] font-semibold truncate" style={{ color: "var(--ink)" }}>
+                {row.email}
+              </span>
+              <Pill tone={row.tone}>{row.status}</Pill>
+              <span className="text-[10.5px] tabular-nums" style={{ color: "var(--ink-dim)" }}>{row.score}</span>
+              {row.live ? (
+                <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+                  Watch live
+                </span>
+              ) : (
+                <span className="w-[58px] text-[10px] text-center" style={{ color: "var(--ink-faint)" }}>—</span>
+              )}
             </div>
             {i === 0 && open && (
-              <motion.div {...fade} className="grid grid-cols-[1fr_1fr] gap-3 px-3 py-2">
-                <div className="space-y-1">
+              <motion.div {...fade} className="grid grid-cols-[1fr_1fr] gap-3 px-3 py-1">
+                <div className="space-y-0.5">
                   {([["Communication", 8.2], ["Technical", 7.6], ["Problem solving", 7.4]] as [string, number][]).map(([l, v], j) => (
                     <div key={l}>
-                      <div className="flex justify-between text-[10px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
+                      <div className="flex justify-between text-[10px]" style={{ color: "var(--ink-dim)" }}>
                         <span>{l}</span><span className="font-semibold" style={{ color: "var(--ink)" }}>{v}</span>
                       </div>
                       <Bar value={v} show delay={j * 0.12} height={3} />
                     </div>
                   ))}
                 </div>
-                <div className="text-[10px] space-y-1" style={{ color: "var(--ink-dim)" }}>
+                <div className="text-[10px] space-y-0.5" style={{ color: "var(--ink-dim)" }}>
                   <div className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</div>
                   <div className="flex items-center gap-1"><Pill tone="warn">2×</Pill> Tab switch / left fullscreen</div>
                   <div className="flex items-center gap-1"><Pill tone="warn">1×</Pill> Looking away</div>
@@ -457,7 +485,13 @@ function EnterpriseReportDemo() {
           </div>
         ))}
       </div>
-      {!still && <Cursor x={phase >= 1 ? "30%" : "70%"} y={phase >= 1 ? "13%" : "80%"} clicking={phase === 1} />}
+      {!still && (
+        <Cursor
+          x={toInvite ? "86%" : phase >= 1 ? "28%" : "70%"}
+          y={toInvite ? "12%" : phase >= 1 ? "30%" : "88%"}
+          clicking={phase === 1}
+        />
+      )}
     </Frame>
   );
 }

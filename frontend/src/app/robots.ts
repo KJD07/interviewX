@@ -14,6 +14,7 @@ const PRIVATE_PATHS = [
   "/enterprise/invite/",
   "/enterprise/dashboard",
   "/enterprise/candidate",
+  "/enterprise/interviews",
   "/enterprise/live/",
   "/enterprise/questions",
   "/analytics",
