@@ -5,10 +5,10 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 1,
+  version: 2,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
-  paths: ["/enterprise/dashboard", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
+  paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
   needsReady: true,
   steps: [
     {
@@ -23,8 +23,9 @@ export const enterpriseTour: TourDef = {
       target: "nav",
       sidebar: true,
       placement: "right",
+      since: 2,
       title: "Your workspace",
-      body: "Dashboard for the big picture, Candidate to invite and review people, Find candidates to search resumes, and Question bank for what candidates are asked.",
+      body: "Dashboard for the big picture, Interviews to track invited candidates, their scores and live view, Invite candidates to send interview links, Find candidates to search resumes, and Question bank for what candidates are asked.",
     },
     {
       id: "quota",
@@ -84,12 +85,22 @@ export const enterpriseTour: TourDef = {
     },
     {
       id: "candidates",
-      route: "/enterprise/candidate",
+      route: "/enterprise/interviews",
       target: "ent-candidates",
-      placement: "top",
+      placement: "bottom",
       demo: "ent-report",
-      title: "Track candidates and reports",
-      body: "Every invite and its status: pending, live or finished. Open a finished one for its scored report and proctoring flags such as tab switches or looking away. If live camera is enabled for your organization, you can watch an interview as it happens.",
+      since: 2,
+      title: "Track interviews and reports",
+      body: "Interviews lists every invite and its status: pending, live or finished. Open a finished one for its scored report and proctoring flags such as tab switches or looking away. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+    },
+    {
+      id: "invite-link",
+      route: "/enterprise/interviews",
+      target: "ent-invite-link",
+      placement: "left",
+      since: 2,
+      title: "Invite more candidates",
+      body: "Use Invite candidates here, or in the sidebar, to open the invite form. New invites show up in this list as soon as they're sent.",
     },
     {
       id: "talent",

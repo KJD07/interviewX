@@ -722,9 +722,29 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
     : "1.4fr 1.4fr 100px 80px 90px";
 
   return (
-    <Card tour="ent-candidates" title="Candidates" subtitle={`${invites.length} round invite(s) sent`}>
+    <Card
+      tour="ent-candidates"
+      title="Invited candidates"
+      subtitle={`${invites.length} round invite(s) sent`}
+      action={
+        <Link
+          href="/enterprise/candidate"
+          data-tour="ent-invite-link"
+          className="shrink-0 text-sm font-semibold px-4 py-2 rounded-full hover:opacity-90"
+          style={{ background: "var(--ink)", color: "var(--page)" }}
+        >
+          + Invite candidates
+        </Link>
+      }
+    >
       {invites.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--ink-faint)" }}>No candidates invited yet.</p>
+        <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
+          No candidates invited yet.{" "}
+          <Link href="/enterprise/candidate" className="underline" style={{ color: "var(--ink)" }}>
+            Invite your first candidate
+          </Link>
+          .
+        </p>
       ) : (
         <>
           <input
@@ -875,7 +895,9 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
 /* Loading state mirrors the dashboard's: a shimmer of the real layout for the
    view being loaded, rather than a bare "Loading…" line, so the page doesn't
    jump when the data lands. */
-function EnterpriseSkeleton({ view }: { view: "overview" | "candidate" | "questions" }) {
+type EnterpriseView = "overview" | "candidate" | "interviews" | "questions";
+
+function EnterpriseSkeleton({ view }: { view: EnterpriseView }) {
   return (
     <div className="fade-up">
       {view === "overview" && (
@@ -891,7 +913,7 @@ function EnterpriseSkeleton({ view }: { view: "overview" | "candidate" | "questi
         </div>
       )}
 
-      {view !== "questions" && (
+      {(view === "overview" || view === "candidate") && (
         <div
           className="rounded-2xl px-5 py-4 mb-6"
           style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
@@ -950,7 +972,7 @@ function EnterpriseSkeleton({ view }: { view: "overview" | "candidate" | "questi
   );
 }
 
-function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "candidate" | "questions" }) {
+function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView }) {
   const [dashboard, setDashboard] = useState<OrgDashboard | null>(null);
   const [invites, setInvites] = useState<OrgCandidateInvite[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1057,7 +1079,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
                 </div>
               )}
 
-              {view !== "questions" && (
+              {(view === "overview" || view === "candidate") && (
                 <div
                   data-tour="ent-quota"
                   className="rounded-[16px] px-[22px] py-[22px] mb-3.5"
@@ -1101,8 +1123,16 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
               {view === "candidate" && (
                 <div className="space-y-6">
                   <InviteForm dashboard={dashboard} onInvited={load} />
-                  <InvitesTable invites={invites} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                  <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+                    {invites.length} round invite(s) sent so far.{" "}
+                    <Link href="/enterprise/interviews" className="font-semibold underline" style={{ color: "var(--ink)" }}>
+                      See statuses, scores and live view →
+                    </Link>
+                  </p>
                 </div>
+              )}
+              {view === "interviews" && (
+                <InvitesTable invites={invites} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
               )}
               {view === "questions" && (
                 <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.5fr_1fr] lg:items-start">
@@ -1121,10 +1151,12 @@ function EnterprisePageContent({ view = "overview" }: { view?: "overview" | "can
 
 export default function EnterprisePage() {
   const pathname = usePathname();
-  const view = pathname.endsWith("/candidate")
+  const view: EnterpriseView = pathname.endsWith("/candidate")
     ? "candidate"
-    : pathname.endsWith("/questions")
-      ? "questions"
-      : "overview";
+    : pathname.endsWith("/interviews")
+      ? "interviews"
+      : pathname.endsWith("/questions")
+        ? "questions"
+        : "overview";
   return <EnterprisePageContent view={view} />;
 }
