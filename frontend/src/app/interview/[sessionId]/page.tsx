@@ -516,6 +516,12 @@ export default function InterviewPage() {
 
   useEffect(() => {
     if (!session || session.status !== "in_progress") return;
+    // Recruiter invites wait for the full-screen start button before the
+    // clock runs (see enterFullscreen) — show the full limit, don't count.
+    if (session.awaiting_begin) {
+      setSecondsLeft(session.duration_minutes * 60);
+      return;
+    }
 
     const deadline = session.deadline_at
       ? new Date(session.deadline_at).getTime()
@@ -1068,9 +1074,16 @@ export default function InterviewPage() {
   // ── Auto-end (full-screen exit / window minimized) ─────────────────────────
   // Wrapped in a ref so the event listeners below (registered once) always call
   // the latest version without needing to re-subscribe on every render.
+  const awaitingBegin = !!session?.awaiting_begin;
   const autoEndInterview = useCallback(
     async (reason: BrowserInterviewEndReason, message: string) => {
       if (autoExitHandledRef.current || timeUpHandledRef.current) return;
+      if (awaitingBegin) {
+        // The clock never started, so there's nothing to end: the invite
+        // stays usable (the server ignores an end request here anyway).
+        setLoadError(`${message} Nothing has started — reopen your invite link when you're ready.`);
+        return;
+      }
       autoExitHandledRef.current = true;
 
       setAutoExitReason(message);
@@ -1091,7 +1104,7 @@ export default function InterviewPage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessionId, router]
+    [sessionId, router, awaitingBegin]
   );
 
   const autoEndInterviewRef = useRef(autoEndInterview);
@@ -1263,12 +1276,31 @@ export default function InterviewPage() {
   }, []);
 
   // Candidate-initiated entry into full-screen (requestFullscreen needs a user gesture).
+  // For a recruiter invite this is also what starts the clock: until here the
+  // candidate has only looked, and leaving costs them nothing.
+  const [beginError, setBeginError] = useState("");
+  const [beginning, setBeginning] = useState(false);
   const enterFullscreen = async () => {
-    try {
-      await document.documentElement.requestFullscreen();
-    } catch {
-      // Full-screen may be unsupported/denied — still let the interview proceed.
+    if (beginning) return;
+    setBeginError("");
+    // Request full-screen first, while the click still counts as a user gesture.
+    const fullscreen = document.documentElement.requestFullscreen().then(
+      () => true,
+      () => false // Full-screen may be unsupported/denied — still let the interview proceed.
+    );
+    if (session?.awaiting_begin) {
+      setBeginning(true);
+      try {
+        setSession(await interviews.begin(sessionId));
+      } catch (err) {
+        if (await fullscreen) document.exitFullscreen().catch(() => {});
+        setBeginError(err instanceof ApiError ? err.detail : "Could not start the interview. Please try again.");
+        return;
+      } finally {
+        setBeginning(false);
+      }
     }
+    await fullscreen;
     hasEnteredFullscreenRef.current = true;
     setShowFullscreenPrompt(false);
   };
@@ -1330,13 +1362,24 @@ export default function InterviewPage() {
                 interview ends automatically — so make sure you&apos;re ready before
                 continuing.
               </p>
+              {session.awaiting_begin && (
+                <p className="text-sm font-medium mb-6" style={{ color: "var(--ink)" }}>
+                  Your {session.duration_minutes}-minute timer starts when you press the button below.
+                </p>
+              )}
               {voiceMode && <MicCheck />}
+              {beginError && (
+                <p className="text-sm mb-3" style={{ color: "var(--danger)" }}>
+                  {beginError}
+                </p>
+              )}
               <button
                 onClick={enterFullscreen}
-                className="w-full py-3.5 rounded-full text-sm font-semibold transition-opacity"
+                disabled={beginning}
+                className="w-full py-3.5 rounded-full text-sm font-semibold transition-opacity disabled:opacity-60"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                Start full-screen interview
+                {beginning ? "Starting…" : "Start full-screen interview"}
               </button>
             </div>
           </div>

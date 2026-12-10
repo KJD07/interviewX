@@ -44,9 +44,35 @@ def notify_scoring(session):
         session.refresh_from_db()
 
 
+def abandon_if_invite_expired(session):
+    """Close a never-begun recruiter interview whose invite window has passed.
+
+    The caller holds the session's row lock. Returns True when the session is
+    (now) abandoned. A begun interview is left alone: its own deadline ends it.
+    """
+    from apps.enterprise.models import OrgCandidateInvite
+
+    if session.status == InterviewSession.Status.ABANDONED:
+        return True
+    if not session.awaiting_begin or session.status != InterviewSession.Status.IN_PROGRESS:
+        return False
+    invite = OrgCandidateInvite.objects.filter(session_id=session.pk).only("expires_at").first()
+    if invite is None or not invite.is_expired:
+        return False
+    session.status = InterviewSession.Status.ABANDONED
+    session.ended_at = timezone.now()
+    session.save(update_fields=["status", "ended_at"])
+    return True
+
+
 def request_scoring(session_id, user_id, *, reason=InterviewSession.EndReason.CANDIDATE_ENDED):
     with transaction.atomic():
         session = InterviewSession.objects.select_for_update().get(pk=session_id, user_id=user_id)
+        if session.awaiting_begin:
+            # Nothing was answered and the clock never ran: ending now would
+            # burn the invite for someone who only opened it. Leave it open.
+            abandon_if_invite_expired(session)
+            return session
         if session.status == InterviewSession.Status.IN_PROGRESS:
             from .views import _seconds_remaining
 
@@ -171,6 +197,26 @@ def rescue_stalled_scoring(session_id):
             target=_run_scoring_job_in_thread, args=(session_id,), name="interview-scoring-fallback", daemon=True,
         ).start()
     return True
+
+
+def abandon_unbegun_interviews():
+    """Close recruiter interviews that were opened but never begun before the
+    invite expired, so the recruiter sees "Interview abandoned"."""
+    now = timezone.now()
+    with transaction.atomic():
+        due_ids = list(
+            InterviewSession.objects.select_for_update(skip_locked=True)
+            .filter(
+                status=InterviewSession.Status.IN_PROGRESS,
+                awaiting_begin=True,
+                org_invite__expires_at__lte=now,
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)[:128]
+        )
+        return InterviewSession.objects.filter(pk__in=due_ids).update(
+            status=InterviewSession.Status.ABANDONED, ended_at=now,
+        )
 
 
 def expire_due_interviews():

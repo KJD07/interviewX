@@ -24,7 +24,7 @@ from apps.companies.models import Role, Round
 from apps.interviews.engine import opening_turn, response_for_turn
 from apps.interviews.models import InterviewSession
 from apps.interviews.serializers import InterviewSessionSerializer
-from apps.interviews.scoring import WORKER_GRACE, rescue_stalled_scoring, scoring_runs_inline
+from apps.interviews.scoring import WORKER_GRACE, abandon_if_invite_expired, rescue_stalled_scoring, scoring_runs_inline
 from apps.interviews.throttles import InterviewThrottle
 from apps.interviews.views import (
     MAX_INTERVIEW_MINUTES,
@@ -392,6 +392,61 @@ class OrgInviteStartView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [InterviewThrottle]
 
+    def get(self, request, token):
+        """Interview details for the candidate's landing screen. Changes nothing."""
+        invite = (
+            OrgCandidateInvite.objects.select_related("organization", "round__role__company", "session")
+            .filter(token=token).first()
+        )
+        if invite is None:
+            return Response({"detail": "Invite not found."}, status=404)
+        if (
+            not request.user.is_email_verified
+            or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
+        ):
+            return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+
+        session = invite.session if invite.session_id and invite.session.user_id == request.user.pk else None
+        if session is None:
+            if invite.status == OrgCandidateInvite.Status.EXPIRED or (
+                invite.status == OrgCandidateInvite.Status.PENDING and invite.is_expired
+            ):
+                state = "expired"
+            elif invite.status == OrgCandidateInvite.Status.PENDING:
+                state = "ready"
+            else:
+                state = "unavailable"
+        elif session.status == InterviewSession.Status.ABANDONED:
+            state = "expired"
+        elif session.status != InterviewSession.Status.IN_PROGRESS:
+            state = "finished"
+        elif session.awaiting_begin:
+            state = "expired" if invite.is_expired else "ready"
+        else:
+            state = "in_progress"
+
+        seconds_left = None
+        if state == "in_progress" and session.deadline_at:
+            seconds_left = max(0, int((session.deadline_at - timezone.now()).total_seconds()))
+        if session is not None:
+            question_count = len(session.question_plan)
+        else:
+            question_count = len(_get_round_with_context(invite.round_id)[1])
+        round_obj = invite.round
+        return Response({
+            "state": state,
+            "organization_name": invite.organization.name,
+            "company_name": round_obj.role.company.name,
+            "role_title": round_obj.role.title,
+            "round_title": round_obj.title,
+            "question_count": question_count,
+            "duration_minutes": {"min": MIN_INTERVIEW_MINUTES, "max": MAX_INTERVIEW_MINUTES},
+            "expires_at": invite.expires_at,
+            "candidate_email": invite.candidate_email,
+            "session_id": session.pk if session else None,
+            "seconds_left": seconds_left,
+        })
+
     def post(self, request, token):
         with transaction.atomic():
             try:
@@ -412,9 +467,14 @@ class OrgInviteStartView(APIView):
                 return Response({"detail": "This invite has expired."}, status=410)
 
             if invite.session_id:
-                session = InterviewSession.objects.filter(pk=invite.session_id, user=request.user).first()
+                session = (
+                    InterviewSession.objects.select_for_update()
+                    .filter(pk=invite.session_id, user=request.user).first()
+                )
                 if session is None:
                     return Response({"detail": "Invite not found."}, status=404)
+                if abandon_if_invite_expired(session):
+                    return Response({"detail": "This invite has expired."}, status=410)
                 response = self._session_response(session, {}, status.HTTP_200_OK)
             elif invite.status != OrgCandidateInvite.Status.PENDING:
                 return Response({"detail": "This invite is no longer available."}, status=409)
@@ -444,6 +504,7 @@ class OrgInviteStartView(APIView):
             transcript=[turn],
             question_plan=questions,
             duration_minutes=random.randint(MIN_INTERVIEW_MINUTES, MAX_INTERVIEW_MINUTES),
+            awaiting_begin=True,
         )
         invite.session = session
         invite.status = OrgCandidateInvite.Status.STARTED
@@ -499,7 +560,7 @@ class ProctoringEventCreateView(APIView):
 
         with transaction.atomic():
             try:
-                session = InterviewSession.objects.select_for_update().only("status", "deadline_at").get(
+                session = InterviewSession.objects.select_for_update().only("status", "deadline_at", "awaiting_begin").get(
                     pk=session_id, user=request.user
                 )
             except InterviewSession.DoesNotExist:
@@ -508,6 +569,7 @@ class ProctoringEventCreateView(APIView):
                 return Response({"detail": "Session not found."}, status=404)
             if (
                 session.status != InterviewSession.Status.IN_PROGRESS
+                or session.awaiting_begin
                 or (session.deadline_at and session.deadline_at <= timezone.now())
             ):
                 return Response({"detail": "Session is not in progress."}, status=409)

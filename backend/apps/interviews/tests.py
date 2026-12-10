@@ -350,6 +350,11 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         )
         self.start_url = f"/api/enterprise/invites/{self.invite.token}/start/"
 
+    def _start_and_begin(self):
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 200)
+        return session_id
+
     @patch("apps.interviews.views.chat_completion", return_value='{"action": "next", "message": "Noted."}')
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
     def test_live_content_and_workspace_are_server_owned(self, mock_inline, mock_llm):
@@ -359,6 +364,7 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         self.assertNotIn("Private rubric", str(data))
         session_id = data["session_id"]
         self.assertEqual(self.client.post(self.start_url).json()["session_id"], session_id)
+        self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 200)
 
         self.second.question_text = "Edited during the assessment."
         self.second.save(update_fields=["question_text"])
@@ -393,7 +399,7 @@ class EnterpriseInterviewBoundaryTests(TestCase):
 
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
     def test_enterprise_interviewer_asks_follow_ups_in_assessment_tone(self, mock_inline):
-        session_id = self.client.post(self.start_url).json()["session_id"]
+        session_id = self._start_and_begin()
         url = f"/api/interviews/{session_id}/chat/"
         follow_up = '{"action": "follow_up", "message": "What was your own part in that, specifically?"}'
         with patch("apps.interviews.views.chat_completion", return_value=follow_up) as llm:
@@ -407,7 +413,7 @@ class EnterpriseInterviewBoundaryTests(TestCase):
 
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
     def test_silence_gets_one_nudge_then_moves_on_without_a_model_call(self, mock_inline):
-        session_id = self.client.post(self.start_url).json()["session_id"]
+        session_id = self._start_and_begin()
         url = f"/api/interviews/{session_id}/chat/"
         with patch("apps.interviews.views.chat_completion") as llm:
             first = self.client.post(url, {"message": "(No response)"}, format="json").json()
@@ -436,3 +442,98 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         self.assertEqual(result["transcript"], [])
         self.assertEqual(self.client.get("/api/interviews/").json(), [])
         self.assertEqual(self.client.get("/api/interviews/progress/").json()["total_completed"], 0)
+
+
+class InviteClockStartsOnBeginTests(TestCase):
+    """Opening a recruiter invite, or the interview screen, must not start the clock."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="looker", email="looker@example.com", is_email_verified=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        org = Organization.objects.create(
+            name="Example Org", contact_email="hiring@example.com",
+            contract_ends=timezone.now() + timedelta(days=1),
+        )
+        company = Company.objects.create(name="Example Org", organization=org, kind="enterprise")
+        role = Role.objects.create(company=company, title="Engineer")
+        self.round = Round.objects.create(role=role, title="Technical")
+        InterviewQuestion.objects.create(
+            round=self.round, question_type="other", question_text="Describe a system you built.",
+        )
+        self.invite = OrgCandidateInvite.objects.create(
+            organization=org, round=self.round, candidate_email=self.user.email,
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        self.start_url = f"/api/enterprise/invites/{self.invite.token}/start/"
+
+    def test_details_screen_changes_nothing(self):
+        details = self.client.get(self.start_url)
+        self.assertEqual(details.status_code, 200)
+        body = details.json()
+        self.assertEqual(body["state"], "ready")
+        self.assertEqual(body["role_title"], "Engineer")
+        self.assertEqual(body["question_count"], 1)
+        self.assertIsNone(body["session_id"])
+        self.invite.refresh_from_db()
+        self.assertEqual(self.invite.status, OrgCandidateInvite.Status.PENDING)
+        self.assertFalse(InterviewSession.objects.exists())
+
+        other = User.objects.create_user(username="other", email="other@example.com", is_email_verified=True)
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.get(self.start_url).status_code, 403)
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+    def test_clock_starts_only_on_begin(self, mock_inline):
+        from apps.interviews.scoring import expire_due_interviews
+
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        session = InterviewSession.objects.get(pk=session_id)
+        self.assertTrue(session.awaiting_begin)
+        self.assertIsNone(session.deadline_at)
+        self.assertEqual(self.client.get(self.start_url).json()["state"], "ready")
+
+        chat = self.client.post(f"/api/interviews/{session_id}/chat/", {"message": "hi"}, format="json")
+        self.assertEqual(chat.status_code, 409)
+        self.assertEqual(chat.json()["code"], "not_begun")
+        # Closing the screen early (or any auto-end) leaves the invite usable.
+        self.client.post(f"/api/interviews/{session_id}/end/", {"reason": "tab_hidden"}, format="json")
+        InterviewSession.objects.filter(pk=session_id).update(started_at=timezone.now() - timedelta(hours=3))
+        self.assertEqual(expire_due_interviews(), 0)
+        session.refresh_from_db()
+        self.assertEqual(session.status, InterviewSession.Status.IN_PROGRESS)
+        self.assertEqual(self.client.post(self.start_url).json()["session_id"], session_id)
+
+        begun = self.client.post(f"/api/interviews/{session_id}/begin/")
+        self.assertEqual(begun.status_code, 200)
+        self.assertFalse(begun.json()["awaiting_begin"])
+        session.refresh_from_db()
+        self.assertAlmostEqual(
+            (session.deadline_at - timezone.now()).total_seconds(), session.duration_minutes * 60, delta=5,
+        )
+        self.assertGreater(session.started_at, timezone.now() - timedelta(minutes=1))
+        deadline = session.deadline_at
+        self.client.post(f"/api/interviews/{session_id}/begin/")
+        session.refresh_from_db()
+        self.assertEqual(session.deadline_at, deadline)
+        details = self.client.get(self.start_url).json()
+        self.assertEqual(details["state"], "in_progress")
+        self.assertGreater(details["seconds_left"], 0)
+
+    def test_unbegun_interview_is_abandoned_when_invite_expires(self):
+        from apps.interviews.scoring import abandon_unbegun_interviews
+
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        self.assertEqual(abandon_unbegun_interviews(), 0)
+        OrgCandidateInvite.objects.filter(pk=self.invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(abandon_unbegun_interviews(), 1)
+        self.assertEqual(InterviewSession.objects.get(pk=session_id).status, InterviewSession.Status.ABANDONED)
+        self.assertEqual(self.client.get(self.start_url).json()["state"], "expired")
+        self.assertEqual(self.client.post(self.start_url).status_code, 410)
+        self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 410)
+
+    def test_begin_refused_after_invite_expires(self):
+        session_id = self.client.post(self.start_url).json()["session_id"]
+        OrgCandidateInvite.objects.filter(pk=self.invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 410)
+        self.assertEqual(InterviewSession.objects.get(pk=session_id).status, InterviewSession.Status.ABANDONED)

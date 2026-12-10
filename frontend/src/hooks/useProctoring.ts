@@ -41,7 +41,10 @@ const VIOLATION_WARNING_TEXT: Partial<Record<ProctoringEventType, string>> = {
 };
 
 export function useProctoring(session: InterviewSession | null) {
-  const enabled = !!session?.is_proctored && session.status === "in_progress";
+  // Consent is asked as soon as the proctored interview opens, but the camera
+  // and detectors only run once the candidate starts the clock (awaiting_begin).
+  const eligible = !!session?.is_proctored && session.status === "in_progress";
+  const enabled = eligible && !session?.awaiting_begin;
 
   const [consentNeeded, setConsentNeeded] = useState(false);
   const [consentGiven, setConsentGiven] = useState(false);
@@ -86,8 +89,8 @@ export function useProctoring(session: InterviewSession | null) {
   }, []);
 
   useEffect(() => {
-    if (enabled && !consentGiven) setConsentNeeded(true);
-  }, [enabled, consentGiven]);
+    if (eligible && !consentGiven) setConsentNeeded(true);
+  }, [eligible, consentGiven]);
 
   // Reports one flagged moment. If a live camera stream is available and
   // nothing is already recording, captures a short clip around the moment;

@@ -62,6 +62,7 @@ class InterviewSessionSerializer(serializers.ModelSerializer):
             "live_camera_enabled",
             "active_workspace",
             "deadline_at",
+            "awaiting_begin",
         ]
         # Sessions are only ever written by the start/chat/end endpoints —
         # a client must not be able to set its own scores or transcript.

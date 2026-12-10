@@ -58,6 +58,11 @@ class InterviewSession(models.Model):
     duration_minutes = models.PositiveIntegerField(default=45)
     started_at = models.DateTimeField(auto_now_add=True)
     deadline_at = models.DateTimeField(null=True, blank=True)
+    # Recruiter invites create the session when the candidate opens the
+    # interview, but the clock only starts when they press the full-screen
+    # start button (BeginInterviewView). Until then there is no deadline and
+    # no answers are accepted, so opening the link to look around costs nothing.
+    awaiting_begin = models.BooleanField(default=False)
     ended_at = models.DateTimeField(null=True, blank=True)
     end_reason = models.CharField(max_length=24, choices=EndReason.choices, blank=True, default="")
     # Set when the interview is auto-ended because the time limit was hit.
@@ -82,7 +87,7 @@ class InterviewSession(models.Model):
         ]
 
     def save(self, *args, **kwargs):
-        if self._state.adding and self.deadline_at is None:
+        if self._state.adding and self.deadline_at is None and not self.awaiting_begin:
             self.deadline_at = timezone.now() + timedelta(minutes=self.duration_minutes)
         super().save(*args, **kwargs)
 

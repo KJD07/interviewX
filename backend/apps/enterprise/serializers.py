@@ -74,6 +74,11 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         ]
 
     def get_candidate_status(self, obj):
+        # Opened but never begun: the candidate hasn't started, whatever the row says.
+        if obj.session_id and (
+            obj.session.awaiting_begin or obj.session.status == InterviewSession.Status.ABANDONED
+        ):
+            return "expired" if obj.is_expired else "pending"
         if obj.status == OrgCandidateInvite.Status.PENDING:
             return "expired" if obj.is_expired else "pending"
         if obj.status == OrgCandidateInvite.Status.EXPIRED:
@@ -90,7 +95,7 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         if obj.session.time_expired:
             return InterviewSession.EndReason.TIME_EXPIRED.label
         if obj.session.status == InterviewSession.Status.ABANDONED:
-            return "Interview abandoned"
+            return "Invite expired before the interview was started"
         return None
 
     def get_scores(self, obj):

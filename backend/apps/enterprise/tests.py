@@ -584,3 +584,29 @@ class LiveCameraSignalingTests(TransactionTestCase):
             await publisher.disconnect()
 
         async_to_sync(run)()
+
+
+class UnbegunInviteStatusTests(TestCase):
+    """An opened-but-not-begun interview still reads as not started to the recruiter."""
+
+    setUp = OrgDashboardActivityTests.setUp
+    _invite = OrgDashboardActivityTests._invite
+
+    def test_unbegun_session_counts_as_pending_then_expired(self):
+        from .dashboard import invite_dashboard_counts
+
+        candidate = User.objects.create_user(username="cand", email="cand@acme.test")
+        session = InterviewSession.objects.create(user=candidate, round=self.round, awaiting_begin=True)
+        self.assertIsNone(session.deadline_at)
+        invite = self._invite("cand@acme.test", status=OrgCandidateInvite.Status.STARTED, session=session)
+        self.assertEqual(invite_dashboard_counts(self.org)["pending"], 1)
+        listed = self.client.get("/api/enterprise/invites/").json()
+        self.assertEqual(listed[0]["candidate_status"], "pending")
+
+        OrgCandidateInvite.objects.filter(pk=invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+        session.status = InterviewSession.Status.ABANDONED
+        session.save(update_fields=["status"])
+        cache.clear()
+        self.assertEqual(invite_dashboard_counts(self.org)["expired"], 1)
+        listed = self.client.get("/api/enterprise/invites/").json()
+        self.assertEqual(listed[0]["candidate_status"], "expired")

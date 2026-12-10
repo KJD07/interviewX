@@ -92,6 +92,8 @@ logger = logging.getLogger(__name__)
 
 def _seconds_remaining(session: InterviewSession) -> float:
     """How many seconds are left before this session's time limit is hit."""
+    if session.awaiting_begin:
+        return session.duration_minutes * 60.0
     deadline = session.deadline_at or session.started_at + timedelta(minutes=session.duration_minutes)
     return (deadline - datetime.now(timezone.utc)).total_seconds()
 
@@ -450,6 +452,8 @@ class ChatView(APIView):
                         return Response(response_for_turn(transcript[position + 1], position + 2))
             if session.status != InterviewSession.Status.IN_PROGRESS:
                 return Response({"detail": "Session is not in progress.", "code": "session_ended"}, status=409)
+            if session.awaiting_begin:
+                return Response({"detail": "Start the interview first.", "code": "not_begun"}, status=409)
             if expected_version is not None and expected_version != len(transcript):
                 return Response({"detail": "The interview changed. Reload to continue.", "code": "stale_interview"}, status=409)
 
@@ -499,6 +503,7 @@ class ChatView(APIView):
         if (
             session is None
             or session.status != InterviewSession.Status.IN_PROGRESS
+            or session.awaiting_begin
             or not session.question_plan
             or session.question_position >= len(session.question_plan)
         ):
@@ -785,6 +790,37 @@ def _grade_session(session):
         }
 
     return {"scores": scores, "feedback": feedback_text, "insights": insights}
+
+
+class BeginInterviewView(APIView):
+    """
+    POST /api/interviews/<id>/begin/ — starts the clock on a session that is
+    waiting for the candidate (see InterviewSession.awaiting_begin). Calling
+    it again, or on a session that never waited, changes nothing.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [InterviewThrottle]
+
+    def post(self, request, session_id):
+        from .scoring import abandon_if_invite_expired
+
+        with transaction.atomic():
+            try:
+                session = InterviewSession.objects.select_for_update().get(pk=session_id, user=request.user)
+            except InterviewSession.DoesNotExist:
+                return Response({"detail": "Not found."}, status=404)
+            if abandon_if_invite_expired(session):
+                return Response({"detail": "This invite has expired.", "code": "invite_expired"}, status=410)
+            if session.status != InterviewSession.Status.IN_PROGRESS:
+                return Response({"detail": "Session is not in progress.", "code": "session_ended"}, status=409)
+            if session.awaiting_begin:
+                now = datetime.now(timezone.utc)
+                session.awaiting_begin = False
+                session.started_at = now
+                session.deadline_at = now + timedelta(minutes=session.duration_minutes)
+                session.save(update_fields=["awaiting_begin", "started_at", "deadline_at"])
+        return Response(InterviewSessionSerializer(session).data)
 
 
 class EndInterviewView(APIView):

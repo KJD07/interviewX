@@ -18,7 +18,11 @@ def invite_dashboard_counts(organization):
     counts = {"pending": 0, "live": 0, "finished": 0, "expired": 0}
     invites = OrgCandidateInvite.objects.filter(organization=organization).select_related("session")
     for inv in invites:
-        if inv.status == OrgCandidateInvite.Status.PENDING:
+        # Opened but never begun counts like an unstarted invite: no clock ran.
+        unbegun = inv.session_id is not None and (
+            inv.session.awaiting_begin or inv.session.status == InterviewSession.Status.ABANDONED
+        )
+        if inv.status == OrgCandidateInvite.Status.PENDING or unbegun:
             if inv.is_expired:
                 counts["expired"] += 1
             else:
@@ -105,6 +109,24 @@ def recent_activity(organization, limit=RECENT_ACTIVITY_LIMIT):
         round_title = inv.round.title
         email = inv.candidate_email
         session = inv.session
+
+        unbegun = session is not None and (
+            session.awaiting_begin or session.status == InterviewSession.Status.ABANDONED
+        )
+        if unbegun and not inv.is_expired:
+            events.append({
+                "text": f"{email} opened {round_title} but hasn't started",
+                "occurred_at": session.started_at,
+                "live": False,
+            })
+            continue
+        if unbegun:
+            events.append({
+                "text": f"{email} invite expired without starting",
+                "occurred_at": inv.expires_at,
+                "live": False,
+            })
+            continue
 
         if session is not None and session.status == InterviewSession.Status.IN_PROGRESS:
             events.append({

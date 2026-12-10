@@ -243,6 +243,9 @@ export interface InterviewSession {
   duration_minutes: number;
   started_at: string;
   deadline_at?: string | null;
+  // Recruiter invites: the session exists but its clock hasn't started yet
+  // (it starts on interviews.begin(), from the full-screen start button).
+  awaiting_begin?: boolean;
   ended_at: string | null;
   time_expired: boolean;
   active_workspace?: WorkspacePayload | null;
@@ -252,6 +255,22 @@ export interface InterviewSession {
   // Superuser-only opt-in (Organization.live_camera_enabled) — gates
   // WebRTC-publishing this candidate's camera for org members to watch live.
   live_camera_enabled?: boolean;
+}
+
+export interface InviteDetails {
+  // ready: not begun yet (nothing has run) · in_progress: begun, clock running
+  // finished: submitted · expired: link window passed · unavailable: anything else
+  state: "ready" | "in_progress" | "finished" | "expired" | "unavailable";
+  organization_name: string;
+  company_name: string;
+  role_title: string;
+  round_title: string;
+  question_count: number;
+  duration_minutes: { min: number; max: number };
+  expires_at: string;
+  candidate_email: string;
+  session_id: number | null;
+  seconds_left: number | null;
 }
 
 export type ProctoringEventType =
@@ -769,6 +788,10 @@ export const interviews = {
   status: (sessionId: number) =>
     request<Pick<InterviewSession, "status" | "scoring_error">>(`/api/interviews/${sessionId}/status/`),
 
+  // Starts the clock on a session that is waiting for the candidate. Safe to repeat.
+  begin: (sessionId: number) =>
+    request<InterviewSession>(`/api/interviews/${sessionId}/begin/`, { method: "POST" }),
+
   chat: (
     sessionId: number,
     message: string,
@@ -1060,6 +1083,9 @@ export const organizations = {
           body: JSON.stringify({ round, candidate_emails, expires_at }),
         }
       ),
+
+    // What the candidate's landing screen shows. Has no side effects.
+    details: (token: string) => request<InviteDetails>(`/api/enterprise/invites/${token}/start/`),
 
     start: (token: string) =>
       request<StartInterviewResponse>(`/api/enterprise/invites/${token}/start/`, {
