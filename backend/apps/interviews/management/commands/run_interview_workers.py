@@ -7,13 +7,13 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, connection
 
 from apps.enterprise.emails import deliver_next_invite
-from apps.interviews.scoring import expire_due_interviews, run_scoring_job, scoring_runs_inline
+from apps.interviews.scoring import abandon_unbegun_interviews, expire_due_interviews, run_scoring_job, scoring_runs_inline
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Expire interviews, grade submissions, and deliver queued interview invitations."
+    help = "Expire and abandon interviews, grade submissions, and deliver queued interview invitations."
 
     def add_arguments(self, parser):
         parser.add_argument("--concurrency", type=int, default=8)
@@ -30,6 +30,8 @@ class Command(BaseCommand):
 
         if options["once"]:
             while expire_due_interviews():
+                pass
+            while abandon_unbegun_interviews():
                 pass
             while deliver_next_invite():
                 close_old_connections()
@@ -53,8 +55,9 @@ class Command(BaseCommand):
             close_old_connections()
 
         self.stdout.write(f"Interview grading worker started with {concurrency} slots.")
-        with ThreadPoolExecutor(max_workers=concurrency + 2) as pool:
+        with ThreadPoolExecutor(max_workers=concurrency + 3) as pool:
             pool.submit(work, expire_due_interviews, 5)
+            pool.submit(work, abandon_unbegun_interviews, 60)
             pool.submit(work, deliver_next_invite, 1, delay_after_success=True)
             for _ in range(concurrency):
                 pool.submit(work, run_scoring_job, 1)

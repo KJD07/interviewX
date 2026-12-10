@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    BeginInterviewView,
     ChatView,
     EndInterviewView,
     InterviewSessionDetailView,
@@ -22,6 +23,7 @@ urlpatterns = [
     path("<int:session_id>/status/", InterviewStatusView.as_view(), name="interview-status"),
     # Interview lifecycle
     path("start/", StartInterviewView.as_view(), name="interview-start"),
+    path("<int:session_id>/begin/", BeginInterviewView.as_view(), name="interview-begin"),
     path("<int:session_id>/chat/", ChatView.as_view(), name="interview-chat"),
     path("<int:session_id>/end/", EndInterviewView.as_view(), name="interview-end"),
     # Real-interview-report form (paid plans submit; own reports listable by anyone)

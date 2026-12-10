@@ -3,10 +3,17 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { organizations, ApiError } from "@/lib/api";
+import { organizations, ApiError, InviteDetails } from "@/lib/api";
 import { INTERVIEW_INSTRUCTIONS } from "@/components/InterviewInstructionsModal";
 
 // Candidate-facing entry point for an org's proctored/real interview invite.
+//
+// Three screens, and nothing is timed on any of them:
+//   1. details — what the interview is (GET, changes nothing),
+//   2. ready — rules + camera/mic check, then start() creates the session,
+//   3. the interview page's full-screen prompt, whose button calls
+//      interviews.begin() — that is the only thing that starts the clock.
+// So opening the link just to see what it is costs the candidate nothing.
 // Starting the session reuses interviews.start()'s exact counterpart on the
 // backend (see apps.enterprise.views.OrgInviteStartView) and then hands off
 // to the SAME /interview/[sessionId] chat page every consumer session
@@ -19,7 +26,23 @@ import { INTERVIEW_INSTRUCTIONS } from "@/components/InterviewInstructionsModal"
 // unavailable camera from burning the invite: the link stays PENDING and
 // usable again later (different device/browser) if access can't be granted
 // here.
-type Step = "loading" | "ready" | "requesting_media" | "starting" | "error";
+type Step = "loading" | "details" | "ready" | "requesting_media" | "starting" | "error" | "load_error";
+
+function formatExpiry(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+const STATE_NOTES: Partial<Record<InviteDetails["state"], string>> = {
+  finished: "You've already submitted this interview. There's nothing more to do here.",
+  expired: "This invite has expired. Contact the hiring team if you still want to take it.",
+  unavailable: "This invite is no longer available. Contact the hiring team.",
+};
 
 export default function InviteStartPage() {
   const params = useParams<{ token: string }>();
@@ -27,11 +50,28 @@ export default function InviteStartPage() {
   const { user, loading: authLoading } = useAuth();
   const [step, setStep] = useState<Step>("loading");
   const [error, setError] = useState("");
+  const [details, setDetails] = useState<InviteDetails | null>(null);
 
   useEffect(() => {
-    if (!authLoading && user && step === "loading") setStep("ready");
+    if (authLoading || !user || step !== "loading") return;
+    let cancelled = false;
+    organizations.invites
+      .details(params.token)
+      .then((d) => {
+        if (cancelled) return;
+        setDetails(d);
+        setStep("details");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof ApiError ? err.detail : "Could not load this invite.");
+        setStep("load_error");
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, user]);
+  }, [authLoading, user, params.token]);
 
   const beginInterview = async () => {
     setError("");
@@ -65,6 +105,103 @@ export default function InviteStartPage() {
       <div className="min-h-screen flex items-center justify-center px-6" style={{ background: "var(--page)" }}>
         <div className="w-full max-w-sm sm:max-w-md text-center">
           {step === "loading" && <p style={{ color: "var(--ink-dim)" }}>Loading…</p>}
+
+          {step === "load_error" && (
+            <div
+              className="rounded-xl p-6 fade-up"
+              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+            >
+              <p className="text-sm" style={{ color: "var(--danger)" }}>
+                {error}
+              </p>
+            </div>
+          )}
+
+          {step === "details" && details && (
+            <div
+              className="rounded-xl p-5 sm:p-6 text-left fade-up"
+              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-center mb-1" style={{ color: "var(--accent)" }}>
+                Interview invitation
+              </p>
+              <h2 className="font-display text-lg font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
+                {details.role_title}
+              </h2>
+              <p className="text-sm text-center mb-5" style={{ color: "var(--ink-dim)" }}>
+                {details.organization_name}
+              </p>
+
+              <dl className="text-sm mb-5 divide-y" style={{ borderColor: "var(--border)" }}>
+                {[
+                  ["Round", details.round_title],
+                  ["Questions", String(details.question_count)],
+                  [
+                    "Time limit",
+                    details.state === "in_progress" && details.seconds_left !== null
+                      ? `About ${Math.max(1, Math.round(details.seconds_left / 60))} min left`
+                      : `${details.duration_minutes.min}–${details.duration_minutes.max} minutes`,
+                  ],
+                  ["Format", "Proctored, full-screen, camera & microphone on"],
+                  ["Link valid until", formatExpiry(details.expires_at)],
+                  ["Invited email", details.candidate_email],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-4 py-2" style={{ borderColor: "var(--border)" }}>
+                    <dt style={{ color: "var(--ink-faint)" }}>{label}</dt>
+                    <dd className="text-right font-medium break-all" style={{ color: "var(--ink)" }}>
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              {details.state === "ready" && (
+                <>
+                  <p
+                    className="text-sm rounded-lg px-3 py-2.5 mb-5"
+                    style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
+                  >
+                    Nothing has started yet. The timer starts only when you press{" "}
+                    <strong style={{ color: "var(--ink)" }}>Start full-screen interview</strong> on the
+                    last screen, so you can close this page and come back any time before the link
+                    expires.
+                  </p>
+                  <button
+                    onClick={() => setStep("ready")}
+                    className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
+                    style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                  >
+                    Continue
+                  </button>
+                </>
+              )}
+
+              {details.state === "in_progress" && details.session_id !== null && (
+                <>
+                  <p
+                    className="text-sm rounded-lg px-3 py-2.5 mb-5"
+                    style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
+                  >
+                    You&apos;ve already started this interview and the timer is running. Resume to
+                    pick up where you left off.
+                  </p>
+                  <button
+                    onClick={() => router.replace(`/interview/${details.session_id}`)}
+                    className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
+                    style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                  >
+                    Resume interview
+                  </button>
+                </>
+              )}
+
+              {STATE_NOTES[details.state] && (
+                <p className="text-sm text-center" style={{ color: "var(--ink-dim)" }}>
+                  {STATE_NOTES[details.state]}
+                </p>
+              )}
+            </div>
+          )}
 
           {step === "ready" && (
             <div
@@ -108,7 +245,17 @@ export default function InviteStartPage() {
                 className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                Grant access & start interview
+                Grant access & continue
+              </button>
+              <p className="text-xs text-center mt-3" style={{ color: "var(--ink-faint)" }}>
+                The timer still hasn&apos;t started — that happens on the next screen.
+              </p>
+              <button
+                onClick={() => setStep("details")}
+                className="w-full mt-2 py-2 text-sm"
+                style={{ color: "var(--ink-dim)" }}
+              >
+                Back
               </button>
             </div>
           )}
@@ -117,7 +264,7 @@ export default function InviteStartPage() {
             <p style={{ color: "var(--ink-dim)" }}>
               {step === "requesting_media"
                 ? "Requesting camera & microphone access…"
-                : "Starting your interview…"}
+                : "Preparing your interview…"}
             </p>
           )}
 
