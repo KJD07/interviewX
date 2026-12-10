@@ -56,6 +56,7 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     # without a second request.
     feedback = serializers.SerializerMethodField()
     insights = serializers.SerializerMethodField()
+    session_status = serializers.CharField(source="session.status", read_only=True, default=None)
     scoring_error = serializers.SerializerMethodField()
     email_delivery = serializers.SerializerMethodField()
     end_reason = serializers.SerializerMethodField()
@@ -65,11 +66,11 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         fields = [
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason",
+            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason", "session_status",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason",
+            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason", "session_status",
         ]
 
     def get_candidate_status(self, obj):

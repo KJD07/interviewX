@@ -18,8 +18,8 @@ class AssessmentPromptTests(SimpleTestCase):
         )
         self.assertNotIn(candidate_text, messages[0]["content"])
         record = json.loads(messages[1]["content"])
-        self.assertEqual(record["transcript"], [{"role": "candidate", "question": 0, "text": candidate_text}])
-        self.assertIn("exact excerpts", messages[0]["content"])
+        self.assertEqual(record["transcript"], [{"role": "candidate", "turn_id": 0, "question": 0, "text": candidate_text}])
+        self.assertIn("evidence_turns", messages[0]["content"])
 
 
 class GraphRunnerTests(SimpleTestCase):

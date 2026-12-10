@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -169,6 +170,68 @@ class OrgDashboardActivityTests(TestCase):
             "scoring@acme.test": ("finished", "All interview questions completed"),
             "timeout@acme.test": ("finished", "Time limit reached"),
         })
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
+    @patch("apps.interviews.views.chat_completion")
+    def test_recruiter_recovers_stalled_assessment_with_concise_answers(self, grader):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status="scoring",
+            scoring_available_at=timezone.now() - timedelta(minutes=1),
+            question_plan=[
+                {"question_text": text, "question_type": "other"} for text in
+                ["Name a key-value store.", "An unasked question."]
+            ],
+            transcript=[
+                {"role": "ai", "question": 0, "text": "Name a key-value store."},
+                {"role": "user", "question": 0, "text": "Redis"},
+                {"role": "ai", "for_question": 0, "kind": "follow_up", "text": "Which data structure for rankings?"},
+                {"role": "user", "question": 0, "text": "Sorted sets"},
+            ],
+        )
+        self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        grader.return_value = json.dumps(dict(
+            communication=8, technical=9, problem_solving=8, overall=8,
+            feedback="Correct store and data structure.", evidence_turns=[1, 3],
+        ))
+        row, = self.client.get("/api/enterprise/invites/").json()
+        self.assertEqual(row["session_status"], "completed")
+        self.assertEqual(row["scores"]["overall"], 8)
+        self.assertEqual(row["insights"]["evidence"], ["Redis", "Sorted sets"])
+        record = json.loads(grader.call_args.args[0][1]["content"])
+        self.assertEqual(record["transcript"][2]["text"], "Which data structure for rankings?")
+        self.assertEqual(len(record["question_bank"]), 1)
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
+    @patch("apps.interviews.views.chat_completion")
+    def test_retry_rejects_unsubmitted_evidence_and_accepts_corrected_grade(self, grader):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status="scoring", scoring_error="Failed",
+            transcript=[{"role": "ai", "text": "Which protocol?"}, {"role": "user", "text": "TCP"}],
+        )
+        invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        url = f"/api/enterprise/invites/{invite.pk}/retry-assessment/"
+        grade = dict(communication=8, technical=8, problem_solving=8, overall=8, feedback="Correct protocol.")
+        for reference, status in [(0, "scoring"), (1, "completed")]:
+            grader.return_value = json.dumps({**grade, "evidence_turns": [reference]})
+            self.assertEqual(self.client.post(url).status_code, 202)
+            row, = self.client.get("/api/enterprise/invites/").json()
+            self.assertEqual(row["session_status"], status)
+            self.assertEqual(bool(row["scoring_error"]), status == "scoring")
+            self.assertEqual(bool(row["scores"]), status == "completed")
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
+    @patch("apps.interviews.views.chat_completion")
+    def test_all_skips_and_silence_receive_no_credit(self, grader):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status="scoring", scoring_error="Failed",
+            transcript=[{"role": "user", "kind": "skip", "text": "pass"},
+                        {"role": "user", "kind": "no_response", "text": "(No response)"}],
+        )
+        invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        self.client.post(f"/api/enterprise/invites/{invite.pk}/retry-assessment/")
+        row, = self.client.get("/api/enterprise/invites/").json()
+        self.assertEqual(row["scores"]["overall"], 0)
+        grader.assert_not_called()
 
     def test_invite_dashboard_counts_use_candidate_status(self):
         pending = self._invite("pending@acme.test")

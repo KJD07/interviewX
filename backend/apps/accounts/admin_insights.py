@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, Greatest, TruncDate
 from django.http import Http404
 from django.utils import timezone
@@ -21,13 +21,13 @@ from apps.reviews.models import Review
 from apps.subscriptions.models import PaymentOrder
 from apps.subscriptions.plans import PAID_PLANS, PLANS
 
-from .activity import FEATURES_BY_CATEGORY
 from .models import ReferralVisit, User, UserActivity
 
 PAGE_SIZE = 25
 DAYS = (7, 30, 90, 365)
-TIMELINE_CATEGORIES = ("account", "navigation", "interviews", "careers", "billing", "enterprise")
-CURSOR_SALT = "accounts.admin.user-activity.v1"
+TIMELINE_CATEGORIES = ("account", "interviews", "careers", "billing", "enterprise")
+TIMELINE_PAGE_SIZE = 10
+CURSOR_SALT = "accounts.admin.user-traction.v2"
 
 
 class CanInspectUsers(BasePermission):
@@ -283,17 +283,24 @@ def _timeline_sources(user):
     user_row = User.objects.filter(pk=user.pk)
     activity = UserActivity.objects.filter(user=user)
     yield "account", user_row, "date_joined", lambda row: ("Account created", "", False)
-    yield "account", activity.filter(kind="login"), "occurred_at", lambda row: (
-        "Last sign-in before activity tracking" if row.name == "legacy_login" else "Signed in", "", False,
-    )
-    yield "account", user_row.filter(last_login__isnull=False).exclude(
-        Exists(activity.filter(kind="login", occurred_at=OuterRef("last_login"))),
-    ), "last_login", lambda row: ("Last sign-in on record", "", False)
-    yield "navigation", activity.filter(kind="page_view"), "occurred_at", lambda row: (row.kind, row.name, False)
-    for category, names in FEATURES_BY_CATEGORY.items():
-        yield category, activity.filter(kind="feature", name__in=names), "occurred_at", lambda row: (
-            row.kind, row.name, False,
+    # Frequent career and recruiter actions contribute one row per product day.
+    # The max id breaks timestamp ties in the same way as individual records.
+    def daily(queryset, field, title, *, link=True):
+        groups = queryset.order_by().annotate(day=TruncDate(field)).values("day").annotate(
+            latest=Max(field), event_id=Max("pk"), total=Count("pk"),
         )
+        return groups, "latest", lambda row: (
+            title, f"{row['total']} that day", link and row["total"] == 1,
+        )
+
+    yield "enterprise", *daily(
+        activity.filter(kind="feature", name="enterprise_invite_sent"), "occurred_at",
+        "Invitation batches sent", link=False,
+    )
+    yield "careers", *daily(
+        activity.filter(kind="feature", name="tailored_resume_downloaded"), "occurred_at",
+        "Tailored resumes downloaded", link=False,
+    )
     sessions = InterviewSession.objects.filter(user=user).select_related("round").annotate(
         enterprise=Exists(OrgCandidateInvite.objects.filter(session_id=OuterRef("pk"))),
     )
@@ -307,23 +314,18 @@ def _timeline_sources(user):
         row, "completed" if row.status == InterviewSession.Status.COMPLETED else row.get_status_display().lower(),
     )
     orders = PaymentOrder.objects.filter(user=user).defer("payu_hash")
-    yield "billing", orders, "created_at", lambda row: (
-        "Order created", row.plan or row.topup_pack, True,
+    yield "billing", orders.filter(status=PaymentOrder.Status.FAILED), "created_at", lambda row: (
+        "Failed checkout", row.plan or row.topup_pack, True,
     )
     yield "billing", orders.filter(status=PaymentOrder.Status.PAID, paid_at__isnull=False), "paid_at", lambda row: (
         "Payment received", row.plan or row.topup_pack, True,
     )
-    yield "careers", ResumeCheck.objects.filter(user=user).only("created_at", "ats_score"), "created_at", lambda row: (
-        "ATS resume check", f"{row.ats_score} / 100", True,
-    )
     for model, field, label in (
-        (TailoredResume, "created_at", "Resume tailored"),
-        (SavedJob, "created_at", "Job saved"),
-        (JobApplication, "applied_at", "Application tracked"),
+        (ResumeCheck, "created_at", "ATS resume checks"),
+        (TailoredResume, "created_at", "Resumes tailored"),
+        (JobApplication, "applied_at", "Applications tracked"),
     ):
-        yield "careers", model.objects.filter(user=user).only(field, "title", "company"), field, (
-            lambda row, title=label: (title, f"{row.title} ? {row.company}", True)
-        )
+        yield "careers", *daily(model.objects.filter(user=user), field, label)
     yield "account", Review.objects.filter(user=user).only("created_at", "rating"), "created_at", lambda row: (
         "Review submitted", f"{row.rating} / 5", True,
     )
@@ -359,27 +361,30 @@ def _timeline(user, category, token):
     for rank, (kind, queryset, field, describe) in enumerate(_timeline_sources(user)):
         if category and kind != category:
             continue
+        grouped = field == "latest"
+        id_field = "event_id" if grouped else "pk"
         if before:
             moment, prior_rank, pk = before
             cutoff = Q(**{f"{field}__lt": moment})
             if rank < prior_rank:
                 cutoff |= Q(**{field: moment})
             if rank == prior_rank:
-                cutoff |= Q(**{field: moment, "pk__lt": pk})
+                cutoff |= Q(**{field: moment, f"{id_field}__lt": pk})
             queryset = queryset.filter(cutoff)
-        for row in queryset.order_by(f"-{field}", "-pk")[:PAGE_SIZE + 1]:
-            moment = getattr(row, field)
+        for row in queryset.order_by(f"-{field}", f"-{id_field}")[:TIMELINE_PAGE_SIZE + 1]:
+            moment = row[field] if grouped else getattr(row, field)
+            pk = row[id_field] if grouped else row.pk
             title, detail, link = describe(row)
-            events.append(((moment, rank, row.pk), {
-                "id": f"{rank}-{row.pk}", "at": moment, "category": kind, "title": title, "detail": detail,
-                "record": _record(type(row), row.pk) if link else None,
+            events.append(((moment, rank, pk), {
+                "id": f"{rank}-{pk}", "at": moment, "category": kind, "title": title, "detail": detail,
+                "record": _record(queryset.model, pk) if link else None,
             }))
     events.sort(key=lambda event: event[0], reverse=True)
     cursor = None
-    if len(events) > PAGE_SIZE:
-        moment, rank, pk = events[PAGE_SIZE - 1][0]
+    if len(events) > TIMELINE_PAGE_SIZE:
+        moment, rank, pk = events[TIMELINE_PAGE_SIZE - 1][0]
         cursor = signing.dumps((user.pk, category, moment.isoformat(), rank, pk), salt=CURSOR_SALT)
-    return {"events": [event for _, event in events[:PAGE_SIZE]], "next_cursor": cursor}
+    return {"events": [event for _, event in events[:TIMELINE_PAGE_SIZE]], "next_cursor": cursor}
 
 
 class AdminUserActivityView(APIView):

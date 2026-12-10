@@ -589,13 +589,14 @@ const SCORE_LABELS: Record<string, string> = {
   problem_solving: "Problem solving",
 };
 
-function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
-  const [retryState, setRetryState] = useState<"idle" | "sending" | "queued" | "failed">("idle");
+function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQueued: (id: number) => void }) {
+  const [retryState, setRetryState] = useState<"idle" | "sending" | "failed">("idle");
   const retryAssessment = async () => {
     setRetryState("sending");
     try {
       await organizations.retryAssessment(invite.id);
-      setRetryState("queued");
+      onQueued(invite.id);
+      setRetryState("idle");
     } catch {
       setRetryState("failed");
     }
@@ -629,10 +630,10 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
               ))}
             </div>
           </div>
-        ) : (
+        ) : !invite.scoring_error && (
           <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
-            {invite.candidate_status === "finished"
-              ? "Assessment results are pending."
+            {invite.session_status === "scoring" ? "Assessment in progress. Results will appear here." : invite.candidate_status === "finished"
+              ? "No assessment is available for this interview."
               : "The candidate has not submitted the interview."}
           </p>
         )}
@@ -645,18 +646,16 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
 
         {invite.scoring_error && (
           <div className="space-y-2 text-sm">
-            <p>{retryState === "queued" ? "Assessment queued for retry." : invite.scoring_error}</p>
+            <p>{invite.scoring_error}</p>
             {retryState === "failed" && <p>Could not restart the assessment. Refresh and try again.</p>}
-            {retryState !== "queued" && (
-              <button
-                type="button"
-                className="underline disabled:opacity-40"
-                disabled={retryState === "sending"}
-                onClick={retryAssessment}
-              >
-                Retry assessment
-              </button>
-            )}
+            <button
+              type="button"
+              className="underline disabled:opacity-40"
+              disabled={retryState === "sending"}
+              onClick={retryAssessment}
+            >
+              Retry assessment
+            </button>
           </div>
         )}
 
@@ -722,7 +721,7 @@ function CandidateDetail({ invite }: { invite: OrgCandidateInvite }) {
 type InterviewStage = "all" | OrgCandidateInvite["candidate_status"];
 type InterviewSort = "recent" | "role" | "score-desc" | "score-asc";
 
-function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean }) {
+function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean; onQueued: (id: number) => void }) {
   const [stage, setStage] = useState<InterviewStage>("all");
   const [sort, setSort] = useState<InterviewSort>("recent");
   const visibleInvites = useMemo(() => {
@@ -894,7 +893,7 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
                       style={{ gridTemplateRows: isOpen ? "1fr" : "0fr", opacity: isOpen ? 1 : 0 }}
                     >
                       <div className="overflow-hidden">
-                        <CandidateDetail invite={inv} />
+                        <CandidateDetail invite={inv} onQueued={onQueued} />
                       </div>
                     </div>
                   </div>
@@ -932,7 +931,7 @@ function InvitesTable({ invites, liveCameraEnabled }: { invites: OrgCandidateInv
                         Watch live
                       </Link>
                     )}
-                    {isOpen && <CandidateDetail invite={inv} />}
+                    {isOpen && <CandidateDetail invite={inv} onQueued={onQueued} />}
                   </div>
                 );
               })}
@@ -1032,6 +1031,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
   const [dashboard, setDashboard] = useState<OrgDashboard | null>(null);
   const [invites, setInvites] = useState<OrgCandidateInvite[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retryVersion, setRetryVersion] = useState(0);
   const [notMember, setNotMember] = useState(false);
   const [error, setError] = useState("");
 
@@ -1059,6 +1059,33 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const awaitingAssessment = invites.some((invite) => invite.candidate_status === "live" ||
+    (invite.session_status === "scoring" && !invite.scoring_error));
+
+  useEffect(() => {
+    if (view !== "interviews" || !awaitingAssessment) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const latest = await organizations.invites.list(controller.signal);
+        if (!controller.signal.aborted) setInvites(latest);
+      } catch {
+        // Preserve the visible results and retry after a temporary network failure.
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 5000);
+      }
+    }
+    timer = setTimeout(poll, 5000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [view, awaitingAssessment, retryVersion]);
+
+  function assessmentQueued(id: number) {
+    setRetryVersion((value) => value + 1);
+    setInvites((current) => current.map((invite) => invite.id === id
+      ? { ...invite, session_status: "scoring", scoring_error: "" } : invite));
+  }
 
   // Only offer the recruiter tour to members of an organization.
   useTourReady("enterprise", !!dashboard);
@@ -1188,7 +1215,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                 </div>
               )}
               {view === "interviews" && (
-                <InvitesTable invites={invites} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                <InvitesTable invites={invites} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
               )}
               {view === "questions" && (
                 <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.5fr_1fr] lg:items-start">

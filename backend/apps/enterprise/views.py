@@ -24,7 +24,7 @@ from apps.companies.models import Role, Round
 from apps.interviews.engine import opening_turn, response_for_turn
 from apps.interviews.models import InterviewSession
 from apps.interviews.serializers import InterviewSessionSerializer
-from apps.interviews.scoring import scoring_runs_inline
+from apps.interviews.scoring import WORKER_GRACE, rescue_stalled_scoring, scoring_runs_inline
 from apps.interviews.throttles import InterviewThrottle
 from apps.interviews.views import (
     MAX_INTERVIEW_MINUTES,
@@ -225,6 +225,14 @@ class OrgCandidateInviteListCreateView(APIView):
         invites = OrgCandidateInvite.objects.filter(organization=membership.organization).select_related(
             "round__role", "session"
         ).defer("session__transcript", "session__question_plan")
+        # A candidate may close the page immediately after submission. Let the
+        # recruiter list recover one overdue job per poll if the worker is down.
+        overdue = invites.filter(
+            session__status=InterviewSession.Status.SCORING, session__scoring_error="",
+            session__scoring_available_at__lte=timezone.now() - WORKER_GRACE,
+        ).order_by("session__scoring_available_at", "pk").values_list("session_id", flat=True).first()
+        if overdue is not None:
+            rescue_stalled_scoring(overdue)
         return Response(OrgCandidateInviteSerializer(invites, many=True).data)
 
     def post(self, request):
