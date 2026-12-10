@@ -341,7 +341,7 @@ export function UserDirectory({ version, onAdd }: { version: number; onAdd?: () 
   </main>;
 }
 
-const categories = ["account", "navigation", "interviews", "careers", "billing", "enterprise"];
+const categories = ["account", "interviews", "careers", "billing", "enterprise"];
 
 export function UserActivityPage({ id, version, onRecord, canOpen, canEditUser }: {
   id: number;
@@ -410,20 +410,20 @@ export function UserActivityPage({ id, version, onRecord, canOpen, canEditUser }
         <Metric label="Last activity" value={dateText(account.last_activity)} detail={"Last sign-in " + dateTime(account.last_login)} icon={<FiActivity aria-hidden />} />
       </div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,0.44fr)]">
-        <Panel title="Activity timeline">
+        <Panel title="Traction timeline">
           <div className="mb-4 flex flex-wrap gap-1.5" aria-label="Activity category">
             {["", ...categories].map((value) => <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)} className="rounded-full border px-3 py-1 text-xs" style={category === value ? { ...primary, borderColor: "transparent" } : surface}>
-              {value ? humanize(value) : "All activity"}
+              {value ? humanize(value) : "All milestones"}
             </button>)}
           </div>
           {!timeline ? <Status error={error} onRetry={error ? () => setRetry((value) => value + 1) : undefined} /> : <>
-            {!timeline.events.length && <p className="py-4 text-sm" style={muted}>No activity in this category.</p>}
+            {!timeline.events.length && <p className="py-4 text-sm" style={muted}>No milestones in this category.</p>}
             <ol>
               {timeline.events.map((event) => <li key={event.id} className="flex flex-wrap items-start justify-between gap-2 border-t py-3.5" style={border}>
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-medium">{event.title === "page_view" ? `Viewed ${humanize(event.detail)}` : event.title === "feature" ? humanize(event.detail) : event.title}</p>
+                  <p className="break-words text-sm font-medium">{event.title}</p>
                   <p className="mt-1 break-words text-xs" style={muted}>
-                    {humanize(event.category)}{event.detail && !["page_view", "feature"].includes(event.title) ? ` · ${event.detail}` : ""}
+                    {humanize(event.category)}{event.detail ? ` · ${event.detail}` : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-xs" style={muted}>

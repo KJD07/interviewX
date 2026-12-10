@@ -122,25 +122,29 @@ class AdminInsightsTests(TestCase):
             self.assertEqual(response.status_code, 200, response.content)
             self.assertEqual([item["id"] for item in response.json()["results"]], [self.member.pk])
 
-    def test_timeline_cursor_ties_and_legacy_sign_in(self):
+    def test_traction_timeline_rolls_up_usage_before_pagination(self):
         moment = timezone.now() - timedelta(minutes=5)
-        User.objects.filter(pk=self.member.pk).update(last_login=moment)
-        UserActivity.objects.bulk_create([
-            UserActivity(user=self.member, kind="page_view", name="jobs", occurred_at=moment)
-            for _ in range(31)
-        ])
+        UserActivity.objects.create(user=self.member, kind="page_view", name="jobs", occurred_at=moment)
+        UserActivity.objects.create(user=self.member, kind="login", name="login", occurred_at=moment)
+        for day in range(12):
+            for _ in range(2):
+                UserActivity.objects.create(user=self.member, kind="feature", name="enterprise_invite_sent",
+                                            occurred_at=moment - timedelta(days=day))
+        JobApplication.objects.create(user=self.member, title="Engineer", company="Example")
         path = f"{self.users}{self.member.pk}/"
-        response = self.client.get(path)
-        self.assertEqual(response.status_code, 200, response.content)
-        first = response.json()
-        self.assertEqual(len(first["events"]), 25)
+        first = self.client.get(path).json()
+        self.assertEqual(len(first["events"]), 10)
         token = first["next_cursor"]
         second = self.client.get(path, {"cursor": token}).json()
         self.assertIsNone(second["next_cursor"])
         events = first["events"] + second["events"]
-        self.assertEqual(len(events), 33)
-        self.assertEqual(len({item["id"] for item in events}), 33)
-        self.assertIn("Last sign-in on record", {item["title"] for item in events})
+        self.assertEqual(len({item["id"] for item in events}), 14)
+        sent = [e for e in events if e["title"] == "Invitation batches sent"]
+        self.assertEqual(len(sent), 12)
+        self.assertTrue(all(e["detail"] == "2 that day" for e in sent))
+        self.assertEqual({e["title"] for e in events}, {
+            "Invitation batches sent", "Applications tracked", "Account created",
+        })
         self.assertEqual(self.client.get(path, {"cursor": token, "category": "account"}).status_code, 400)
 
     def test_record_editor_has_defaults_supports_partial_saves_and_logs_changes(self):

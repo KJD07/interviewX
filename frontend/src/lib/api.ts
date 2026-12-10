@@ -950,6 +950,7 @@ export interface OrgCandidateInvite {
   candidate_status: "pending" | "live" | "finished" | "expired";
   scores: Record<string, number> | null;
   feedback: string | null;
+  session_status: "in_progress" | "scoring" | "completed" | "abandoned" | null;
   scoring_error?: string;
   email_delivery?: "pending" | "sent" | "failed" | null;
   end_reason: string | null;
@@ -1043,7 +1044,7 @@ export const organizations = {
   },
 
   invites: {
-    list: () => request<OrgCandidateInvite[]>("/api/enterprise/invites/"),
+    list: (signal?: AbortSignal) => request<OrgCandidateInvite[]>("/api/enterprise/invites/", { signal }),
 
     create: (round: number, candidate_email: string, expires_at: string) =>
       request<OrgCandidateInvite>("/api/enterprise/invites/", {

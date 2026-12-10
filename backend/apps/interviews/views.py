@@ -662,81 +662,12 @@ class ChatView(APIView):
 _NON_ANSWER_PHRASES = {
     "", "i don't know", "i dont know", "idk", "no idea", "not sure",
     "skip", "pass", "next", "i have no idea", "dont know", "don't know",
-    "no clue", "no comment", "n/a", "na", "no response",
+    "no clue", "no comment", "n/a", "na", "no response", "no answer given",
 }
 
 
 def _normalize_for_check(text: str) -> str:
     return "".join(ch for ch in text.strip().lower() if ch.isalnum() or ch.isspace()).strip()
-
-
-def _analyze_candidate_engagement(transcript: list[dict]) -> dict:
-    """
-    Deterministically measure how much the candidate actually engaged with
-    the interview, independent of the LLM grader. Used to (a) give the LLM
-    hard numbers to anchor its scoring against, and (b) clamp the final
-    scores as a hard guardrail so a blank/non-attempt interview can never
-    surface a misleadingly generous mid-range score.
-    """
-    candidate_turns = [t for t in transcript if t.get("role") == "user"]
-    total_turns = len(candidate_turns)
-
-    word_counts = [len(t.get("text", "").split()) for t in candidate_turns]
-    total_words = sum(word_counts)
-
-    non_answer_count = sum(
-        1 for t in candidate_turns
-        if _normalize_for_check(t.get("text", "")) in _NON_ANSWER_PHRASES
-    )
-    # Also count answers that are just a couple of throwaway words (e.g. "idk lol")
-    trivial_count = sum(1 for wc in word_counts if wc <= 2)
-
-    substantive_turns = max(total_turns - max(non_answer_count, trivial_count), 0)
-    substantive_ratio = (substantive_turns / total_turns) if total_turns else 0.0
-
-    summary_lines = [
-        f"- Candidate turns: {total_turns}",
-        f"- Total words typed/spoken by candidate across all answers: {total_words}",
-        f"- Non-answers (blank, 'I don't know', 'skip', etc.): {non_answer_count}/{total_turns}",
-        f"- Turns with 2 words or fewer: {trivial_count}/{total_turns}",
-        f"- Estimated substantive answers: {substantive_turns}/{total_turns}",
-    ]
-
-    return {
-        "total_turns": total_turns,
-        "total_words": total_words,
-        "non_answer_count": non_answer_count,
-        "trivial_count": trivial_count,
-        "substantive_ratio": substantive_ratio,
-        "summary_text": "\n".join(summary_lines),
-    }
-
-
-def _clamp_scores_to_engagement(scores: dict, engagement: dict) -> dict:
-    """
-    Hard guardrail: if the candidate barely engaged at all, cap every score
-    low regardless of what the LLM returned. This protects against LLM
-    leniency (e.g. defaulting to a "neutral" 5-6 out of politeness) when
-    there is nothing to actually evaluate.
-    """
-    total_turns = engagement["total_turns"]
-    if total_turns == 0:
-        return {k: 0 for k in scores}
-
-    # No real engagement at all -> hard clamp near zero.
-    if engagement["total_words"] == 0 or engagement["non_answer_count"] == total_turns:
-        cap = 1
-    # Almost everything was a non-answer or trivial throwaway -> very low cap.
-    elif engagement["substantive_ratio"] <= 0.2:
-        cap = 2
-    elif engagement["substantive_ratio"] <= 0.4:
-        cap = 4
-    else:
-        cap = 10  # no clamp needed
-
-    if cap == 10:
-        return scores
-    return {k: min(v, cap) if isinstance(v, (int, float)) else v for k, v in scores.items()}
 
 
 SCORE_FIELDS = ("communication", "technical", "problem_solving", "overall")
@@ -749,13 +680,14 @@ def _grading_evidence(transcript):
     for turn in transcript:
         workspace = turn.get("workspace") or {}
         if turn.get("role") == "ai":
-            workspace_open = workspace_open or bool(workspace)
+            if workspace or "question" in turn:
+                workspace_open = bool(workspace)
             evidence.append(turn)
             continue
-        if turn.get("kind") in {"draft", "clarification", "skip"} or workspace.get("draft"):
-            if turn.get("kind") == "skip":
-                workspace_open = False
+        if turn.get("kind") in {"draft", "clarification"} or workspace.get("draft"):
             continue
+        if turn.get("kind") == "skip":
+            workspace_open = False
         if workspace_open and not workspace and not turn.get("kind"):
             continue
         if workspace:
@@ -785,11 +717,15 @@ def _grade_session(session):
     is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
     detailed = is_enterprise or has_insights(effective_plan(session.user))
     evidence = _grading_evidence(session.transcript)
-    engagement = _analyze_candidate_engagement(evidence)
-    if engagement["total_turns"] == 0:
+    answers = {
+        index: turn["text"] for index, turn in enumerate(evidence)
+        if turn.get("role") == "user" and turn.get("kind") not in {"skip", "no_response"}
+        and _normalize_for_check(turn["text"]) not in _NON_ANSWER_PHRASES
+    }
+    if not answers:
         return {
             "scores": dict.fromkeys(SCORE_FIELDS, 0),
-            "feedback": "No answers were submitted for this interview.",
+            "feedback": "No assessable answers were submitted for this interview.",
             "insights": {},
         }
 
@@ -800,10 +736,9 @@ def _grade_session(session):
         round_title=round_obj.title,
         questions=questions,
         detailed=detailed,
-        engagement_summary=engagement["summary_text"],
         require_evidence=is_enterprise,
     )
-    raw = chat_completion(messages, max_tokens=1600, temperature=0)
+    raw = chat_completion(messages, max_tokens=2400, temperature=0, json_object=True)
     clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     result = json.loads(clean)
     if not isinstance(result, dict):
@@ -811,45 +746,27 @@ def _grade_session(session):
     scores = {key: _validated_score(result.get(key)) for key in SCORE_FIELDS}
     quotes = []
     if is_enterprise and any(score > 2 for score in scores.values()):
-        quotes = result.get("evidence")
-        answers = [turn["text"] for turn in evidence if turn.get("role") == "user"]
-        if not isinstance(quotes, list) or not 1 <= len(quotes) <= 8:
+        references = result.get("evidence_turns")
+        if not isinstance(references, list) or not 1 <= len(references) <= 8:
             raise ValueError("Missing grading evidence")
-        for quote in quotes:
-            quote = _validated_text(quote, 260)
-            if len(quote) < 8 or not any(quote in answer for answer in answers):
-                raise ValueError("Grading cited text the candidate did not submit")
-
-    scores_before_clamp = dict(scores)
-    scores = _clamp_scores_to_engagement(scores, engagement)
-    was_clamped = scores != scores_before_clamp
+        for ref in references:
+            if type(ref) is not int or ref not in answers:
+                raise ValueError("Invalid grading evidence reference")
+            excerpt = answers[ref].strip()[:260]
+            if excerpt not in quotes:
+                quotes.append(excerpt)
 
     feedback_text = _validated_text(result.get("feedback"), 2600)
-    if was_clamped and engagement["total_words"] == 0:
-        feedback_text = (
-            "No answers were provided during this interview, so no real assessment "
-            "of your skills could be made. Try the interview again and answer each "
-            "question — even a partial or uncertain attempt is scored far better "
-            "than no answer at all."
-        )
-    elif was_clamped:
-        feedback_text = (
-            (feedback_text + " " if feedback_text else "")
-            + "Note: most questions received little to no substantive answer, "
-            "so scores reflect that limited engagement rather than technical ability alone."
-        )
-
     insights = {}
     if detailed:
         raw_topics = result.get("topics", [])
         raw_improvements = result.get("improvement_areas", [])
         if not isinstance(raw_topics, list) or not isinstance(raw_improvements, list):
             raise ValueError("Invalid grading insights")
-        cap = max(scores.values()) if was_clamped else 10
         topics = [
             {
                 "name": _validated_text(topic["name"], 120),
-                "score": min(_validated_score(topic["score"]), cap),
+                "score": _validated_score(topic["score"]),
                 "note": _validated_text(topic["note"], 600),
             }
             for topic in raw_topics[:6]
