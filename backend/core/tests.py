@@ -14,12 +14,15 @@ class AssessmentPromptTests(SimpleTestCase):
             role_title="Engineer",
             round_title="Technical",
             questions=[{"question_type": "coding", "question_text": "Write a parser."}],
+            question_status={0: "answered"},
+            turn_questions={0: 0},
             require_evidence=True,
         )
         self.assertNotIn(candidate_text, messages[0]["content"])
         record = json.loads(messages[1]["content"])
         self.assertEqual(record["transcript"], [{"role": "candidate", "turn_id": 0, "question": 0, "text": candidate_text}])
         self.assertIn("evidence_turns", messages[0]["content"])
+        self.assertEqual(record["question_bank"][0]["status"], "answered")
 
 
 class GraphRunnerTests(SimpleTestCase):

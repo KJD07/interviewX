@@ -8,6 +8,7 @@ import type { InterviewSession } from "@/lib/api";
 import { planOf, isPaidPlan } from "@/lib/plans";
 import RealInterviewReportModal from "@/components/RealInterviewReportModal";
 import ReviewCard from "@/components/ReviewCard";
+import QuestionBreakdown from "@/components/QuestionBreakdown";
 
 // ── Score ring ────────────────────────────────────────────────────────────────
 
@@ -428,6 +429,19 @@ export default function ResultsPage() {
               >
                 See upgrade options →
               </button>
+            </div>
+          )}
+
+          {/* Per-question grades behind the overall score */}
+          {plan.hasInsights && s.insights?.questions && s.insights.questions.length > 0 && (
+            <div
+              className="rounded-xl px-4 py-5 sm:px-6 sm:py-6"
+              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+            >
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider" style={{ color: "var(--ink-dim)" }}>
+                Question by question
+              </h2>
+              <QuestionBreakdown questions={s.insights.questions} />
             </div>
           )}
 

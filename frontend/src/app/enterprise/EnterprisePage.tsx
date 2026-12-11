@@ -10,6 +10,7 @@ import Link from "next/link";
 import { organizations, ApiError } from "@/lib/api";
 import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
+import QuestionBreakdown from "@/components/QuestionBreakdown";
 import { trackEvent } from "@/lib/posthog";
 import { useTourReady } from "@/context/TourContext";
 
@@ -636,6 +637,15 @@ function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQ
               ? "No assessment is available for this interview."
               : "The candidate has not submitted the interview."}
           </p>
+        )}
+
+        {invite.insights?.questions && invite.insights.questions.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+              Question by question
+            </p>
+            <QuestionBreakdown questions={invite.insights.questions} strict />
+          </div>
         )}
 
         {invite.email_delivery === "failed" && (

@@ -208,7 +208,21 @@ export interface RegisterResponse {
   requires_verification: true;
 }
 
+// One planned question's grade. "skipped": asked but not answered (scores 0);
+// "not_reached": never asked (null score; counts as 0 only in recruiter
+// assessments, which measure every candidate on the whole question set).
+export interface QuestionResult {
+  index: number;
+  question: string;
+  type: string;
+  status: "answered" | "skipped" | "not_reached";
+  score: number | null;
+  covered: string;
+  missed: string;
+}
+
 export interface InterviewInsights {
+  questions?: QuestionResult[];
   evidence?: string[];
   topics?: { name: string; score: number; note: string }[];
   improvement_areas?: { area: string; suggestion: string }[];

@@ -1,0 +1,70 @@
+import type { QuestionResult } from "@/lib/api";
+
+function verdict(result: QuestionResult): { label: string; color: string } {
+  if (result.status === "not_reached") return { label: "Not reached", color: "var(--ink-faint)" };
+  if (result.status === "skipped") return { label: "Not answered", color: "var(--danger)" };
+  const score = result.score ?? 0;
+  if (score >= 7) return { label: "Strong", color: "var(--success)" };
+  if (score >= 5) return { label: "Acceptable", color: "var(--warn)" };
+  return { label: "Weak", color: "var(--danger)" };
+}
+
+/**
+ * Per-question grades behind the overall score. `strict` is a recruiter
+ * assessment, where questions never reached also count as 0.
+ */
+export default function QuestionBreakdown({
+  questions,
+  strict = false,
+}: {
+  questions: QuestionResult[];
+  strict?: boolean;
+}) {
+  const answered = questions.filter((q) => q.status === "answered").length;
+  const reached = questions.filter((q) => q.status !== "not_reached").length;
+  const counted = strict ? questions.length : reached;
+  return (
+    <div>
+      <p className="text-xs mb-3" style={{ color: "var(--ink-dim)" }}>
+        {answered} of {questions.length} questions answered. The overall score is the average of{" "}
+        {strict ? "all" : "the"} {counted} {strict ? "questions" : `question${counted === 1 ? "" : "s"} reached`}, with
+        unanswered questions counted as 0.
+      </p>
+      <ol className="space-y-2.5">
+        {questions.map((q) => {
+          const { label, color } = verdict(q);
+          return (
+            <li
+              key={q.index}
+              className="rounded-lg px-4 py-3"
+              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-medium min-w-0" style={{ color: "var(--ink)" }}>
+                  <span style={{ color: "var(--ink-faint)" }}>Q{q.index + 1}. </span>
+                  {q.question}
+                </p>
+                <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color }}>
+                  {label}
+                  {q.score !== null && ` · ${q.score}/10`}
+                </span>
+              </div>
+              {q.covered && (
+                <p className="text-xs mt-1.5" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold" style={{ color: "var(--success)" }}>Got right: </span>
+                  {q.covered}
+                </p>
+              )}
+              {q.missed && (
+                <p className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold" style={{ color: "var(--danger)" }}>Missing: </span>
+                  {q.missed}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

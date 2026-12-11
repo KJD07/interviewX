@@ -67,6 +67,7 @@ endpoints exist and are wired. STATE.md was incorrectly saying "not started."
 - `apps/interviews/urls.py` — all three AI engine routes wired
 - Plan limit enforcement: free users capped at 2 interviews/month
 - Feedback scoring: communication, technical, problem_solving, overall (0–10)
+  - Since 2026-12-10, grading is per question (`_grade_session` in `apps/interviews/views.py`): the server decides each planned question's status (answered / skipped / not_reached) from the transcript, the model scores only answered questions (with `covered`/`missed` notes and, for recruiter interviews, evidence turns from that question), and `overall` is computed in code as the mean of question scores. A skipped question counts as 0; a never-reached one counts as 0 only in recruiter assessments, while practice is averaged over the questions reached. Results are stored in `insights.questions` and shown as "Question by question" on the results page and recruiter report. Older sessions keep their model-given overall and have no `insights.questions`.
 
 ### Phase 6 ✅
 Files changed (all in `frontend/src/`):

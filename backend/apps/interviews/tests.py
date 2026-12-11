@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -14,6 +15,21 @@ from .models import InterviewSession
 from .views import _format_workspace_submission
 
 User = get_user_model()
+
+
+def grade_reply(questions, **dimensions):
+    """A grader reply scoring each {question index: score}."""
+    return json.dumps({
+        "communication": 6, "technical": 6, "problem_solving": 6, **dimensions,
+        "questions": [
+            {"question": index, "score": score, "covered": "Named the idea.", "missed": "", "evidence_turns": []}
+            for index, score in questions.items()
+        ],
+        "feedback": "Good effort.",
+    })
+
+
+GRADE_SIX = grade_reply({0: 6})
 
 
 class WorkspaceSubmissionFormatTests(TestCase):
@@ -132,10 +148,7 @@ class EndInterviewScoringTests(TestCase):
     @patch("apps.interviews.views.chat_completion")
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=True)
     def test_end_returns_completed_session_with_scores(self, mock_inline, mock_llm):
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         res = self.client.post(f"/api/interviews/{self.session.pk}/end/")
         self.assertIn(res.status_code, (200, 202))
         self.session.refresh_from_db()
@@ -166,10 +179,7 @@ class EndInterviewScoringTests(TestCase):
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
         self.assertTrue(self.session.scoring_error)
         self.assertEqual(self.session.scores, {})
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         self.assertEqual(self.client.post(url).status_code, 200)
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
@@ -195,10 +205,7 @@ class EndInterviewScoringTests(TestCase):
     def test_status_poll_grades_job_no_worker_picked_up(self, mock_inline, mock_thread, mock_llm):
         from .scoring import WORKER_GRACE, _run_scoring_job_in_thread
 
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         status_url = f"/api/interviews/{self.session.pk}/status/"
         self.client.post(f"/api/interviews/{self.session.pk}/end/")
 
@@ -537,3 +544,75 @@ class InviteClockStartsOnBeginTests(TestCase):
         OrgCandidateInvite.objects.filter(pk=self.invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
         self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 410)
         self.assertEqual(InterviewSession.objects.get(pk=session_id).status, InterviewSession.Status.ABANDONED)
+
+
+class PerQuestionScoringTests(TestCase):
+    """The overall score is the mean of per-question scores, computed by the
+    server; the model only scores answered questions."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="pq", email="pq@example.com", password="pw12345!")
+        company = Company.objects.create(name="Acme")
+        role = Role.objects.create(company=company, title="SDE")
+        self.round = Round.objects.create(role=role, title="Screen")
+        plan = [{"question_text": text, "question_type": "other", "ideal_answer": ""} for text in ["Q1?", "Q2?", "Q3?", "Q4?"]]
+        self.session = InterviewSession.objects.create(
+            user=self.user, round=self.round, question_plan=plan,
+            transcript=[
+                {"role": "ai", "question": 0, "text": "Q1?"},
+                {"role": "user", "question": 0, "kind": "answer", "text": "A hash map."},
+                {"role": "ai", "for_question": 0, "kind": "follow_up", "text": "Why?"},
+                {"role": "user", "question": 0, "kind": "answer", "text": "O(1) lookups."},
+                {"role": "ai", "question": 1, "text": "Q2?"},
+                {"role": "user", "question": 1, "kind": "skip", "text": "pass"},
+                {"role": "ai", "question": 2, "text": "Q3?"},
+                {"role": "user", "question": 2, "kind": "answer", "text": "Use a queue."},
+            ],
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _end(self):
+        with patch("apps.interviews.scoring.scoring_runs_inline", return_value=True):
+            self.client.post(f"/api/interviews/{self.session.pk}/end/")
+        self.session.refresh_from_db()
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_practice_overall_counts_skips_as_zero_and_ignores_unreached(self, llm):
+        llm.return_value = grade_reply({0: 9, 2: 6, 1: 10, 3: 10}, communication=8)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        # (9 + 0 + 6) / 3 — the model's scores for the skipped and unreached questions are ignored.
+        self.assertEqual(self.session.scores["overall"], 5.0)
+        self.assertEqual(self.session.scores["communication"], 8)
+        rows = self.session.insights["questions"]
+        self.assertEqual([row["status"] for row in rows], ["answered", "skipped", "answered", "not_reached"])
+        self.assertEqual([row["score"] for row in rows], [9, 0, 6, None])
+        self.assertEqual(rows[0]["covered"], "Named the idea.")
+        record = json.loads(llm.call_args.args[0][1]["content"])
+        self.assertEqual([q["status"] for q in record["question_bank"]], ["answered", "skipped", "answered"])
+        self.assertEqual(record["transcript"][3]["question"], 0)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_missing_grade_for_an_answered_question_fails_scoring(self, llm):
+        llm.return_value = grade_reply({0: 9})
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_legacy_turns_are_matched_to_the_question_asked(self, llm):
+        self.session.transcript = [
+            {"role": "ai", "text": "Hi, welcome. Q1?"},
+            {"role": "user", "text": "A hash map."},
+            {"role": "ai", "text": "Thanks. Q2?"},
+            {"role": "user", "text": "Two pointers."},
+        ]
+        self.session.save(update_fields=["transcript"])
+        llm.return_value = grade_reply({0: 8, 1: 4})
+        self._end()
+        self.assertEqual(self.session.scores["overall"], 6.0)
+        self.assertEqual(
+            [row["status"] for row in self.session.insights["questions"]],
+            ["answered", "answered", "not_reached", "not_reached"],
+        )

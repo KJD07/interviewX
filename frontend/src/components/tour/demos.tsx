@@ -209,7 +209,7 @@ function ResultsDemo() {
         <div className="rounded-[12px] px-4 py-3 flex flex-col justify-between" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}>
           <span className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: "var(--lime)" }}>Overall</span>
           <motion.span className="font-display text-[34px] font-bold leading-none tabular-nums" animate={{ opacity: show ? 1 : 0.25 }}>
-            7.4<span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
+            7.3<span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
           </motion.span>
         </div>
         <div className="space-y-2.5 pt-1">
@@ -231,7 +231,17 @@ function ResultsDemo() {
         transition={{ delay: show ? 0.8 : 0 }}
       >
         <span className="font-semibold" style={{ color: "var(--ink)" }}>Feedback: </span>
-        Clear structure and good examples. State the trade-offs before you start coding, and quantify the impact of your fix.
+        Clear structure and good examples. State the trade-offs before you start coding.
+      </motion.div>
+      {/* Same labels as the real "Question by question" list; the overall is their average. */}
+      <motion.div
+        className="mx-4 mt-2 flex flex-wrap gap-1.5"
+        animate={{ opacity: show ? 1 : 0 }}
+        transition={{ delay: show ? 1.2 : 0 }}
+      >
+        <Pill tone="ok">Q1 · Strong · 9/10</Pill>
+        <Pill tone="ok">Q2 · Strong · 8/10</Pill>
+        <Pill tone="warn">Q3 · Acceptable · 5/10</Pill>
       </motion.div>
     </Frame>
   );
@@ -483,10 +493,15 @@ function EnterpriseReportDemo() {
                   ))}
                 </div>
                 <div className="text-[10px] space-y-0.5" style={{ color: "var(--ink-dim)" }}>
-                  <div className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</div>
-                  <div className="flex items-center gap-1"><Pill tone="warn">2×</Pill> Tab switch / left fullscreen</div>
-                  <div className="flex items-center gap-1"><Pill tone="warn">1×</Pill> Looking away</div>
+                  <div className="font-semibold" style={{ color: "var(--ink)" }}>Question by question</div>
+                  <div className="flex items-center gap-1"><Pill tone="ok">Strong</Pill> Q1 · 9/10</div>
+                  <div className="flex items-center gap-1"><Pill tone="warn">Acceptable</Pill> Q2 · 6/10</div>
                 </div>
+                <p className="col-span-2 flex items-center gap-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</span>
+                  <Pill tone="warn">2×</Pill> Tab switch / left fullscreen
+                  <Pill tone="warn">1×</Pill> Looking away
+                </p>
               </motion.div>
             )}
           </div>
