@@ -199,11 +199,15 @@ def build_feedback_prompt(
         if question_status.get(index, "not_reached") != "not_reached"
     ]
 
+    # Asking for the key-point checks before the score was tried and scored
+    # worse on the calibration set (manage.py calibrate_grading): gpt-4o-mini
+    # then marked more points covered and gave 10s. The server caps a score
+    # with a missed key point instead (see _validated_question_grades).
     question_shape = (
         '{"question": <integer index from question_bank>, "score": <integer 0-10>, '
         '"covered": "<1 sentence: what the answer got right, or empty>", '
         '"missed": "<1 sentence: what was wrong or missing, or empty>", '
-        '"wrong_claims": "<1 sentence naming any factually wrong claim the candidate made on this question, or empty>", '
+        '"wrong_claims": "<1 sentence quoting a statement the candidate made that is factually false, or empty. Omissions and correct but slower approaches are not wrong claims>", '
         '"evidence_turns": [<turn_id integers of this question\'s candidate turns the score rests on>], '
         '"key_point_checks": [{"point": "<the key point, copied>", "covered": <true|false>}, ... one per key_points entry, in order; [] if the question has none]}'
     )
@@ -242,8 +246,10 @@ def build_feedback_prompt(
 ## Critical rules — do not violate these
 - Return exactly one entry in "questions" for every question_bank entry whose status is "answered", and none for other statuses. Score each question on its own, together with its follow-ups: a candidate turn belongs to the question its "question" field names.
 - Judge accuracy, relevance and reasoning at the depth the question calls for. A concise, complete answer can earn full credit. Accept valid approaches beyond the reference answer.
-- When a question has "key_points", they list what a complete answer covers. In "key_point_checks", copy each point in order and set "covered" to true only when the candidate's answer to that question states it correctly, in their own words or by a valid equivalent. Check each point against the transcript separately. Anchor the score on the share of points covered, crediting valid substance beyond them.
-- A clearly wrong claim about the question's core concept caps that question at 4, even if other parts are right. Name every wrong claim in "wrong_claims"; leave it empty when there is none.
+- When a question has "key_points", they list what a complete answer covers. In "key_point_checks", copy each point in order and set "covered" to true only when the candidate's answer to that question states it correctly, in their own words or by a valid equivalent. Check each point against the transcript separately.
+- Anchor each question's score on its key points: all covered → 8-10 by depth and precision; most → 6-7; about half → 4-5; one → 2-4; none → 0-2. An answer that correctly solves the problem another valid way, instead of covering the listed points, can score up to 7, less if it is less efficient than the reference approach.
+- A clearly wrong claim about the question's core concept caps that question at 4, even if other parts are right. Name every wrong claim in "wrong_claims"; leave it empty when there is none. Only factually false statements are wrong claims: gaps, vagueness and a correct but slower approach are not.
+- Length, confidence and buzzwords earn nothing on their own: an answer that names the topic but explains none of its substance scores 0-2.
 - Questions with status "skipped" were asked but got no assessable answer; mention them in feedback when relevant. The server scores them, so do not score them.
 - Score communication, technical and problem_solving independently, across the answered questions only.
 - Do not give credit for confidence, politeness, or effort alone — only for actual demonstrated correctness/relevance.

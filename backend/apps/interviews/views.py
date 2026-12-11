@@ -682,6 +682,7 @@ SCORE_FIELDS = ("communication", "technical", "problem_solving", "overall")
 # The model scores these; "overall" is computed from the per-question scores.
 DIMENSION_FIELDS = SCORE_FIELDS[:3]
 MAX_EVIDENCE_PER_QUESTION = 4
+MAX_SCORE_WITH_MISSED_POINT = 8
 # Stands in for the question bank on sessions that never recorded one, so the
 # answers are still graded as one block.
 NO_QUESTION_BANK = {
@@ -845,13 +846,17 @@ def _validated_question_grades(raw, status, answers, turn_questions, *, require_
                 raise ValueError("Invalid grading evidence reference")
             if score > 2 and not 1 <= len(own) <= MAX_EVIDENCE_PER_QUESTION:
                 raise ValueError("Missing grading evidence")
+        points_covered = _validated_points_covered(item.get("key_point_checks"), point_counts.get(index, 0))
+        if point_counts.get(index) and len(points_covered) < point_counts[index]:
+            # The prompt reserves 9-10 for answers covering every key point.
+            score = min(score, MAX_SCORE_WITH_MISSED_POINT)
         grades[index] = {
             "score": score,
             "covered": _optional_text(item.get("covered"), 400),
             "missed": _optional_text(item.get("missed"), 400),
             "wrong": _optional_text(item.get("wrong_claims"), 400),
             "evidence": list(dict.fromkeys(own))[:MAX_EVIDENCE_PER_QUESTION],
-            "points_covered": _validated_points_covered(item.get("key_point_checks"), point_counts.get(index, 0)),
+            "points_covered": points_covered,
         }
     if set(grades) != {index for index, value in status.items() if value == "answered"}:
         raise ValueError("Missing question grade")
@@ -899,8 +904,27 @@ def _grade_session(session):
         round_obj, questions = _get_round_with_context(session.round_id)
     questions = _attach_rubrics(round_obj, questions) if questions else [NO_QUESTION_BANK]
     is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
-    detailed = is_enterprise or has_insights(effective_plan(session.user))
-    evidence = _grading_evidence(session.transcript)
+    return grade_interview(
+        questions=questions,
+        transcript=session.transcript,
+        company_name=round_obj.role.company.name,
+        role_title=round_obj.role.title,
+        round_title=round_obj.title,
+        assessment=is_enterprise,
+        detailed=is_enterprise or has_insights(effective_plan(session.user)),
+    )
+
+
+def grade_interview(*, questions, transcript, company_name, role_title, round_title, assessment, detailed):
+    """Grade one interview with the model and validate the result.
+
+    No database access: `_grade_session` supplies the context, and the
+    calibration command (`manage.py calibrate_grading`) calls this directly.
+    `assessment` is a recruiter interview: stricter evidence rules, and
+    unreached questions count as 0. Raises ValueError on an invalid reply.
+    """
+    is_enterprise = assessment
+    evidence = _grading_evidence(transcript)
     answers = {
         index: turn["text"] for index, turn in enumerate(evidence)
         if turn.get("role") == "user" and turn.get("kind") not in {"skip", "no_response"}
@@ -917,9 +941,9 @@ def _grade_session(session):
 
     messages = build_feedback_prompt(
         transcript=evidence,
-        company_name=round_obj.role.company.name,
-        role_title=round_obj.role.title,
-        round_title=round_obj.title,
+        company_name=company_name,
+        role_title=role_title,
+        round_title=round_title,
         questions=questions,
         question_status=status,
         turn_questions=turn_questions,

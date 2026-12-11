@@ -773,3 +773,95 @@ class TopicRollupTests(TestCase):
         self.assertEqual(topics["Hash Maps"]["level"], "strong")
         self.assertIsNone(topics["Hash Maps"]["practice"])
         self.assertNotIn("_variants", topics["Hash Maps"])
+
+
+class GradingCalibrationTests(TestCase):
+    """The calibration set is well formed, and the drift checks pass a grader
+    that matches the targets and fail one that does not (no network)."""
+
+    def test_calibration_set_is_valid(self):
+        from .calibration import load_cases
+
+        cases = load_cases()
+        self.assertGreaterEqual(len(cases), 12)
+        self.assertEqual({case["mode"] for case in cases}, {"practice", "assessment"})
+
+    def test_follow_ups_become_interviewer_turns(self):
+        from .calibration import interview_for, load_cases
+
+        case = next(c for c in load_cases() if any(isinstance(a, dict) for a in c["answers"]))
+        plan, transcript = interview_for(case)
+        self.assertEqual(plan[0]["rubric_points"], case["question"]["key_points"])
+        self.assertEqual([t["role"] for t in transcript], ["ai", "user", "ai", "user"])
+        self.assertEqual(transcript[2]["kind"], "follow_up")
+
+    @staticmethod
+    def _reply_for(cases, shift=0, flip_wrong=False):
+        """A mocked grader reply that hits each case's targets (shifted)."""
+        def reply(messages, **kwargs):
+            record = json.loads(messages[1]["content"])
+            answer = next(t["text"] for t in reversed(record["transcript"]) if t["role"] == "candidate")
+            case = next(c for c in cases if c["question"]["text"] == record["question_bank"][0]["prompt"]
+                        and answer in [a if isinstance(a, str) else a["answer"] for a in c["answers"]])
+            expected = case["expected"]
+            points = case["question"]["key_points"]
+            score = max(0, min(10, expected["score"] + shift))
+            wrong = expected["wrong_claim"] != flip_wrong
+            turn = len(record["transcript"]) - 1
+            return json.dumps({
+                "communication": 5, "technical": 5, "problem_solving": 5, "feedback": "ok",
+                "topics": [], "improvement_areas": [],
+                "questions": [{
+                    "question": 0, "score": score, "covered": "", "missed": "",
+                    "wrong_claims": "Said something false." if wrong else "",
+                    "evidence_turns": [turn] if score > 2 else [],
+                    "key_point_checks": [{"point": p, "covered": i in expected["covered"]} for i, p in enumerate(points)],
+                }],
+            })
+        return reply
+
+    def test_grader_matching_the_targets_passes(self):
+        from .calibration import load_cases, run_calibration
+
+        cases = load_cases()
+        with patch("apps.interviews.views.chat_completion", side_effect=self._reply_for(cases)):
+            result = run_calibration(cases, runs=1, workers=1)
+        failing = [(c["id"], c["scores"], c["errors"]) for c in result["cases"] if not c["passed"]]
+        self.assertEqual(failing, [])
+        self.assertTrue(result["summary"]["passed"])
+        self.assertEqual(result["summary"]["point_agreement"], 1.0)
+
+    def test_drifted_grader_fails(self):
+        from .calibration import load_cases, run_calibration
+
+        cases = load_cases()
+        with patch("apps.interviews.views.chat_completion", side_effect=self._reply_for(cases, shift=-3, flip_wrong=True)):
+            result = run_calibration(cases, runs=1, workers=1)
+        summary = result["summary"]
+        self.assertFalse(summary["passed"])
+        self.assertGreater(summary["mean_error"], 1.0)
+        self.assertEqual(summary["wrong_claim_accuracy"], 0.0)
+
+    def test_failed_gradings_fail_the_case(self):
+        from .calibration import load_cases, run_calibration
+
+        case = load_cases()[0]
+        with patch("apps.interviews.views.chat_completion", side_effect=RuntimeError("OpenRouter returned 402")):
+            result = run_calibration([case], runs=2, workers=1)
+        self.assertEqual(result["cases"][0]["scores"], [None, None])
+        self.assertFalse(result["summary"]["passed"])
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_score_with_a_missed_key_point_is_capped(self, llm):
+        from .views import MAX_SCORE_WITH_MISSED_POINT, grade_interview
+
+        plan = [{"question_text": "Q?", "question_type": "other", "ideal_answer": "", "rubric_points": ["a", "b"], "topic_tags": []}]
+        transcript = [{"role": "ai", "question": 0, "text": "Q?"}, {"role": "user", "question": 0, "kind": "answer", "text": "An answer."}]
+        reply = json.loads(grade_reply({0: 10}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "a", "covered": True}, {"point": "b", "covered": False}]
+        llm.return_value = json.dumps(reply)
+        kwargs = dict(questions=plan, transcript=transcript, company_name="C", role_title="R", round_title="T", assessment=False, detailed=False)
+        self.assertEqual(grade_interview(**kwargs)["insights"]["questions"][0]["score"], MAX_SCORE_WITH_MISSED_POINT)
+        reply["questions"][0]["key_point_checks"][1]["covered"] = True
+        llm.return_value = json.dumps(reply)
+        self.assertEqual(grade_interview(**kwargs)["insights"]["questions"][0]["score"], 10)
