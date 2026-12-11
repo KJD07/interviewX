@@ -62,7 +62,7 @@ export const candidateTour: TourDef = {
       route: "/companies",
       demo: "results",
       title: "Your interview report",
-      body: "When you end an interview, each question is graded on a strict 0–10 scale, with what you got right and what was missing. Your overall score is the average of the questions you reached, and a skipped question counts as 0. You also get communication, technical and problem-solving scores and written feedback. Every report stays on your dashboard.",
+      body: "When you end an interview, each question is graded on a strict 0–10 scale, with its topics and a checklist of the key points a strong answer covers, ticked where you covered them. Your overall score is the average of the questions you reached, and a skipped question counts as 0. You also get communication, technical and problem-solving scores and written feedback. Every report stays on your dashboard.",
     },
     {
       id: "skills",

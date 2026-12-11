@@ -219,6 +219,12 @@ export interface QuestionResult {
   score: number | null;
   covered: string;
   missed: string;
+  /** Factually wrong claims the candidate made on this question (empty if none). */
+  wrong?: string;
+  /** Topics the question tests (absent on interviews graded before tags existed). */
+  tags?: string[];
+  /** Answered questions with a generated checklist: which key points the answer covered. */
+  key_points?: { point: string; covered: boolean }[];
 }
 
 export interface InterviewInsights {

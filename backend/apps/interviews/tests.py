@@ -616,3 +616,65 @@ class PerQuestionScoringTests(TestCase):
             [row["status"] for row in self.session.insights["questions"]],
             ["answered", "answered", "not_reached", "not_reached"],
         )
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_key_points_are_marked_and_tags_kept(self, llm):
+        plan = [dict(q) for q in self.session.question_plan]
+        plan[0].update(topic_tags=["Hashing"], rubric_points=["Names a hash map", "Explains O(1) lookup", "Mentions collisions"])
+        self.session.question_plan = plan
+        self.session.save(update_fields=["question_plan"])
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [
+            {"point": "Names a hash map", "covered": True}, {"point": "O(1)", "covered": True},
+            {"point": "Collisions", "covered": False},
+        ]
+        reply["questions"][0]["wrong_claims"] = "Said lookups are O(n)."
+        reply["questions"][1]["key_point_checks"] = [{"point": "x", "covered": True}]  # Q3 has no key points: ignored.
+        llm.return_value = json.dumps(reply)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        rows = self.session.insights["questions"]
+        self.assertEqual(rows[0]["tags"], ["Hashing"])
+        self.assertEqual(
+            rows[0]["key_points"],
+            [{"point": "Names a hash map", "covered": True}, {"point": "Explains O(1) lookup", "covered": True},
+             {"point": "Mentions collisions", "covered": False}],
+        )
+        self.assertNotIn("key_points", rows[2])
+        self.assertEqual((rows[0]["wrong"], rows[2]["wrong"]), ("Said lookups are O(n).", ""))
+        record = json.loads(llm.call_args.args[0][1]["content"])
+        self.assertEqual(record["question_bank"][0]["key_points"][0], "Names a hash map")
+        self.assertNotIn("key_points", record["question_bank"][2])
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_missing_or_misaligned_key_point_checks_fail_the_grade(self, llm):
+        plan = [dict(q) for q in self.session.question_plan]
+        plan[0]["rubric_points"] = ["Names a hash map", "Explains O(1) lookup"]
+        self.session.question_plan = plan
+        self.session.save(update_fields=["question_plan"])
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "Names a hash map", "covered": True}]
+        llm.return_value = json.dumps(reply)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+        llm.return_value = grade_reply({0: 7, 2: 6})
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_rubric_generated_after_the_interview_started_is_used(self, llm):
+        InterviewQuestion.objects.create(
+            round=self.round, question_text="Q1?", question_type="other",
+            rubric_status="ready", topic_tags=["Hashing"], rubric_points=["Names a hash map", "Explains O(1) lookup"],
+        )
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "a", "covered": False}, {"point": "b", "covered": True}]
+        llm.return_value = json.dumps(reply)
+        self._end()
+        rows = self.session.insights["questions"]
+        self.assertEqual(rows[0]["tags"], ["Hashing"])
+        self.assertEqual([kp["covered"] for kp in rows[0]["key_points"]], [False, True])
+        self.assertEqual(rows[2]["tags"], [])
+

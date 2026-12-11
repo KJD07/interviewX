@@ -65,17 +65,57 @@ export default function QuestionBreakdown({
                   {q.score !== null && ` · ${q.score}/10`}
                 </span>
               </div>
-              {q.covered && (
-                <p className="text-xs mt-1.5" style={{ color: "var(--ink-dim)" }}>
-                  <span className="font-semibold" style={{ color: "var(--success)" }}>Got right: </span>
-                  {q.covered}
-                </p>
+              {q.tags && q.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {q.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="text-[10px] px-1.5 py-0.5 rounded"
+                      style={{ background: "var(--surface-2)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
               )}
-              {q.missed && (
-                <p className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
-                  <span className="font-semibold" style={{ color: "var(--danger)" }}>Missing: </span>
-                  {q.missed}
-                </p>
+              {q.key_points && q.key_points.length > 0 ? (
+                <ul className="mt-2 space-y-0.5">
+                  {q.key_points.map((kp) => (
+                    <li key={kp.point} className="flex gap-1.5 text-xs" style={{ color: "var(--ink-dim)" }}>
+                      <span
+                        aria-label={kp.covered ? "Covered" : "Not covered"}
+                        className="shrink-0 font-semibold"
+                        style={{ color: kp.covered ? "var(--success)" : "var(--danger)" }}
+                      >
+                        {kp.covered ? "✓" : "✗"}
+                      </span>
+                      <span>{kp.point}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                q.covered && (
+                  <p className="text-xs mt-1.5" style={{ color: "var(--ink-dim)" }}>
+                    <span className="font-semibold" style={{ color: "var(--success)" }}>Got right: </span>
+                    {q.covered}
+                  </p>
+                )
+              )}
+              {/* With a checklist, the unticked points already say what was missing. */}
+              {q.key_points && q.key_points.length > 0 ? (
+                q.wrong && (
+                  <p className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                    <span className="font-semibold" style={{ color: "var(--danger)" }}>Incorrect: </span>
+                    {q.wrong}
+                  </p>
+                )
+              ) : (
+                q.missed && (
+                  <p className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                    <span className="font-semibold" style={{ color: "var(--danger)" }}>Missing: </span>
+                    {q.missed}
+                  </p>
+                )
               )}
             </li>
           );

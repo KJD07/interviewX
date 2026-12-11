@@ -15,7 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.companies.models import Round
+from apps.companies.models import InterviewQuestion, Round
 from apps.subscriptions.plans import (
     effective_monthly_limit,
     effective_plan,
@@ -33,6 +33,8 @@ from .engine import (
     MAX_CLARIFICATIONS,
     MAX_FOLLOW_UPS,
     MAX_NUDGES,
+    MAX_QUESTION_CHARS,
+    MAX_RUBRIC_CHARS,
     MOVE_ON_TEXT,
     NO_RESPONSE_MESSAGE,
     NUDGE_TEXT,
@@ -774,9 +776,54 @@ def _optional_text(value, limit):
     return value.strip()[:limit]
 
 
-def _validated_question_grades(raw, status, answers, turn_questions, *, require_evidence):
+def _attach_rubrics(round_obj, questions):
+    """Fill in tags and key points the plan snapshot lacks.
+
+    An interview started before its questions' rubrics were generated has
+    none in its plan. Take them from the round's current questions when the
+    question and its ideal answer are unchanged since the snapshot.
+    """
+    if all(question.get("rubric_points") for question in questions):
+        return questions
+    ready = {}
+    rows = round_obj.questions.filter(
+        rubric_status=InterviewQuestion.RubricStatus.READY,
+    ).values_list("question_text", "ideal_answer", "topic_tags", "rubric_points")
+    for text, ideal, tags, points in rows:
+        ready[(text.strip()[:MAX_QUESTION_CHARS], ideal[:MAX_RUBRIC_CHARS])] = (tags, points)
+    attached = []
+    for question in questions:
+        match = None if question.get("rubric_points") else ready.get(
+            (question["question_text"], question.get("ideal_answer", "")),
+        )
+        attached.append({**question, "topic_tags": match[0], "rubric_points": match[1]} if match else question)
+    return attached
+
+
+def _validated_points_covered(raw, count):
+    """Indices of the question's key points the answer covered.
+
+    The model copies each point next to its verdict, in order, which keeps
+    the verdicts lined up with the points far better than citing indices.
+    """
+    if not count:
+        return []
+    if not isinstance(raw, list) or len(raw) != count:
+        raise ValueError("Invalid key point checks")
+    covered = []
+    for index, check in enumerate(raw):
+        if not isinstance(check, dict) or type(check.get("covered")) is not bool:
+            raise ValueError("Invalid key point check")
+        if check["covered"]:
+            covered.append(index)
+    return covered
+
+
+def _validated_question_grades(raw, status, answers, turn_questions, *, require_evidence, point_counts=None):
     """One grade per answered question. In a recruiter assessment every score
-    above 2 must cite that question's own candidate turns."""
+    above 2 must cite that question's own candidate turns. `point_counts`
+    gives each question's number of key points to mark."""
+    point_counts = point_counts or {}
     if not isinstance(raw, list):
         raise ValueError("Invalid question grades")
     grades = {}
@@ -801,7 +848,9 @@ def _validated_question_grades(raw, status, answers, turn_questions, *, require_
             "score": score,
             "covered": _optional_text(item.get("covered"), 400),
             "missed": _optional_text(item.get("missed"), 400),
+            "wrong": _optional_text(item.get("wrong_claims"), 400),
             "evidence": list(dict.fromkeys(own))[:MAX_EVIDENCE_PER_QUESTION],
+            "points_covered": _validated_points_covered(item.get("key_point_checks"), point_counts.get(index, 0)),
         }
     if set(grades) != {index for index, value in status.items() if value == "answered"}:
         raise ValueError("Missing question grade")
@@ -812,7 +861,7 @@ def _question_results(questions, status, grades):
     results = []
     for index, question in enumerate(questions):
         grade = grades.get(index, {})
-        results.append({
+        row = {
             "index": index,
             "question": question["question_text"][:300],
             "type": question["question_type"],
@@ -820,7 +869,14 @@ def _question_results(questions, status, grades):
             "score": grade.get("score", 0 if status[index] == "skipped" else None),
             "covered": grade.get("covered", ""),
             "missed": grade.get("missed", ""),
-        })
+            "wrong": grade.get("wrong", ""),
+            "tags": list(question.get("topic_tags") or []),
+        }
+        points = question.get("rubric_points") or []
+        if points and status[index] == "answered":
+            covered = set(grade.get("points_covered", []))
+            row["key_points"] = [{"point": point, "covered": i in covered} for i, point in enumerate(points)]
+        results.append(row)
     return results
 
 
@@ -840,7 +896,7 @@ def _grade_session(session):
     questions = session.question_plan
     if not questions:
         round_obj, questions = _get_round_with_context(session.round_id)
-    questions = questions or [NO_QUESTION_BANK]
+    questions = _attach_rubrics(round_obj, questions) if questions else [NO_QUESTION_BANK]
     is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
     detailed = is_enterprise or has_insights(effective_plan(session.user))
     evidence = _grading_evidence(session.transcript)
@@ -876,6 +932,7 @@ def _grade_session(session):
         raise ValueError("Invalid grading result")
     grades = _validated_question_grades(
         result.get("questions"), status, answers, turn_questions, require_evidence=is_enterprise,
+        point_counts={index: len(question.get("rubric_points") or []) for index, question in enumerate(questions)},
     )
     question_results = _question_results(questions, status, grades)
     scores = {key: _validated_score(result.get(key)) for key in DIMENSION_FIELDS}
