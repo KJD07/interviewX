@@ -23,12 +23,28 @@ export default function QuestionBreakdown({
   const answered = questions.filter((q) => q.status === "answered").length;
   const reached = questions.filter((q) => q.status !== "not_reached").length;
   const counted = strict ? questions.length : reached;
+  const answeredScores = questions
+    .filter((q) => q.status === "answered" && q.score !== null)
+    .map((q) => q.score as number);
+  // Recruiters also see how well the candidate did on what they did answer,
+  // since the strict overall drops whenever questions go unanswered.
+  const answeredAverage =
+    strict && answeredScores.length > 0 && answeredScores.length < questions.length
+      ? Math.round((answeredScores.reduce((a, b) => a + b, 0) / answeredScores.length) * 10) / 10
+      : null;
   return (
     <div>
+      {answeredAverage !== null && (
+        <p className="text-sm mb-1.5" style={{ color: "var(--ink)" }}>
+          Score on answered questions:{" "}
+          <span className="font-semibold tabular-nums">{answeredAverage}/10</span>
+        </p>
+      )}
       <p className="text-xs mb-3" style={{ color: "var(--ink-dim)" }}>
         {answered} of {questions.length} questions answered. The overall score is the average of{" "}
         {strict ? "all" : "the"} {counted} {strict ? "questions" : `question${counted === 1 ? "" : "s"} reached`}, with
         unanswered questions counted as 0.
+        {answeredAverage !== null && " The score on answered questions leaves the unanswered ones out."}
       </p>
       <ol className="space-y-2.5">
         {questions.map((q) => {
