@@ -8,8 +8,9 @@ import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton } from "@/components/Skeleton";
 import Link from "next/link";
 import { organizations, ApiError } from "@/lib/api";
-import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek } from "@/lib/api";
+import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
+import QuestionBreakdown from "@/components/QuestionBreakdown";
 import { trackEvent } from "@/lib/posthog";
 import { useTourReady } from "@/context/TourContext";
 
@@ -211,6 +212,76 @@ function RecentActivity({ items }: { items: OrgActivityItem[] }) {
               />
               <span className="truncate text-sm text-[var(--ink)]">{a.text}</span>
               <span className="font-mono text-[11px] text-[var(--ink-faint)]">{a.when}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function topicTone(score: number) {
+  if (score >= 7) return "var(--success)";
+  if (score >= 5) return "var(--warn)";
+  return "var(--danger)";
+}
+
+/** Per round, the topics finished candidates score lowest on. */
+function TopicInsightsCard() {
+  const [rounds, setRounds] = useState<OrgRoundTopics[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    organizations
+      .topicInsights()
+      .then((data) => setRounds(data.rounds))
+      .catch(() => setFailed(true));
+  }, []);
+
+  return (
+    <div
+      data-tour="ent-topics"
+      className="rounded-[16px] px-[22px] py-5 mt-3.5"
+      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
+    >
+      <h3 className="font-display text-lg font-bold tracking-[-0.025em] text-[var(--ink)]">
+        Where candidates struggle
+      </h3>
+      <p className="text-xs mt-1 mb-3" style={{ color: "var(--ink-dim)" }}>
+        Average score per topic across each round&apos;s finished candidates, weakest first. A topic shows once 2
+        candidates have answered questions on it.
+      </p>
+      {failed ? (
+        <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Could not load topic insights.</p>
+      ) : rounds === null ? (
+        <Skeleton className="h-16 w-full" />
+      ) : rounds.length === 0 ? (
+        <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
+          Nothing yet. This fills in once 2 candidates finish the same round.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {rounds.map((r) => (
+            <div key={r.round_id} className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)" }}>
+              <p className="text-sm font-semibold text-[var(--ink)]">
+                {r.role} — {r.round}
+              </p>
+              <p className="font-mono text-[11px] mb-2" style={{ color: "var(--ink-faint)" }}>
+                {r.candidates} candidate{r.candidates === 1 ? "" : "s"} graded
+              </p>
+              <div className="grid gap-1.5">
+                {r.topics.map((t) => (
+                  <div key={t.name} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 text-sm">
+                    <span className="truncate text-[var(--ink)]" title={t.name}>{t.name}</span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                      {t.weak} of {t.candidates} weak
+                    </span>
+                    <span className="font-mono text-[13px] font-bold tabular-nums" style={{ color: topicTone(t.average) }}>
+                      {t.average}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
         </div>
@@ -636,6 +707,15 @@ function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQ
               ? "No assessment is available for this interview."
               : "The candidate has not submitted the interview."}
           </p>
+        )}
+
+        {invite.insights?.questions && invite.insights.questions.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+              Question by question
+            </p>
+            <QuestionBreakdown questions={invite.insights.questions} strict />
+          </div>
         )}
 
         {invite.email_delivery === "failed" && (
@@ -1202,6 +1282,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                   <RecentActivity items={activityItems} />
                 </div>
               )}
+              {view === "overview" && <TopicInsightsCard />}
 
               {view === "candidate" && (
                 <div className="space-y-6">

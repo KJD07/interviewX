@@ -15,7 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.companies.models import Round
+from apps.companies.models import InterviewQuestion, Round
 from apps.subscriptions.plans import (
     effective_monthly_limit,
     effective_plan,
@@ -33,6 +33,8 @@ from .engine import (
     MAX_CLARIFICATIONS,
     MAX_FOLLOW_UPS,
     MAX_NUDGES,
+    MAX_QUESTION_CHARS,
+    MAX_RUBRIC_CHARS,
     MOVE_ON_TEXT,
     NO_RESPONSE_MESSAGE,
     NUDGE_TEXT,
@@ -47,6 +49,7 @@ from .engine import (
     response_for_turn,
 )
 from .models import InterviewSession, RealInterviewReport
+from .topics import attach_practice_rounds, candidate_topic_rollups, public_topics
 from .serializers import (
     EndInterviewInput,
     InterviewSessionListSerializer,
@@ -676,6 +679,17 @@ def _normalize_for_check(text: str) -> str:
 
 
 SCORE_FIELDS = ("communication", "technical", "problem_solving", "overall")
+# The model scores these; "overall" is computed from the per-question scores.
+DIMENSION_FIELDS = SCORE_FIELDS[:3]
+MAX_EVIDENCE_PER_QUESTION = 4
+MAX_SCORE_WITH_MISSED_POINT = 8
+# Stands in for the question bank on sessions that never recorded one, so the
+# answers are still graded as one block.
+NO_QUESTION_BANK = {
+    "question_text": "Interview answers (no question bank recorded)",
+    "question_type": "other",
+    "ideal_answer": "",
+}
 
 
 def _grading_evidence(transcript):
@@ -702,6 +716,48 @@ def _grading_evidence(transcript):
     return evidence
 
 
+def _turn_questions(evidence, questions):
+    """The planned question each candidate turn in `evidence` belongs to.
+
+    Current turns carry their question index. Legacy turns don't, so they
+    belong to the last question the interviewer was seen asking.
+    """
+    texts = [question["question_text"].casefold() for question in questions]
+
+    def planned(index):
+        return index if type(index) is int and 0 <= index < len(questions) else None
+
+    current = 0
+    mapping = {}
+    for index, turn in enumerate(evidence):
+        if turn.get("role") == "ai":
+            asked = planned(turn.get("question", turn.get("for_question")))
+            if asked is None:
+                reply = turn.get("text", "").casefold()
+                asked = next((i for i, text in enumerate(texts) if text and text in reply), None)
+            if asked is not None:
+                current = asked
+            continue
+        mapping[index] = planned(turn.get("question"))
+        if mapping[index] is None:
+            mapping[index] = current
+    return mapping
+
+
+def _question_status(evidence, turn_questions, answers, count):
+    """answered / skipped (reached, but no assessable answer) / not_reached."""
+    reached = set(turn_questions.values())
+    for turn in evidence:
+        index = turn.get("question", turn.get("for_question")) if turn.get("role") == "ai" else None
+        if type(index) is int:
+            reached.add(index)
+    answered = {turn_questions[index] for index in answers}
+    return {
+        index: "answered" if index in answered else "skipped" if index in reached else "not_reached"
+        for index in range(count)
+    }
+
+
 def _validated_score(value):
     if type(value) not in (int, float) or not 0 <= value <= 10 or not math.isfinite(value):
         raise ValueError("Invalid grading score")
@@ -714,61 +770,215 @@ def _validated_text(value, limit):
     return value.strip()
 
 
+def _optional_text(value, limit):
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("Invalid grading text")
+    return value.strip()[:limit]
+
+
+def _attach_rubrics(round_obj, questions):
+    """Fill in tags and key points the plan snapshot lacks.
+
+    An interview started before its questions' rubrics were generated has
+    none in its plan. Take them from the round's current questions when the
+    question and its ideal answer are unchanged since the snapshot.
+    """
+    if all(question.get("rubric_points") for question in questions):
+        return questions
+    ready = {}
+    rows = round_obj.questions.filter(
+        rubric_status=InterviewQuestion.RubricStatus.READY,
+    ).values_list("question_text", "ideal_answer", "topic_tags", "rubric_points")
+    for text, ideal, tags, points in rows:
+        ready[(text.strip()[:MAX_QUESTION_CHARS], ideal[:MAX_RUBRIC_CHARS])] = (tags, points)
+    attached = []
+    for question in questions:
+        match = None if question.get("rubric_points") else ready.get(
+            (question["question_text"], question.get("ideal_answer", "")),
+        )
+        attached.append({**question, "topic_tags": match[0], "rubric_points": match[1]} if match else question)
+    return attached
+
+
+def _validated_points_covered(raw, count):
+    """Indices of the question's key points the answer covered.
+
+    The model copies each point next to its verdict, in order, which keeps
+    the verdicts lined up with the points far better than citing indices.
+    """
+    if not count:
+        return []
+    if not isinstance(raw, list) or len(raw) != count:
+        raise ValueError("Invalid key point checks")
+    covered = []
+    for index, check in enumerate(raw):
+        if not isinstance(check, dict) or type(check.get("covered")) is not bool:
+            raise ValueError("Invalid key point check")
+        if check["covered"]:
+            covered.append(index)
+    return covered
+
+
+def _validated_question_grades(raw, status, answers, turn_questions, *, require_evidence, point_counts=None):
+    """One grade per answered question. In a recruiter assessment every score
+    above 2 must cite that question's own candidate turns. `point_counts`
+    gives each question's number of key points to mark."""
+    point_counts = point_counts or {}
+    if not isinstance(raw, list):
+        raise ValueError("Invalid question grades")
+    grades = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid question grade")
+        index = item.get("question")
+        # Skipped and unreached questions are scored by the server, not the model.
+        if type(index) is not int or status.get(index) != "answered" or index in grades:
+            continue
+        score = _validated_score(item.get("score"))
+        refs = item.get("evidence_turns") or []
+        if not isinstance(refs, list):
+            raise ValueError("Invalid grading evidence")
+        own = [ref for ref in refs if type(ref) is int and ref in answers and turn_questions.get(ref) == index]
+        if require_evidence:
+            if len(own) != len(refs):
+                raise ValueError("Invalid grading evidence reference")
+            if score > 2 and not 1 <= len(own) <= MAX_EVIDENCE_PER_QUESTION:
+                raise ValueError("Missing grading evidence")
+        points_covered = _validated_points_covered(item.get("key_point_checks"), point_counts.get(index, 0))
+        if point_counts.get(index) and len(points_covered) < point_counts[index]:
+            # The prompt reserves 9-10 for answers covering every key point.
+            score = min(score, MAX_SCORE_WITH_MISSED_POINT)
+        grades[index] = {
+            "score": score,
+            "covered": _optional_text(item.get("covered"), 400),
+            "missed": _optional_text(item.get("missed"), 400),
+            "wrong": _optional_text(item.get("wrong_claims"), 400),
+            "evidence": list(dict.fromkeys(own))[:MAX_EVIDENCE_PER_QUESTION],
+            "points_covered": points_covered,
+        }
+    if set(grades) != {index for index, value in status.items() if value == "answered"}:
+        raise ValueError("Missing question grade")
+    return grades
+
+
+def _question_results(questions, status, grades):
+    results = []
+    for index, question in enumerate(questions):
+        grade = grades.get(index, {})
+        row = {
+            "index": index,
+            "question": question["question_text"][:300],
+            "type": question["question_type"],
+            "status": status[index],
+            "score": grade.get("score", 0 if status[index] == "skipped" else None),
+            "covered": grade.get("covered", ""),
+            "missed": grade.get("missed", ""),
+            "wrong": grade.get("wrong", ""),
+            "tags": list(question.get("topic_tags") or []),
+        }
+        points = question.get("rubric_points") or []
+        if points and status[index] == "answered":
+            covered = set(grade.get("points_covered", []))
+            row["key_points"] = [{"point": point, "covered": i in covered} for i, point in enumerate(points)]
+        results.append(row)
+    return results
+
+
+def _overall_score(results, *, strict):
+    """Mean of the question scores, with a skipped question counted as 0.
+
+    In a recruiter assessment (`strict`) a question never reached also counts
+    as 0, so every candidate is measured against the whole question set. A
+    practice interview is measured on the questions it reached.
+    """
+    counted = [result["score"] or 0 for result in results if strict or result["status"] != "not_reached"]
+    return round(sum(counted) / len(counted), 1) if counted else 0
+
+
 def _grade_session(session):
     round_obj = session.round
     questions = session.question_plan
     if not questions:
         round_obj, questions = _get_round_with_context(session.round_id)
+    questions = _attach_rubrics(round_obj, questions) if questions else [NO_QUESTION_BANK]
     is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
-    detailed = is_enterprise or has_insights(effective_plan(session.user))
-    evidence = _grading_evidence(session.transcript)
+    return grade_interview(
+        questions=questions,
+        transcript=session.transcript,
+        company_name=round_obj.role.company.name,
+        role_title=round_obj.role.title,
+        round_title=round_obj.title,
+        assessment=is_enterprise,
+        detailed=is_enterprise or has_insights(effective_plan(session.user)),
+    )
+
+
+def grade_interview(*, questions, transcript, company_name, role_title, round_title, assessment, detailed):
+    """Grade one interview with the model and validate the result.
+
+    No database access: `_grade_session` supplies the context, and the
+    calibration command (`manage.py calibrate_grading`) calls this directly.
+    `assessment` is a recruiter interview: stricter evidence rules, and
+    unreached questions count as 0. Raises ValueError on an invalid reply.
+    """
+    is_enterprise = assessment
+    evidence = _grading_evidence(transcript)
     answers = {
         index: turn["text"] for index, turn in enumerate(evidence)
         if turn.get("role") == "user" and turn.get("kind") not in {"skip", "no_response"}
         and _normalize_for_check(turn["text"]) not in _NON_ANSWER_PHRASES
     }
+    turn_questions = _turn_questions(evidence, questions)
+    status = _question_status(evidence, turn_questions, answers, len(questions))
     if not answers:
         return {
             "scores": dict.fromkeys(SCORE_FIELDS, 0),
             "feedback": "No assessable answers were submitted for this interview.",
-            "insights": {},
+            "insights": {"questions": _question_results(questions, status, {})},
         }
 
     messages = build_feedback_prompt(
         transcript=evidence,
-        company_name=round_obj.role.company.name,
-        role_title=round_obj.role.title,
-        round_title=round_obj.title,
+        company_name=company_name,
+        role_title=role_title,
+        round_title=round_title,
         questions=questions,
+        question_status=status,
+        turn_questions=turn_questions,
         detailed=detailed,
         require_evidence=is_enterprise,
     )
-    raw = chat_completion(messages, max_tokens=2400, temperature=0, json_object=True)
+    raw = chat_completion(messages, max_tokens=4000, temperature=0, json_object=True)
     clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     result = json.loads(clean)
     if not isinstance(result, dict):
         raise ValueError("Invalid grading result")
-    scores = {key: _validated_score(result.get(key)) for key in SCORE_FIELDS}
+    grades = _validated_question_grades(
+        result.get("questions"), status, answers, turn_questions, require_evidence=is_enterprise,
+        point_counts={index: len(question.get("rubric_points") or []) for index, question in enumerate(questions)},
+    )
+    question_results = _question_results(questions, status, grades)
+    scores = {key: _validated_score(result.get(key)) for key in DIMENSION_FIELDS}
+    scores["overall"] = _overall_score(question_results, strict=is_enterprise)
+
     quotes = []
-    if is_enterprise and any(score > 2 for score in scores.values()):
-        references = result.get("evidence_turns")
-        if not isinstance(references, list) or not 1 <= len(references) <= 8:
-            raise ValueError("Missing grading evidence")
-        for ref in references:
-            if type(ref) is not int or ref not in answers:
-                raise ValueError("Invalid grading evidence reference")
-            excerpt = answers[ref].strip()[:260]
-            if excerpt not in quotes:
-                quotes.append(excerpt)
+    if is_enterprise:
+        for index in sorted(grades):
+            for ref in grades[index]["evidence"]:
+                excerpt = answers[ref].strip()[:260]
+                if excerpt not in quotes and len(quotes) < 8:
+                    quotes.append(excerpt)
 
     feedback_text = _validated_text(result.get("feedback"), 2600)
-    insights = {}
+    insights = {"questions": question_results}
     if detailed:
         raw_topics = result.get("topics", [])
         raw_improvements = result.get("improvement_areas", [])
         if not isinstance(raw_topics, list) or not isinstance(raw_improvements, list):
             raise ValueError("Invalid grading insights")
-        topics = [
+        insights["topics"] = [
             {
                 "name": _validated_text(topic["name"], 120),
                 "score": _validated_score(topic["score"]),
@@ -776,18 +986,15 @@ def _grade_session(session):
             }
             for topic in raw_topics[:6]
         ]
-        improvement_areas = [
+        insights["improvement_areas"] = [
             {
                 "area": _validated_text(item["area"], 160),
                 "suggestion": _validated_text(item["suggestion"], 650),
             }
             for item in raw_improvements[:4]
         ]
-        insights = {
-            "topics": topics,
-            "improvement_areas": improvement_areas,
-            **({"evidence": quotes} if quotes else {}),
-        }
+    if quotes:
+        insights["evidence"] = quotes
 
     return {"scores": scores, "feedback": feedback_text, "insights": insights}
 
@@ -915,7 +1122,9 @@ class ProgressView(APIView):
             d: [h["scores"].get(d) for h in history] for d in dims
         }
         result["history"] = history
-        result["topics"] = _topic_rollups(sessions)
+        topics = candidate_topic_rollups(sessions)
+        attach_practice_rounds(topics, effective_plan(user), [s.round_id for s in sessions])
+        result["topics"] = public_topics(topics)
         result["companies"] = _company_rollups(history)
 
         return Response(result)
@@ -943,32 +1152,6 @@ def _consistency_label(series, window=5):
     if stdev <= 1.75:
         return "medium"
     return "low"
-
-
-def _topic_rollups(sessions):
-    """Average + recent trend per topic name, across all sessions that had
-    detailed insights. Sorted weakest-first so it doubles as a
-    'what to practice next' list."""
-    topic_map = {}
-    for s in sessions:
-        for t in (s.insights or {}).get("topics", []):
-            name = (t or {}).get("name")
-            score = (t or {}).get("score")
-            if not name or not isinstance(score, (int, float)):
-                continue
-            topic_map.setdefault(name, []).append(score)
-
-    topics = [
-        {
-            "name": name,
-            "average": round(sum(vals) / len(vals), 1),
-            "attempts": len(vals),
-            "trend": vals[-3:],
-        }
-        for name, vals in topic_map.items()
-    ]
-    topics.sort(key=lambda t: t["average"])
-    return topics
 
 
 def _company_rollups(history):

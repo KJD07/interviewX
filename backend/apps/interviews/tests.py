@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -14,6 +15,21 @@ from .models import InterviewSession
 from .views import _format_workspace_submission
 
 User = get_user_model()
+
+
+def grade_reply(questions, **dimensions):
+    """A grader reply scoring each {question index: score}."""
+    return json.dumps({
+        "communication": 6, "technical": 6, "problem_solving": 6, **dimensions,
+        "questions": [
+            {"question": index, "score": score, "covered": "Named the idea.", "missed": "", "evidence_turns": []}
+            for index, score in questions.items()
+        ],
+        "feedback": "Good effort.",
+    })
+
+
+GRADE_SIX = grade_reply({0: 6})
 
 
 class WorkspaceSubmissionFormatTests(TestCase):
@@ -132,10 +148,7 @@ class EndInterviewScoringTests(TestCase):
     @patch("apps.interviews.views.chat_completion")
     @patch("apps.interviews.scoring.scoring_runs_inline", return_value=True)
     def test_end_returns_completed_session_with_scores(self, mock_inline, mock_llm):
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         res = self.client.post(f"/api/interviews/{self.session.pk}/end/")
         self.assertIn(res.status_code, (200, 202))
         self.session.refresh_from_db()
@@ -166,10 +179,7 @@ class EndInterviewScoringTests(TestCase):
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
         self.assertTrue(self.session.scoring_error)
         self.assertEqual(self.session.scores, {})
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         self.assertEqual(self.client.post(url).status_code, 200)
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
@@ -195,10 +205,7 @@ class EndInterviewScoringTests(TestCase):
     def test_status_poll_grades_job_no_worker_picked_up(self, mock_inline, mock_thread, mock_llm):
         from .scoring import WORKER_GRACE, _run_scoring_job_in_thread
 
-        mock_llm.return_value = (
-            '{"communication": 6, "technical": 6, "problem_solving": 6, '
-            '"overall": 6, "feedback": "Good effort."}'
-        )
+        mock_llm.return_value = GRADE_SIX
         status_url = f"/api/interviews/{self.session.pk}/status/"
         self.client.post(f"/api/interviews/{self.session.pk}/end/")
 
@@ -537,3 +544,324 @@ class InviteClockStartsOnBeginTests(TestCase):
         OrgCandidateInvite.objects.filter(pk=self.invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
         self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 410)
         self.assertEqual(InterviewSession.objects.get(pk=session_id).status, InterviewSession.Status.ABANDONED)
+
+
+class PerQuestionScoringTests(TestCase):
+    """The overall score is the mean of per-question scores, computed by the
+    server; the model only scores answered questions."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="pq", email="pq@example.com", password="pw12345!")
+        company = Company.objects.create(name="Acme")
+        role = Role.objects.create(company=company, title="SDE")
+        self.round = Round.objects.create(role=role, title="Screen")
+        plan = [{"question_text": text, "question_type": "other", "ideal_answer": ""} for text in ["Q1?", "Q2?", "Q3?", "Q4?"]]
+        self.session = InterviewSession.objects.create(
+            user=self.user, round=self.round, question_plan=plan,
+            transcript=[
+                {"role": "ai", "question": 0, "text": "Q1?"},
+                {"role": "user", "question": 0, "kind": "answer", "text": "A hash map."},
+                {"role": "ai", "for_question": 0, "kind": "follow_up", "text": "Why?"},
+                {"role": "user", "question": 0, "kind": "answer", "text": "O(1) lookups."},
+                {"role": "ai", "question": 1, "text": "Q2?"},
+                {"role": "user", "question": 1, "kind": "skip", "text": "pass"},
+                {"role": "ai", "question": 2, "text": "Q3?"},
+                {"role": "user", "question": 2, "kind": "answer", "text": "Use a queue."},
+            ],
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _end(self):
+        with patch("apps.interviews.scoring.scoring_runs_inline", return_value=True):
+            self.client.post(f"/api/interviews/{self.session.pk}/end/")
+        self.session.refresh_from_db()
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_practice_overall_counts_skips_as_zero_and_ignores_unreached(self, llm):
+        llm.return_value = grade_reply({0: 9, 2: 6, 1: 10, 3: 10}, communication=8)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        # (9 + 0 + 6) / 3 — the model's scores for the skipped and unreached questions are ignored.
+        self.assertEqual(self.session.scores["overall"], 5.0)
+        self.assertEqual(self.session.scores["communication"], 8)
+        rows = self.session.insights["questions"]
+        self.assertEqual([row["status"] for row in rows], ["answered", "skipped", "answered", "not_reached"])
+        self.assertEqual([row["score"] for row in rows], [9, 0, 6, None])
+        self.assertEqual(rows[0]["covered"], "Named the idea.")
+        record = json.loads(llm.call_args.args[0][1]["content"])
+        self.assertEqual([q["status"] for q in record["question_bank"]], ["answered", "skipped", "answered"])
+        self.assertEqual(record["transcript"][3]["question"], 0)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_missing_grade_for_an_answered_question_fails_scoring(self, llm):
+        llm.return_value = grade_reply({0: 9})
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_legacy_turns_are_matched_to_the_question_asked(self, llm):
+        self.session.transcript = [
+            {"role": "ai", "text": "Hi, welcome. Q1?"},
+            {"role": "user", "text": "A hash map."},
+            {"role": "ai", "text": "Thanks. Q2?"},
+            {"role": "user", "text": "Two pointers."},
+        ]
+        self.session.save(update_fields=["transcript"])
+        llm.return_value = grade_reply({0: 8, 1: 4})
+        self._end()
+        self.assertEqual(self.session.scores["overall"], 6.0)
+        self.assertEqual(
+            [row["status"] for row in self.session.insights["questions"]],
+            ["answered", "answered", "not_reached", "not_reached"],
+        )
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_key_points_are_marked_and_tags_kept(self, llm):
+        plan = [dict(q) for q in self.session.question_plan]
+        plan[0].update(topic_tags=["Hashing"], rubric_points=["Names a hash map", "Explains O(1) lookup", "Mentions collisions"])
+        self.session.question_plan = plan
+        self.session.save(update_fields=["question_plan"])
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [
+            {"point": "Names a hash map", "covered": True}, {"point": "O(1)", "covered": True},
+            {"point": "Collisions", "covered": False},
+        ]
+        reply["questions"][0]["wrong_claims"] = "Said lookups are O(n)."
+        reply["questions"][1]["key_point_checks"] = [{"point": "x", "covered": True}]  # Q3 has no key points: ignored.
+        llm.return_value = json.dumps(reply)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        rows = self.session.insights["questions"]
+        self.assertEqual(rows[0]["tags"], ["Hashing"])
+        self.assertEqual(
+            rows[0]["key_points"],
+            [{"point": "Names a hash map", "covered": True}, {"point": "Explains O(1) lookup", "covered": True},
+             {"point": "Mentions collisions", "covered": False}],
+        )
+        self.assertNotIn("key_points", rows[2])
+        self.assertEqual((rows[0]["wrong"], rows[2]["wrong"]), ("Said lookups are O(n).", ""))
+        record = json.loads(llm.call_args.args[0][1]["content"])
+        self.assertEqual(record["question_bank"][0]["key_points"][0], "Names a hash map")
+        self.assertNotIn("key_points", record["question_bank"][2])
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_missing_or_misaligned_key_point_checks_fail_the_grade(self, llm):
+        plan = [dict(q) for q in self.session.question_plan]
+        plan[0]["rubric_points"] = ["Names a hash map", "Explains O(1) lookup"]
+        self.session.question_plan = plan
+        self.session.save(update_fields=["question_plan"])
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "Names a hash map", "covered": True}]
+        llm.return_value = json.dumps(reply)
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+        llm.return_value = grade_reply({0: 7, 2: 6})
+        self._end()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_rubric_generated_after_the_interview_started_is_used(self, llm):
+        InterviewQuestion.objects.create(
+            round=self.round, question_text="Q1?", question_type="other",
+            rubric_status="ready", topic_tags=["Hashing"], rubric_points=["Names a hash map", "Explains O(1) lookup"],
+        )
+        reply = json.loads(grade_reply({0: 7, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "a", "covered": False}, {"point": "b", "covered": True}]
+        llm.return_value = json.dumps(reply)
+        self._end()
+        rows = self.session.insights["questions"]
+        self.assertEqual(rows[0]["tags"], ["Hashing"])
+        self.assertEqual([kp["covered"] for kp in rows[0]["key_points"]], [False, True])
+        self.assertEqual(rows[2]["tags"], [])
+
+
+
+def _row(index, score, tags, status="answered", key_points=None):
+    row = {"index": index, "question": f"Q{index}", "type": "other", "status": status, "score": score,
+           "covered": "", "missed": "", "wrong": "", "tags": tags}
+    if key_points is not None:
+        row["key_points"] = key_points
+    return row
+
+
+class TopicRollupTests(TestCase):
+    """Weak topics come from per-question grades grouped by tag: recent
+    answers weigh more, and a topic is rated once it has 2 graded questions."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="topics", email="topics@example.com", password="pw12345!")
+        company = Company.objects.create(name="Acme")
+        role = Role.objects.create(company=company, title="SDE")
+        self.round = Round.objects.create(role=role, title="Screen")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _session(self, rows, minutes_ago):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status=InterviewSession.Status.COMPLETED,
+            scores={"overall": 5}, insights={"questions": rows},
+        )
+        InterviewSession.objects.filter(pk=session.pk).update(started_at=timezone.now() - timedelta(minutes=minutes_ago))
+        return session
+
+    def test_rollup_weights_recent_answers_and_needs_two_questions(self):
+        from .topics import candidate_topic_rollups
+
+        sessions = [
+            self._session([
+                _row(0, 2, ["Database Indexing"], key_points=[{"point": "Old gap", "covered": False}]),
+                _row(1, 9, ["Hash Maps"]),
+                _row(2, 0, ["Rate Limiting"], status="skipped"),
+                _row(3, None, ["Caching"], status="not_reached"),
+            ], 20),
+            self._session([
+                _row(0, 6, ["database indexing"], key_points=[
+                    {"point": "Indexes slow down writes", "covered": False}, {"point": "B-tree", "covered": True},
+                ]),
+                _row(1, 6, ["Rate Limiting"]),
+            ], 10),
+        ]
+        topics = {t["name"]: t for t in candidate_topic_rollups(sessions)}
+        self.assertNotIn("Caching", topics)  # unreached questions are not evidence
+        indexing = topics["Database Indexing"]
+        # (2 * 0.7 + 6 * 1) / 1.7
+        self.assertEqual((indexing["average"], indexing["attempts"], indexing["level"]), (4.4, 2, "weak"))
+        self.assertEqual(indexing["missed_points"], ["Indexes slow down writes"])
+        self.assertEqual(topics["Rate Limiting"]["average"], 3.5)  # the skip counts as 0
+        self.assertEqual(topics["Hash Maps"]["level"], "early")
+        order = [t["name"] for t in candidate_topic_rollups(sessions)]
+        self.assertEqual(order, ["Rate Limiting", "Database Indexing", "Hash Maps"])
+
+    def test_legacy_sessions_fall_back_to_model_topics(self):
+        from .topics import candidate_topic_rollups
+
+        session = self._session([], 5)
+        session.insights = {"topics": [{"name": "SQL", "score": 4}]}
+        topics = candidate_topic_rollups([session])
+        self.assertEqual([(t["name"], t["level"]) for t in topics], [("SQL", "early")])
+
+    def test_progress_suggests_a_practice_round_for_weak_topics(self):
+        skills = Company.objects.create(name="SQL", kind=Company.Kind.SKILL)
+        role = Role.objects.create(company=skills, title="Intermediate")
+        best = Round.objects.create(role=role, title="Indexing & Scaling")
+        other = Round.objects.create(role=role, title="Queries")
+        for round_obj, count in ((best, 2), (other, 1)):
+            for i in range(count):
+                InterviewQuestion.objects.create(
+                    round=round_obj, question_text=f"{round_obj.title} {i}", question_type="other",
+                    rubric_status="ready", topic_tags=["Database Indexing"], rubric_points=["a", "b"],
+                )
+        org = Organization.objects.create(name="Org", contact_email="o@example.com", contract_ends=timezone.now() + timedelta(days=30))
+        org_company = Company.objects.create(name="Org", kind=Company.Kind.ENTERPRISE, organization=org)
+        org_round = Round.objects.create(role=Role.objects.create(company=org_company, title="SDE"), title="Screen")
+        for i in range(5):
+            InterviewQuestion.objects.create(
+                round=org_round, question_text=f"Private {i}", question_type="other",
+                rubric_status="ready", topic_tags=["Database Indexing"], rubric_points=["a", "b"],
+            )
+        self._session([_row(0, 3, ["Database Indexing"])], 20)
+        self._session([_row(0, 4, ["Database Indexing"]), _row(1, 9, ["Hash Maps"]), _row(2, 9, ["Hash Maps"])], 10)
+
+        data = self.client.get("/api/interviews/progress/").json()
+        topics = {t["name"]: t for t in data["topics"]}
+        self.assertEqual(topics["Database Indexing"]["level"], "weak")
+        self.assertEqual(topics["Database Indexing"]["practice"]["round_id"], best.pk)
+        self.assertEqual(topics["Hash Maps"]["level"], "strong")
+        self.assertIsNone(topics["Hash Maps"]["practice"])
+        self.assertNotIn("_variants", topics["Hash Maps"])
+
+
+class GradingCalibrationTests(TestCase):
+    """The calibration set is well formed, and the drift checks pass a grader
+    that matches the targets and fail one that does not (no network)."""
+
+    def test_calibration_set_is_valid(self):
+        from .calibration import load_cases
+
+        cases = load_cases()
+        self.assertGreaterEqual(len(cases), 12)
+        self.assertEqual({case["mode"] for case in cases}, {"practice", "assessment"})
+
+    def test_follow_ups_become_interviewer_turns(self):
+        from .calibration import interview_for, load_cases
+
+        case = next(c for c in load_cases() if any(isinstance(a, dict) for a in c["answers"]))
+        plan, transcript = interview_for(case)
+        self.assertEqual(plan[0]["rubric_points"], case["question"]["key_points"])
+        self.assertEqual([t["role"] for t in transcript], ["ai", "user", "ai", "user"])
+        self.assertEqual(transcript[2]["kind"], "follow_up")
+
+    @staticmethod
+    def _reply_for(cases, shift=0, flip_wrong=False):
+        """A mocked grader reply that hits each case's targets (shifted)."""
+        def reply(messages, **kwargs):
+            record = json.loads(messages[1]["content"])
+            answer = next(t["text"] for t in reversed(record["transcript"]) if t["role"] == "candidate")
+            case = next(c for c in cases if c["question"]["text"] == record["question_bank"][0]["prompt"]
+                        and answer in [a if isinstance(a, str) else a["answer"] for a in c["answers"]])
+            expected = case["expected"]
+            points = case["question"]["key_points"]
+            score = max(0, min(10, expected["score"] + shift))
+            wrong = expected["wrong_claim"] != flip_wrong
+            turn = len(record["transcript"]) - 1
+            return json.dumps({
+                "communication": 5, "technical": 5, "problem_solving": 5, "feedback": "ok",
+                "topics": [], "improvement_areas": [],
+                "questions": [{
+                    "question": 0, "score": score, "covered": "", "missed": "",
+                    "wrong_claims": "Said something false." if wrong else "",
+                    "evidence_turns": [turn] if score > 2 else [],
+                    "key_point_checks": [{"point": p, "covered": i in expected["covered"]} for i, p in enumerate(points)],
+                }],
+            })
+        return reply
+
+    def test_grader_matching_the_targets_passes(self):
+        from .calibration import load_cases, run_calibration
+
+        cases = load_cases()
+        with patch("apps.interviews.views.chat_completion", side_effect=self._reply_for(cases)):
+            result = run_calibration(cases, runs=1, workers=1)
+        failing = [(c["id"], c["scores"], c["errors"]) for c in result["cases"] if not c["passed"]]
+        self.assertEqual(failing, [])
+        self.assertTrue(result["summary"]["passed"])
+        self.assertEqual(result["summary"]["point_agreement"], 1.0)
+
+    def test_drifted_grader_fails(self):
+        from .calibration import load_cases, run_calibration
+
+        cases = load_cases()
+        with patch("apps.interviews.views.chat_completion", side_effect=self._reply_for(cases, shift=-3, flip_wrong=True)):
+            result = run_calibration(cases, runs=1, workers=1)
+        summary = result["summary"]
+        self.assertFalse(summary["passed"])
+        self.assertGreater(summary["mean_error"], 1.0)
+        self.assertEqual(summary["wrong_claim_accuracy"], 0.0)
+
+    def test_failed_gradings_fail_the_case(self):
+        from .calibration import load_cases, run_calibration
+
+        case = load_cases()[0]
+        with patch("apps.interviews.views.chat_completion", side_effect=RuntimeError("OpenRouter returned 402")):
+            result = run_calibration([case], runs=2, workers=1)
+        self.assertEqual(result["cases"][0]["scores"], [None, None])
+        self.assertFalse(result["summary"]["passed"])
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_score_with_a_missed_key_point_is_capped(self, llm):
+        from .views import MAX_SCORE_WITH_MISSED_POINT, grade_interview
+
+        plan = [{"question_text": "Q?", "question_type": "other", "ideal_answer": "", "rubric_points": ["a", "b"], "topic_tags": []}]
+        transcript = [{"role": "ai", "question": 0, "text": "Q?"}, {"role": "user", "question": 0, "kind": "answer", "text": "An answer."}]
+        reply = json.loads(grade_reply({0: 10}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "a", "covered": True}, {"point": "b", "covered": False}]
+        llm.return_value = json.dumps(reply)
+        kwargs = dict(questions=plan, transcript=transcript, company_name="C", role_title="R", round_title="T", assessment=False, detailed=False)
+        self.assertEqual(grade_interview(**kwargs)["insights"]["questions"][0]["score"], MAX_SCORE_WITH_MISSED_POINT)
+        reply["questions"][0]["key_point_checks"][1]["covered"] = True
+        llm.return_value = json.dumps(reply)
+        self.assertEqual(grade_interview(**kwargs)["insights"]["questions"][0]["score"], 10)

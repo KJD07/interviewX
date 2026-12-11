@@ -190,12 +190,16 @@ class OrgDashboardActivityTests(TestCase):
         )
         self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         grader.return_value = json.dumps(dict(
-            communication=8, technical=9, problem_solving=8, overall=8,
-            feedback="Correct store and data structure.", evidence_turns=[1, 3],
+            communication=8, technical=9, problem_solving=8,
+            questions=[{"question": 0, "score": 8, "covered": "Redis with sorted sets.", "missed": "", "evidence_turns": [1, 3]}],
+            feedback="Correct store and data structure.", topics=[], improvement_areas=[],
         ))
         row, = self.client.get("/api/enterprise/invites/").json()
         self.assertEqual(row["session_status"], "completed")
-        self.assertEqual(row["scores"]["overall"], 8)
+        # A recruiter assessment counts the unreached question as 0: (8 + 0) / 2.
+        self.assertEqual(row["scores"]["overall"], 4.0)
+        self.assertEqual(row["scores"]["technical"], 9)
+        self.assertEqual([q["status"] for q in row["insights"]["questions"]], ["answered", "not_reached"])
         self.assertEqual(row["insights"]["evidence"], ["Redis", "Sorted sets"])
         record = json.loads(grader.call_args.args[0][1]["content"])
         self.assertEqual(record["transcript"][2]["text"], "Which data structure for rankings?")
@@ -210,14 +214,39 @@ class OrgDashboardActivityTests(TestCase):
         )
         invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         url = f"/api/enterprise/invites/{invite.pk}/retry-assessment/"
-        grade = dict(communication=8, technical=8, problem_solving=8, overall=8, feedback="Correct protocol.")
+        grade = dict(communication=8, technical=8, problem_solving=8, feedback="Correct protocol.", topics=[], improvement_areas=[])
         for reference, status in [(0, "scoring"), (1, "completed")]:
-            grader.return_value = json.dumps({**grade, "evidence_turns": [reference]})
+            question = {"question": 0, "score": 8, "covered": "TCP.", "missed": "", "evidence_turns": [reference]}
+            grader.return_value = json.dumps({**grade, "questions": [question]})
             self.assertEqual(self.client.post(url).status_code, 202)
             row, = self.client.get("/api/enterprise/invites/").json()
             self.assertEqual(row["session_status"], status)
             self.assertEqual(bool(row["scoring_error"]), status == "scoring")
             self.assertEqual(bool(row["scores"]), status == "completed")
+
+    @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
+    @patch("apps.interviews.views.chat_completion")
+    def test_evidence_must_come_from_the_graded_question(self, grader):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status="scoring",
+            scoring_available_at=timezone.now() - timedelta(minutes=1),
+            question_plan=[{"question_text": t, "question_type": "other"} for t in ["Q1?", "Q2?"]],
+            transcript=[
+                {"role": "ai", "question": 0, "text": "Q1?"},
+                {"role": "user", "question": 0, "text": "Redis"},
+                {"role": "ai", "question": 1, "text": "Q2?"},
+                {"role": "user", "question": 1, "text": "I am not sure, maybe a list"},
+            ],
+        )
+        self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        grade = dict(communication=6, technical=6, problem_solving=6, feedback="Mixed.", topics=[], improvement_areas=[])
+        grader.return_value = json.dumps({**grade, "questions": [
+            {"question": 0, "score": 9, "covered": "Redis.", "missed": "", "evidence_turns": [3]},
+            {"question": 1, "score": 2, "covered": "", "missed": "No structure named.", "evidence_turns": []},
+        ]})
+        row, = self.client.get("/api/enterprise/invites/").json()
+        self.assertEqual(row["session_status"], "scoring")
+        self.assertTrue(row["scoring_error"])
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")
@@ -610,3 +639,52 @@ class UnbegunInviteStatusTests(TestCase):
         self.assertEqual(invite_dashboard_counts(self.org)["expired"], 1)
         listed = self.client.get("/api/enterprise/invites/").json()
         self.assertEqual(listed[0]["candidate_status"], "expired")
+
+
+class TopicInsightsTests(TestCase):
+    """Recruiters see, per round, the topics finished candidates score lowest on."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="ti-rec", email="ti-rec@acme.test", password="pw12345!")
+        self.org = Organization.objects.create(
+            name="Acme", contact_email="hiring@acme.test", candidate_quota=20,
+            contract_ends=timezone.now() + timedelta(days=90),
+        )
+        OrganizationMember.objects.create(organization=self.org, user=self.user, role=OrganizationMember.Role.ADMIN)
+        company = Company.objects.create(name="Acme", kind=Company.Kind.ENTERPRISE, organization=self.org)
+        self.round = Round.objects.create(role=Role.objects.create(company=company, title="Backend Engineer"), title="Screen")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _graded(self, email, rows, organization=None, status=InterviewSession.Status.COMPLETED):
+        candidate = User.objects.create_user(username=email, email=email, password="pw12345!")
+        session = InterviewSession.objects.create(user=candidate, round=self.round, status=status, insights={"questions": rows})
+        OrgCandidateInvite.objects.create(
+            organization=organization or self.org, round=self.round, candidate_email=email,
+            expires_at=timezone.now() + timedelta(days=7), session=session,
+        )
+
+    @staticmethod
+    def _row(score, tags, status="answered"):
+        return {"index": 0, "question": "Q", "type": "other", "status": status, "score": score, "tags": tags}
+
+    def test_topics_listed_once_two_candidates_are_graded(self):
+        self._graded("a@x.test", [self._row(2, ["Database Indexing"]), self._row(8, ["Database Indexing"]), self._row(9, ["Hash Maps"])])
+        self._graded("b@x.test", [self._row(3, ["database indexing"]), self._row(0, ["Rate Limiting"], status="skipped"),
+                                  self._row(None, ["Hash Maps"], status="not_reached")])
+        self._graded("c@x.test", [self._row(1, ["Rate Limiting"])], status=InterviewSession.Status.SCORING)
+        other = Organization.objects.create(name="Other", contact_email="o@x.test", contract_ends=timezone.now() + timedelta(days=9))
+        self._graded("d@x.test", [self._row(9, ["Rate Limiting"])], organization=other)
+
+        rounds = self.client.get("/api/enterprise/topic-insights/").json()["rounds"]
+        self.assertEqual(len(rounds), 1)
+        self.assertEqual((rounds[0]["role"], rounds[0]["round"], rounds[0]["candidates"]), ("Backend Engineer", "Screen", 2))
+        # Candidate A averages 5.0 on indexing, B scores 3; Hash Maps and Rate
+        # Limiting each have only one graded candidate here.
+        self.assertEqual(rounds[0]["topics"], [{"name": "Database Indexing", "average": 4.0, "candidates": 2, "weak": 1}])
+
+    def test_non_members_get_404(self):
+        outsider = User.objects.create_user(username="out", email="out@x.test", password="pw12345!")
+        self.client.force_authenticate(outsider)
+        self.assertEqual(self.client.get("/api/enterprise/topic-insights/").status_code, 404)
+

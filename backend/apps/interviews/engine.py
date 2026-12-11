@@ -60,6 +60,7 @@ def build_question_plan(round_obj, *, allow_fallback=True):
         status=InterviewQuestion.Status.APPROVED,
     ).exclude(question_text="").order_by("pk").values(
         "question_text", "question_type", "starter_code", "language", "ideal_answer",
+        "topic_tags", "rubric_points",
     )[:MAX_QUESTIONS]
     plan = []
     for question in questions:

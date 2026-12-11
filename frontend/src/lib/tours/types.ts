@@ -3,7 +3,7 @@ import type { TourKey, User } from "@/lib/api";
 export type Placement = "top" | "bottom" | "left" | "right";
 
 /** Animated example scenes (components/tour/demos.tsx) for features a new user has no data for yet. */
-export type DemoKey = "voice" | "results" | "progress" | "ats-check" | "ats-improve" | "ent-report" | "talent";
+export type DemoKey = "voice" | "results" | "progress" | "ats-check" | "ats-improve" | "ent-report" | "ent-topics" | "talent";
 
 export interface TourStep {
   /** Stable id, used for analytics. */

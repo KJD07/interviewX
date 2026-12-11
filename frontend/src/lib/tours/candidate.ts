@@ -62,7 +62,7 @@ export const candidateTour: TourDef = {
       route: "/companies",
       demo: "results",
       title: "Your interview report",
-      body: "When you end an interview it's graded on a strict 0–10 scale for communication, technical depth and problem solving, with written feedback on what to fix. Every report stays on your dashboard.",
+      body: "When you end an interview, each question is graded on a strict 0–10 scale, with its topics and a checklist of the key points a strong answer covers, ticked where you covered them. Your overall score is the average of the questions you reached, and a skipped question counts as 0. You also get communication, technical and problem-solving scores and written feedback. Every report stays on your dashboard.",
     },
     {
       id: "skills",
@@ -118,7 +118,7 @@ export const candidateTour: TourDef = {
       placement: "bottom",
       demo: "progress",
       title: "Track your progress",
-      body: "After a few interviews this page shows your score trend, the topics to practise next (weakest first) and how you do at each company.",
+      body: "After a few interviews this page shows your score trend, how you do at each company and the topics to practise next, weakest first. A topic is rated once you've answered 2 questions on it, with recent interviews counting more. Weak topics show the key points you missed last time and a Practise button that starts a round with questions on that topic.",
     },
     {
       id: "profile-resume",

@@ -169,3 +169,110 @@ class SkillBankTests(TestCase):
         by_name = {c["name"]: c for c in data}
         self.assertIn("Data Structures & Algorithms", by_name)
         self.assertGreaterEqual(by_name["React"]["question_count"], 9)
+
+
+class QuestionRubricTests(TestCase):
+    """Topic tags and key points are generated for approved questions in the
+    background; editing a question queues a fresh rubric."""
+
+    def setUp(self):
+        # The seeded skill bank is pending too; keep these tests to their own questions.
+        InterviewQuestion.objects.update(rubric_status=InterviewQuestion.RubricStatus.READY)
+        company = Company.objects.create(name="Acme")
+        role = Role.objects.create(company=company, title="Backend Engineer")
+        self.round = Round.objects.create(role=role, title="Screen")
+
+    def _question(self, text="How would you design a rate limiter?", **kwargs):
+        return InterviewQuestion.objects.create(round=self.round, question_text=text, question_type="system_design", **kwargs)
+
+    @staticmethod
+    def _reply(entries):
+        import json
+        return json.dumps({"questions": entries})
+
+    def test_generates_tags_and_points_and_reuses_known_tag_spelling(self):
+        from unittest.mock import patch
+
+        from .rubrics import generate_next_rubrics
+
+        self._question("Old question", rubric_status="ready", topic_tags=["Rate Limiting", "Hash Maps"], rubric_points=["a", "b"])
+        question = self._question()
+        reply = self._reply([{
+            "id": question.pk,
+            "tags": ["rate limiting", "Technical", "Core Concepts", "screen", "hash map", "Redis", "Redis"],
+            "points": ["Token bucket or sliding window", "Atomic counter in Redis", "Return 429", ""],
+        }])
+        with patch("apps.companies.rubrics.chat_completion", return_value=reply) as llm:
+            self.assertTrue(generate_next_rubrics())
+            self.assertFalse(generate_next_rubrics())
+        record = __import__("json").loads(llm.call_args.args[0][1]["content"])
+        self.assertEqual(record["known_tags"], ["Rate Limiting", "Hash Maps"])
+        self.assertEqual(record["questions"][0]["role"], "Backend Engineer")
+        question.refresh_from_db()
+        self.assertEqual(question.rubric_status, "ready")
+        self.assertEqual(question.topic_tags, ["Rate Limiting", "Hash Maps", "Redis"])
+        self.assertEqual(question.rubric_points, ["Token bucket or sliding window", "Atomic counter in Redis", "Return 429"])
+
+    def test_round_title_tag_kept_only_when_nothing_more_specific(self):
+        from .rubrics import clean_tags
+
+        self.assertEqual(clean_tags(["Dynamic Programming"], {}, "Dynamic Programming"), ["Dynamic Programming"])
+        self.assertEqual(clean_tags(["API Design", "Idempotency"], {}, "API Design"), ["Idempotency"])
+        self.assertEqual(clean_tags(["Fundamentals"], {}, "Fundamentals"), [])
+
+    def test_unapproved_questions_are_left_alone(self):
+        from unittest.mock import patch
+
+        from .rubrics import generate_next_rubrics
+
+        self._question(status=InterviewQuestion.Status.PENDING)
+        with patch("apps.companies.rubrics.chat_completion") as llm:
+            self.assertFalse(generate_next_rubrics())
+        llm.assert_not_called()
+
+    def test_failures_back_off_then_give_up(self):
+        from unittest.mock import patch
+
+        from .rubrics import MAX_ATTEMPTS, generate_next_rubrics
+
+        question = self._question()
+        with patch("apps.companies.rubrics.chat_completion", side_effect=RuntimeError("down")):
+            for attempt in range(1, MAX_ATTEMPTS + 1):
+                InterviewQuestion.objects.filter(pk=question.pk).update(rubric_available_at=None)
+                self.assertTrue(generate_next_rubrics())
+                question.refresh_from_db()
+                self.assertEqual(question.rubric_attempts, attempt)
+        self.assertEqual(question.rubric_status, "failed")
+
+    def test_answer_missing_points_counts_as_failed_attempt(self):
+        from unittest.mock import patch
+
+        from .rubrics import generate_next_rubrics
+
+        question = self._question()
+        reply = self._reply([{"id": question.pk, "tags": ["Rate Limiting"], "points": ["Only one"]}])
+        with patch("apps.companies.rubrics.chat_completion", return_value=reply):
+            generate_next_rubrics()
+        question.refresh_from_db()
+        self.assertEqual((question.rubric_status, question.rubric_attempts), ("pending", 1))
+        self.assertIsNotNone(question.rubric_available_at)
+
+    def test_editing_the_question_queues_a_new_rubric(self):
+        question = self._question(rubric_status="ready", topic_tags=["Rate Limiting"], rubric_points=["a", "b"], rubric_attempts=1)
+        question.language = "python"
+        question.save()
+        question.refresh_from_db()
+        self.assertEqual(question.rubric_status, "ready")
+
+        question.ideal_answer = "Use a token bucket."
+        question.save(update_fields=["ideal_answer"])
+        question.refresh_from_db()
+        self.assertEqual((question.rubric_status, question.topic_tags, question.rubric_points, question.rubric_attempts), ("pending", [], [], 0))
+
+    def test_question_plan_carries_tags_and_points(self):
+        from apps.interviews.engine import build_question_plan
+
+        self._question(rubric_status="ready", topic_tags=["Rate Limiting"], rubric_points=["a", "b"])
+        plan = build_question_plan(self.round)
+        self.assertEqual(plan[0]["topic_tags"], ["Rate Limiting"])
+        self.assertEqual(plan[0]["rubric_points"], ["a", "b"])

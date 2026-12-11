@@ -33,7 +33,9 @@ python manage.py test apps.accounts            # one app
 python manage.py test apps.accounts.tests.SubscriptionCycleTests.test_free_user_counter_resets_after_30_days  # one test
 python manage.py seed_companies                # apps/companies management command
 python manage.py seed_skills                   # apps/companies management command
-python manage.py run_interview_workers        # interview grading and invite delivery
+python manage.py run_interview_workers        # interview grading, invite delivery and question rubrics
+python manage.py generate_question_rubrics    # tags + key points for questions without the worker; --retry-failed, --regenerate
+python manage.py calibrate_grading            # manual only: re-grade the hand-graded set with the real model (~1-3 cents) after a grading prompt/model change
 python manage.py discover_job_boards           # find Indian companies' job boards (careers/data/india_companies.json) → job_boards.json; --dry-run, --only NAME
 ```
 Test gotchas: settings default to `DEBUG=False`, which turns on `SECURE_SSL_REDIRECT` — run tests with

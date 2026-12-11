@@ -209,7 +209,7 @@ function ResultsDemo() {
         <div className="rounded-[12px] px-4 py-3 flex flex-col justify-between" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}>
           <span className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: "var(--lime)" }}>Overall</span>
           <motion.span className="font-display text-[34px] font-bold leading-none tabular-nums" animate={{ opacity: show ? 1 : 0.25 }}>
-            7.4<span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
+            7.3<span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
           </motion.span>
         </div>
         <div className="space-y-2.5 pt-1">
@@ -231,7 +231,17 @@ function ResultsDemo() {
         transition={{ delay: show ? 0.8 : 0 }}
       >
         <span className="font-semibold" style={{ color: "var(--ink)" }}>Feedback: </span>
-        Clear structure and good examples. State the trade-offs before you start coding, and quantify the impact of your fix.
+        Clear structure and good examples. State the trade-offs before you start coding.
+      </motion.div>
+      {/* Same labels as the real "Question by question" list; the overall is their average. */}
+      <motion.div
+        className="mx-4 mt-2 flex flex-wrap gap-1.5"
+        animate={{ opacity: show ? 1 : 0 }}
+        transition={{ delay: show ? 1.2 : 0 }}
+      >
+        <Pill tone="ok">Q1 · Strong · 9/10</Pill>
+        <Pill tone="ok">Q2 · Strong · 8/10</Pill>
+        <Pill tone="warn">Q3 · Acceptable · 5/10</Pill>
       </motion.div>
     </Frame>
   );
@@ -247,7 +257,8 @@ function ProgressDemo() {
   const w = 200, h = 92;
   const pts = TREND.map((v, i) => [8 + (i * (w - 16)) / (TREND.length - 1), h - 8 - ((v - 3) / 6) * (h - 16)] as const);
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  const topics: [string, number][] = [["System design", 4.8], ["SQL", 5.9], ["Behavioral", 8.1]];
+  // Same labels as the real "What to practise next" card.
+  const topics: [string, number, string][] = [["Database Indexing", 4.6, "Weak"], ["Rate Limiting", 6.4, "Getting there"], ["Hash Maps", 8.2, "Strong"]];
   return (
     <Frame path="/progress">
       <div className="grid grid-cols-[1.15fr_1fr] gap-3 p-3.5 h-full">
@@ -284,14 +295,24 @@ function ProgressDemo() {
         <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
           <div className="text-[11px] font-semibold mb-0.5" style={{ color: "var(--ink)" }}>What to practise next</div>
           <div className="font-mono text-[8.5px] uppercase tracking-[0.12em] mb-2.5" style={{ color: "var(--ink-faint)" }}>Weakest first</div>
-          <div className="space-y-2.5">
-            {topics.map(([t, v], i) => (
+          <div className="space-y-1.5">
+            {topics.map(([t, v, level], i) => (
               <div key={t}>
-                <div className="flex justify-between text-[10.5px] mb-1" style={{ color: "var(--ink-dim)" }}>
-                  <span>{t}</span>
+                <div className="flex justify-between text-[10.5px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
+                  <span>
+                    {t} <span className="font-mono text-[8px] uppercase" style={{ color: "var(--ink-faint)" }}>{level}</span>
+                  </span>
                   <span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v}</span>
                 </div>
                 <Bar value={v} show={phase === 0} delay={0.4 + i * 0.15} />
+                {i === 0 && (
+                  <div className="mt-1 text-[9px] leading-tight" style={{ color: "var(--ink-dim)" }}>
+                    <span className="font-semibold" style={{ color: "var(--danger)" }}>Missed last time:</span> Indexes slow down writes
+                    <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}>
+                      Practise: SQL · Indexing →
+                    </span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -483,10 +504,15 @@ function EnterpriseReportDemo() {
                   ))}
                 </div>
                 <div className="text-[10px] space-y-0.5" style={{ color: "var(--ink-dim)" }}>
-                  <div className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</div>
-                  <div className="flex items-center gap-1"><Pill tone="warn">2×</Pill> Tab switch / left fullscreen</div>
-                  <div className="flex items-center gap-1"><Pill tone="warn">1×</Pill> Looking away</div>
+                  <div className="font-semibold" style={{ color: "var(--ink)" }}>Question by question</div>
+                  <div className="flex items-center gap-1"><Pill tone="ok">Strong</Pill> Q1 · 9/10</div>
+                  <div className="flex items-center gap-1"><Pill tone="warn">Acceptable</Pill> Q2 · 6/10</div>
                 </div>
+                <p className="col-span-2 flex items-center gap-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</span>
+                  <Pill tone="warn">2×</Pill> Tab switch / left fullscreen
+                  <Pill tone="warn">1×</Pill> Looking away
+                </p>
               </motion.div>
             )}
           </div>
@@ -499,6 +525,46 @@ function EnterpriseReportDemo() {
           clicking={phase === 1}
         />
       )}
+    </Frame>
+  );
+}
+
+// ── Enterprise: where candidates struggle ────────────────────────────────────
+
+const TOPICS_PHASES = [4600, 900];
+
+function EnterpriseTopicsDemo() {
+  const { phase } = usePhases(TOPICS_PHASES, 0);
+  // Same labels as the real "Where candidates struggle" card.
+  const rounds: { title: string; count: number; topics: [string, number, number, number][] }[] = [
+    { title: "Backend Engineer — Technical Screen", count: 12, topics: [["Database Indexing", 3.9, 8, 12], ["Rate Limiting", 5.6, 4, 12], ["Hash Maps", 7.8, 1, 11]] },
+    { title: "Data Analyst — SQL Round", count: 7, topics: [["Window Functions", 4.4, 5, 7], ["Joins", 7.1, 1, 7]] },
+  ];
+  return (
+    <Frame path="/enterprise/dashboard">
+      <div className="px-3.5 pt-2.5">
+        <div className="font-display text-[13px] font-bold leading-tight" style={{ color: "var(--ink)" }}>Where candidates struggle</div>
+        <div className="text-[9.5px] mb-2" style={{ color: "var(--ink-dim)" }}>Average score per topic across each round&apos;s finished candidates, weakest first.</div>
+        <div className="grid grid-cols-2 gap-2">
+          {rounds.map((r, ri) => (
+            <div key={r.title} className="rounded-[10px] p-2" style={{ border: "1px solid var(--border)" }}>
+              <div className="text-[10.5px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>{r.title}</div>
+              <div className="font-mono text-[8.5px] mb-1.5" style={{ color: "var(--ink-faint)" }}>{r.count} candidates graded</div>
+              <div className="space-y-1.5">
+                {r.topics.map(([t, avg, weak, n], i) => (
+                  <div key={t}>
+                    <div className="flex justify-between text-[9.5px]" style={{ color: "var(--ink-dim)" }}>
+                      <span>{t}</span>
+                      <span className="font-mono"><span style={{ color: "var(--ink-faint)" }}>{weak} of {n} weak</span> <span className="font-semibold" style={{ color: "var(--ink)" }}>{avg}</span></span>
+                    </div>
+                    <Bar value={avg} show={phase === 0} delay={0.3 + (ri * 3 + i) * 0.12} height={3} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </Frame>
   );
 }
@@ -565,6 +631,7 @@ const DEMOS: Record<DemoKey, () => ReactElement> = {
   "ats-check": AtsCheckDemo,
   "ats-improve": AtsImproveDemo,
   "ent-report": EnterpriseReportDemo,
+  "ent-topics": EnterpriseTopicsDemo,
   talent: TalentDemo,
 };
 

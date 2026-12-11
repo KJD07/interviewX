@@ -17,6 +17,7 @@ import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton, SkeletonStatCard } from "@/components/Skeleton";
 import { trackEvent } from "@/lib/posthog";
 import LineChart from "@/components/LineChart";
+import InterviewInstructionsModal from "@/components/InterviewInstructionsModal";
 import { PageContainer, PageHeader, Card, CardHeader, EmptyState, Notice, SearchField, ScoreBar, IconSpark, scoreColor } from "@/components/ui";
 
 function MomentumBadge({ momentum, onDark = false }: { momentum: number | null; onDark?: boolean }) {
@@ -253,6 +254,123 @@ function LockedTeaser({ router }: { router: ReturnType<typeof useRouter> }) {
   );
 }
 
+// ── Topics: what to practise next ────────────────────────────────────────────
+
+const TOPICS_SHOWN = 8;
+
+const LEVEL_LABEL: Record<ProgressTopic["level"], string> = {
+  weak: "Weak",
+  ok: "Getting there",
+  strong: "Strong",
+  early: "1 answer so far",
+};
+
+function TopicsCard({ topics, router }: { topics: ProgressTopic[]; router: ReturnType<typeof useRouter> }) {
+  const [showAll, setShowAll] = useState(false);
+  const [pending, setPending] = useState<NonNullable<ProgressTopic["practice"]> | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const shown = showAll ? topics : topics.slice(0, TOPICS_SHOWN);
+  const firstPractice = topics.find((t) => t.practice)?.practice ?? null;
+
+  async function start(roundId: number) {
+    setStarting(true);
+    setStartError("");
+    try {
+      const res = await interviews.start(roundId);
+      trackEvent("interview_started", { round_id: roundId, source: "progress_topic" });
+      router.push(`/interview/${res.session_id}`);
+    } catch (err) {
+      setStartError(err instanceof ApiError ? err.detail : "Failed to start interview. Try again.");
+      setStarting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div data-tour="progress-topics">
+        <CardHeader title="What to practise next" meta="Weakest first" />
+        <p className="text-xs mb-2.5" style={{ color: "var(--ink-dim)" }}>
+          Each topic averages your scores on questions about it, with recent interviews counting more. A topic is rated
+          once you&apos;ve answered 2 questions on it.
+        </p>
+        <div className="grid gap-0.5">
+          {shown.map((t) => {
+            const early = t.level === "early";
+            const color = early ? "var(--ink-faint)" : scoreColor(t.average);
+            return (
+              <div key={t.name} className="rounded-[9px] p-2 transition-colors hover:bg-[var(--surface-alt)]">
+                <div className="grid grid-cols-[1.15fr_1fr_34px_30px] items-center gap-3.5">
+                  <span className="text-sm break-words" style={{ color: early ? "var(--ink-dim)" : "var(--ink)" }} title={t.name}>
+                    {t.name}
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.08em]" style={{ color }}>
+                      {LEVEL_LABEL[t.level]}
+                    </span>
+                  </span>
+                  <ScoreBar value={t.average} />
+                  <span className="font-mono text-[13px] font-bold text-right tabular-nums" style={{ color }}>
+                    {t.average}
+                  </span>
+                  <span className="font-mono text-[11px] text-right" style={{ color: "var(--ink-faint)" }} title="Questions graded on this topic">
+                    {t.attempts}×
+                  </span>
+                </div>
+                {(t.missed_points.length > 0 || t.practice) && t.average < 8 && (
+                  <div className="mt-1.5 flex flex-col items-start gap-1.5">
+                    {t.missed_points.length > 0 && (
+                      <p className="text-xs" style={{ color: "var(--ink-dim)" }}>
+                        <span className="font-semibold" style={{ color: "var(--danger)" }}>Missed last time: </span>
+                        {t.missed_points.join(" · ")}
+                      </p>
+                    )}
+                    {t.practice && (
+                      <button
+                        type="button"
+                        onClick={() => setPending(t.practice)}
+                        className="btn btn-secondary text-xs max-w-full"
+                        title={`${t.practice.company} · ${t.practice.role} · ${t.practice.round}`}
+                      >
+                        <span className="truncate">Practise: {t.practice.company} · {t.practice.round} →</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {topics.length > TOPICS_SHOWN && (
+          <button type="button" onClick={() => setShowAll(!showAll)} className="text-xs font-semibold mt-2 underline" style={{ color: "var(--ink-dim)" }}>
+            {showAll ? "Show fewer" : `Show all ${topics.length} topics`}
+          </button>
+        )}
+        <button
+          onClick={() => (firstPractice ? setPending(firstPractice) : router.push("/companies"))}
+          className="btn btn-primary mt-[18px] max-w-full"
+        >
+          <span className="truncate">
+            {firstPractice ? `Practise ${topics.find((t) => t.practice)?.name} →` : "Find an interview to practise →"}
+          </span>
+        </button>
+      </div>
+      {pending && (
+        <InterviewInstructionsModal
+          companyName={pending.company}
+          roleTitle={pending.role}
+          roundTitle={pending.round}
+          confirming={starting}
+          error={startError}
+          onCancel={() => {
+            setPending(null);
+            setStartError("");
+          }}
+          onConfirm={() => start(pending.round_id)}
+        />
+      )}
+    </Card>
+  );
+}
+
 // ── Paid plan: full breakdown ────────────────────────────────────────────────
 
 function DetailedView({
@@ -302,40 +420,7 @@ function DetailedView({
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr] lg:items-start">
         {/* Topic breakdown — weakest first, doubles as "what to practise" */}
-        {data.topics.length > 0 && (
-          <Card>
-            <CardHeader title="What to practise next" meta="Weakest first" />
-            <div className="grid gap-0.5">
-              {data.topics.map((t: ProgressTopic) => {
-                const color = scoreColor(t.average);
-                return (
-                  <div
-                    key={t.name}
-                    className="grid grid-cols-[1.15fr_1fr_34px_30px] items-center gap-3.5 rounded-[9px] p-2 transition-colors hover:bg-[var(--surface-alt)]"
-                  >
-                    <span className="text-sm break-words" style={{ color: "var(--ink)" }} title={t.name}>
-                      {t.name}
-                    </span>
-                    <ScoreBar value={t.average} />
-                    <span className="font-mono text-[13px] font-bold text-right tabular-nums" style={{ color }}>
-                      {t.average}
-                    </span>
-                    <span className="font-mono text-[11px] text-right" style={{ color: "var(--ink-faint)" }}>
-                      {t.attempts}×
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            <button
-              onClick={() => router.push("/companies")}
-              className="btn btn-primary mt-[18px] max-w-full"
-            >
-              <span className="truncate">
-              Practise {data.topics[0]?.name ?? "your weakest topic"} →</span>
-            </button>
-          </Card>
-        )}
+        {data.topics.length > 0 && <TopicsCard topics={data.topics} router={router} />}
 
         {/* Company comparison + readiness */}
         {data.companies.length > 0 && (
