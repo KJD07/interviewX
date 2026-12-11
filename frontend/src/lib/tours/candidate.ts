@@ -118,7 +118,7 @@ export const candidateTour: TourDef = {
       placement: "bottom",
       demo: "progress",
       title: "Track your progress",
-      body: "After a few interviews this page shows your score trend, the topics to practise next (weakest first) and how you do at each company.",
+      body: "After a few interviews this page shows your score trend, how you do at each company and the topics to practise next, weakest first. A topic is rated once you've answered 2 questions on it, with recent interviews counting more. Weak topics show the key points you missed last time and a Practise button that starts a round with questions on that topic.",
     },
     {
       id: "profile-resume",

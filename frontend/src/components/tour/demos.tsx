@@ -257,7 +257,8 @@ function ProgressDemo() {
   const w = 200, h = 92;
   const pts = TREND.map((v, i) => [8 + (i * (w - 16)) / (TREND.length - 1), h - 8 - ((v - 3) / 6) * (h - 16)] as const);
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  const topics: [string, number][] = [["System design", 4.8], ["SQL", 5.9], ["Behavioral", 8.1]];
+  // Same labels as the real "What to practise next" card.
+  const topics: [string, number, string][] = [["Database Indexing", 4.6, "Weak"], ["Rate Limiting", 6.4, "Getting there"], ["Hash Maps", 8.2, "Strong"]];
   return (
     <Frame path="/progress">
       <div className="grid grid-cols-[1.15fr_1fr] gap-3 p-3.5 h-full">
@@ -294,14 +295,24 @@ function ProgressDemo() {
         <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
           <div className="text-[11px] font-semibold mb-0.5" style={{ color: "var(--ink)" }}>What to practise next</div>
           <div className="font-mono text-[8.5px] uppercase tracking-[0.12em] mb-2.5" style={{ color: "var(--ink-faint)" }}>Weakest first</div>
-          <div className="space-y-2.5">
-            {topics.map(([t, v], i) => (
+          <div className="space-y-1.5">
+            {topics.map(([t, v, level], i) => (
               <div key={t}>
-                <div className="flex justify-between text-[10.5px] mb-1" style={{ color: "var(--ink-dim)" }}>
-                  <span>{t}</span>
+                <div className="flex justify-between text-[10.5px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
+                  <span>
+                    {t} <span className="font-mono text-[8px] uppercase" style={{ color: "var(--ink-faint)" }}>{level}</span>
+                  </span>
                   <span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v}</span>
                 </div>
                 <Bar value={v} show={phase === 0} delay={0.4 + i * 0.15} />
+                {i === 0 && (
+                  <div className="mt-1 text-[9px] leading-tight" style={{ color: "var(--ink-dim)" }}>
+                    <span className="font-semibold" style={{ color: "var(--danger)" }}>Missed last time:</span> Indexes slow down writes
+                    <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}>
+                      Practise: SQL · Indexing →
+                    </span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -518,6 +529,46 @@ function EnterpriseReportDemo() {
   );
 }
 
+// ── Enterprise: where candidates struggle ────────────────────────────────────
+
+const TOPICS_PHASES = [4600, 900];
+
+function EnterpriseTopicsDemo() {
+  const { phase } = usePhases(TOPICS_PHASES, 0);
+  // Same labels as the real "Where candidates struggle" card.
+  const rounds: { title: string; count: number; topics: [string, number, number, number][] }[] = [
+    { title: "Backend Engineer — Technical Screen", count: 12, topics: [["Database Indexing", 3.9, 8, 12], ["Rate Limiting", 5.6, 4, 12], ["Hash Maps", 7.8, 1, 11]] },
+    { title: "Data Analyst — SQL Round", count: 7, topics: [["Window Functions", 4.4, 5, 7], ["Joins", 7.1, 1, 7]] },
+  ];
+  return (
+    <Frame path="/enterprise/dashboard">
+      <div className="px-3.5 pt-2.5">
+        <div className="font-display text-[13px] font-bold leading-tight" style={{ color: "var(--ink)" }}>Where candidates struggle</div>
+        <div className="text-[9.5px] mb-2" style={{ color: "var(--ink-dim)" }}>Average score per topic across each round&apos;s finished candidates, weakest first.</div>
+        <div className="grid grid-cols-2 gap-2">
+          {rounds.map((r, ri) => (
+            <div key={r.title} className="rounded-[10px] p-2" style={{ border: "1px solid var(--border)" }}>
+              <div className="text-[10.5px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>{r.title}</div>
+              <div className="font-mono text-[8.5px] mb-1.5" style={{ color: "var(--ink-faint)" }}>{r.count} candidates graded</div>
+              <div className="space-y-1.5">
+                {r.topics.map(([t, avg, weak, n], i) => (
+                  <div key={t}>
+                    <div className="flex justify-between text-[9.5px]" style={{ color: "var(--ink-dim)" }}>
+                      <span>{t}</span>
+                      <span className="font-mono"><span style={{ color: "var(--ink-faint)" }}>{weak} of {n} weak</span> <span className="font-semibold" style={{ color: "var(--ink)" }}>{avg}</span></span>
+                    </div>
+                    <Bar value={avg} show={phase === 0} delay={0.3 + (ri * 3 + i) * 0.12} height={3} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
 // ── Enterprise: talent search ────────────────────────────────────────────────
 
 const TALENT_PHASES = [2600, 1000, 4200];
@@ -580,6 +631,7 @@ const DEMOS: Record<DemoKey, () => ReactElement> = {
   "ats-check": AtsCheckDemo,
   "ats-improve": AtsImproveDemo,
   "ent-report": EnterpriseReportDemo,
+  "ent-topics": EnterpriseTopicsDemo,
   talent: TalentDemo,
 };
 

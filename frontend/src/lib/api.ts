@@ -751,9 +751,17 @@ export interface ProgressHistoryEntryDetailed {
 
 export interface ProgressTopic {
   name: string;
+  /** Recency-weighted average of the question scores on this topic. */
   average: number;
+  /** Graded questions on this topic. */
   attempts: number;
   trend: number[];
+  /** "early" until there are 2 graded questions on the topic. */
+  level: "weak" | "ok" | "strong" | "early";
+  /** Key points the latest answer on this topic missed. */
+  missed_points: string[];
+  /** A practice round with questions on this topic, for the weakest topics. */
+  practice: { round_id: number; round: string; role: string; company: string; kind: string } | null;
 }
 
 export interface ProgressCompany {
@@ -961,6 +969,20 @@ export interface OrgActivityItem {
   live: boolean;
 }
 
+export interface OrgRoundTopics {
+  round_id: number;
+  role: string;
+  round: string;
+  /** Finished candidates with graded questions on this round. */
+  candidates: number;
+  /** Weakest first; each graded for at least 2 candidates. */
+  topics: { name: string; average: number; candidates: number; weak: number }[];
+}
+
+export interface OrgTopicInsights {
+  rounds: OrgRoundTopics[];
+}
+
 export interface OrgDashboard {
   organization: Organization;
   role: "admin" | "recruiter";
@@ -1035,6 +1057,7 @@ export interface TalentSearchResult {
 
 export const organizations = {
   dashboard: () => request<OrgDashboard>("/api/enterprise/dashboard/"),
+  topicInsights: () => request<OrgTopicInsights>("/api/enterprise/topic-insights/"),
 
   retryAssessment: (inviteId: number) =>
     request<{ status: "queued" }>(`/api/enterprise/invites/${inviteId}/retry-assessment/`, { method: "POST" }),

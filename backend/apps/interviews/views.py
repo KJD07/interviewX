@@ -49,6 +49,7 @@ from .engine import (
     response_for_turn,
 )
 from .models import InterviewSession, RealInterviewReport
+from .topics import attach_practice_rounds, candidate_topic_rollups, public_topics
 from .serializers import (
     EndInterviewInput,
     InterviewSessionListSerializer,
@@ -1097,7 +1098,9 @@ class ProgressView(APIView):
             d: [h["scores"].get(d) for h in history] for d in dims
         }
         result["history"] = history
-        result["topics"] = _topic_rollups(sessions)
+        topics = candidate_topic_rollups(sessions)
+        attach_practice_rounds(topics, effective_plan(user), [s.round_id for s in sessions])
+        result["topics"] = public_topics(topics)
         result["companies"] = _company_rollups(history)
 
         return Response(result)
@@ -1125,32 +1128,6 @@ def _consistency_label(series, window=5):
     if stdev <= 1.75:
         return "medium"
     return "low"
-
-
-def _topic_rollups(sessions):
-    """Average + recent trend per topic name, across all sessions that had
-    detailed insights. Sorted weakest-first so it doubles as a
-    'what to practice next' list."""
-    topic_map = {}
-    for s in sessions:
-        for t in (s.insights or {}).get("topics", []):
-            name = (t or {}).get("name")
-            score = (t or {}).get("score")
-            if not name or not isinstance(score, (int, float)):
-                continue
-            topic_map.setdefault(name, []).append(score)
-
-    topics = [
-        {
-            "name": name,
-            "average": round(sum(vals) / len(vals), 1),
-            "attempts": len(vals),
-            "trend": vals[-3:],
-        }
-        for name, vals in topic_map.items()
-    ]
-    topics.sort(key=lambda t: t["average"])
-    return topics
 
 
 def _company_rollups(history):

@@ -678,3 +678,98 @@ class PerQuestionScoringTests(TestCase):
         self.assertEqual([kp["covered"] for kp in rows[0]["key_points"]], [False, True])
         self.assertEqual(rows[2]["tags"], [])
 
+
+
+def _row(index, score, tags, status="answered", key_points=None):
+    row = {"index": index, "question": f"Q{index}", "type": "other", "status": status, "score": score,
+           "covered": "", "missed": "", "wrong": "", "tags": tags}
+    if key_points is not None:
+        row["key_points"] = key_points
+    return row
+
+
+class TopicRollupTests(TestCase):
+    """Weak topics come from per-question grades grouped by tag: recent
+    answers weigh more, and a topic is rated once it has 2 graded questions."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="topics", email="topics@example.com", password="pw12345!")
+        company = Company.objects.create(name="Acme")
+        role = Role.objects.create(company=company, title="SDE")
+        self.round = Round.objects.create(role=role, title="Screen")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _session(self, rows, minutes_ago):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status=InterviewSession.Status.COMPLETED,
+            scores={"overall": 5}, insights={"questions": rows},
+        )
+        InterviewSession.objects.filter(pk=session.pk).update(started_at=timezone.now() - timedelta(minutes=minutes_ago))
+        return session
+
+    def test_rollup_weights_recent_answers_and_needs_two_questions(self):
+        from .topics import candidate_topic_rollups
+
+        sessions = [
+            self._session([
+                _row(0, 2, ["Database Indexing"], key_points=[{"point": "Old gap", "covered": False}]),
+                _row(1, 9, ["Hash Maps"]),
+                _row(2, 0, ["Rate Limiting"], status="skipped"),
+                _row(3, None, ["Caching"], status="not_reached"),
+            ], 20),
+            self._session([
+                _row(0, 6, ["database indexing"], key_points=[
+                    {"point": "Indexes slow down writes", "covered": False}, {"point": "B-tree", "covered": True},
+                ]),
+                _row(1, 6, ["Rate Limiting"]),
+            ], 10),
+        ]
+        topics = {t["name"]: t for t in candidate_topic_rollups(sessions)}
+        self.assertNotIn("Caching", topics)  # unreached questions are not evidence
+        indexing = topics["Database Indexing"]
+        # (2 * 0.7 + 6 * 1) / 1.7
+        self.assertEqual((indexing["average"], indexing["attempts"], indexing["level"]), (4.4, 2, "weak"))
+        self.assertEqual(indexing["missed_points"], ["Indexes slow down writes"])
+        self.assertEqual(topics["Rate Limiting"]["average"], 3.5)  # the skip counts as 0
+        self.assertEqual(topics["Hash Maps"]["level"], "early")
+        order = [t["name"] for t in candidate_topic_rollups(sessions)]
+        self.assertEqual(order, ["Rate Limiting", "Database Indexing", "Hash Maps"])
+
+    def test_legacy_sessions_fall_back_to_model_topics(self):
+        from .topics import candidate_topic_rollups
+
+        session = self._session([], 5)
+        session.insights = {"topics": [{"name": "SQL", "score": 4}]}
+        topics = candidate_topic_rollups([session])
+        self.assertEqual([(t["name"], t["level"]) for t in topics], [("SQL", "early")])
+
+    def test_progress_suggests_a_practice_round_for_weak_topics(self):
+        skills = Company.objects.create(name="SQL", kind=Company.Kind.SKILL)
+        role = Role.objects.create(company=skills, title="Intermediate")
+        best = Round.objects.create(role=role, title="Indexing & Scaling")
+        other = Round.objects.create(role=role, title="Queries")
+        for round_obj, count in ((best, 2), (other, 1)):
+            for i in range(count):
+                InterviewQuestion.objects.create(
+                    round=round_obj, question_text=f"{round_obj.title} {i}", question_type="other",
+                    rubric_status="ready", topic_tags=["Database Indexing"], rubric_points=["a", "b"],
+                )
+        org = Organization.objects.create(name="Org", contact_email="o@example.com", contract_ends=timezone.now() + timedelta(days=30))
+        org_company = Company.objects.create(name="Org", kind=Company.Kind.ENTERPRISE, organization=org)
+        org_round = Round.objects.create(role=Role.objects.create(company=org_company, title="SDE"), title="Screen")
+        for i in range(5):
+            InterviewQuestion.objects.create(
+                round=org_round, question_text=f"Private {i}", question_type="other",
+                rubric_status="ready", topic_tags=["Database Indexing"], rubric_points=["a", "b"],
+            )
+        self._session([_row(0, 3, ["Database Indexing"])], 20)
+        self._session([_row(0, 4, ["Database Indexing"]), _row(1, 9, ["Hash Maps"]), _row(2, 9, ["Hash Maps"])], 10)
+
+        data = self.client.get("/api/interviews/progress/").json()
+        topics = {t["name"]: t for t in data["topics"]}
+        self.assertEqual(topics["Database Indexing"]["level"], "weak")
+        self.assertEqual(topics["Database Indexing"]["practice"]["round_id"], best.pk)
+        self.assertEqual(topics["Hash Maps"]["level"], "strong")
+        self.assertIsNone(topics["Hash Maps"]["practice"])
+        self.assertNotIn("_variants", topics["Hash Maps"])

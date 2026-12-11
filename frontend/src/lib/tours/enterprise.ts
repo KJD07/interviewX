@@ -5,7 +5,7 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 3,
+  version: 4,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
   paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
@@ -52,6 +52,16 @@ export const enterpriseTour: TourDef = {
       body: "Invites sent per week and the latest candidate events, such as interviews started and finished.",
     },
     {
+      id: "topics",
+      route: "/enterprise/dashboard",
+      target: "ent-topics",
+      placement: "top",
+      demo: "ent-topics",
+      since: 4,
+      title: "Where candidates struggle",
+      body: "For each round, the topics your finished candidates score lowest on and how many of them were weak there. Topics come from your questions automatically, and one shows once 2 candidates have answered questions on it.",
+    },
+    {
       id: "bank",
       route: "/enterprise/questions",
       target: "ent-bank",
@@ -91,7 +101,7 @@ export const enterpriseTour: TourDef = {
       demo: "ent-report",
       since: 3,
       title: "Track interviews and reports",
-      body: "Filter invites by stage and sort them by role or score. Open a finished interview to see why it ended, a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, and proctoring flags. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+      body: "Filter invites by stage and sort them by role or score. Open a finished interview to see why it ended, a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, a score for each topic, and proctoring flags. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
     },
     {
       id: "invite-link",

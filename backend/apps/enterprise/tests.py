@@ -639,3 +639,52 @@ class UnbegunInviteStatusTests(TestCase):
         self.assertEqual(invite_dashboard_counts(self.org)["expired"], 1)
         listed = self.client.get("/api/enterprise/invites/").json()
         self.assertEqual(listed[0]["candidate_status"], "expired")
+
+
+class TopicInsightsTests(TestCase):
+    """Recruiters see, per round, the topics finished candidates score lowest on."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="ti-rec", email="ti-rec@acme.test", password="pw12345!")
+        self.org = Organization.objects.create(
+            name="Acme", contact_email="hiring@acme.test", candidate_quota=20,
+            contract_ends=timezone.now() + timedelta(days=90),
+        )
+        OrganizationMember.objects.create(organization=self.org, user=self.user, role=OrganizationMember.Role.ADMIN)
+        company = Company.objects.create(name="Acme", kind=Company.Kind.ENTERPRISE, organization=self.org)
+        self.round = Round.objects.create(role=Role.objects.create(company=company, title="Backend Engineer"), title="Screen")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _graded(self, email, rows, organization=None, status=InterviewSession.Status.COMPLETED):
+        candidate = User.objects.create_user(username=email, email=email, password="pw12345!")
+        session = InterviewSession.objects.create(user=candidate, round=self.round, status=status, insights={"questions": rows})
+        OrgCandidateInvite.objects.create(
+            organization=organization or self.org, round=self.round, candidate_email=email,
+            expires_at=timezone.now() + timedelta(days=7), session=session,
+        )
+
+    @staticmethod
+    def _row(score, tags, status="answered"):
+        return {"index": 0, "question": "Q", "type": "other", "status": status, "score": score, "tags": tags}
+
+    def test_topics_listed_once_two_candidates_are_graded(self):
+        self._graded("a@x.test", [self._row(2, ["Database Indexing"]), self._row(8, ["Database Indexing"]), self._row(9, ["Hash Maps"])])
+        self._graded("b@x.test", [self._row(3, ["database indexing"]), self._row(0, ["Rate Limiting"], status="skipped"),
+                                  self._row(None, ["Hash Maps"], status="not_reached")])
+        self._graded("c@x.test", [self._row(1, ["Rate Limiting"])], status=InterviewSession.Status.SCORING)
+        other = Organization.objects.create(name="Other", contact_email="o@x.test", contract_ends=timezone.now() + timedelta(days=9))
+        self._graded("d@x.test", [self._row(9, ["Rate Limiting"])], organization=other)
+
+        rounds = self.client.get("/api/enterprise/topic-insights/").json()["rounds"]
+        self.assertEqual(len(rounds), 1)
+        self.assertEqual((rounds[0]["role"], rounds[0]["round"], rounds[0]["candidates"]), ("Backend Engineer", "Screen", 2))
+        # Candidate A averages 5.0 on indexing, B scores 3; Hash Maps and Rate
+        # Limiting each have only one graded candidate here.
+        self.assertEqual(rounds[0]["topics"], [{"name": "Database Indexing", "average": 4.0, "candidates": 2, "weak": 1}])
+
+    def test_non_members_get_404(self):
+        outsider = User.objects.create_user(username="out", email="out@x.test", password="pw12345!")
+        self.client.force_authenticate(outsider)
+        self.assertEqual(self.client.get("/api/enterprise/topic-insights/").status_code, 404)
+

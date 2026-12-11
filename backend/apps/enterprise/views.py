@@ -26,6 +26,7 @@ from apps.interviews.models import InterviewSession
 from apps.interviews.serializers import InterviewSessionSerializer
 from apps.interviews.scoring import WORKER_GRACE, abandon_if_invite_expired, rescue_stalled_scoring, scoring_runs_inline
 from apps.interviews.throttles import InterviewThrottle
+from apps.interviews.topics import round_topic_rollups
 from apps.interviews.views import (
     MAX_INTERVIEW_MINUTES,
     MIN_INTERVIEW_MINUTES,
@@ -134,6 +135,28 @@ class OrgDashboardView(APIView):
                 **aggregates,
             }
         )
+
+
+class OrgTopicInsightsView(APIView):
+    """GET /api/enterprise/topic-insights/ — for each round, the topics its
+    finished candidates score lowest on, from the per-question grades. A topic
+    appears once at least two candidates have been graded on it."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
+        sessions = (
+            InterviewSession.objects.filter(
+                org_invite__organization=membership.organization,
+                status=InterviewSession.Status.COMPLETED,
+            )
+            .select_related("round__role")
+            .only("id", "round_id", "insights", "round__title", "round__role__title")
+        )
+        return Response({"rounds": round_topic_rollups(sessions)})
 
 
 class OrgQuestionTemplateView(APIView):
