@@ -3,8 +3,6 @@ import hmac
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.utils import timezone
-from google.auth.transport import requests as google_requests
-from google.oauth2 import id_token as google_id_token
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -397,6 +395,9 @@ class GoogleAuthView(APIView):
                 {"detail": "Google Sign-In is not configured on the server."},
                 status=status.HTTP_501_NOT_IMPLEMENTED,
             )
+
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token as google_id_token
 
         try:
             idinfo = google_id_token.verify_oauth2_token(

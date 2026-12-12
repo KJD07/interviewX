@@ -9,7 +9,6 @@ from django.db.models import Q
 from django.db.models.functions import Lower
 from django.http import HttpResponse
 from django.utils import timezone
-from openpyxl import Workbook
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -169,6 +168,8 @@ class OrgQuestionTemplateView(APIView):
         membership = _get_membership(request.user)
         if membership is None:
             return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
+
+        from openpyxl import Workbook
 
         from .imports import REQUIRED_COLUMNS
 

@@ -6,6 +6,7 @@ models/serializers/views without touching settings again.
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -34,12 +35,6 @@ ALLOWED_HOSTS = os.environ.get(
 ).split(",")
 
 INSTALLED_APPS = [
-    # Must precede django.contrib.staticfiles so `runserver` picks up the
-    # ASGI dev server; daphne is also what actually serves the app in
-    # docker-compose (see backend service command) so websocket routing
-    # (apps.enterprise's live-camera signaling) works alongside normal
-    # HTTP/DRF views on the same port.
-    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -62,6 +57,11 @@ INSTALLED_APPS = [
     "channels",
     "django_rq",
 ]
+
+# Daphne's AppConfig imports the whole Twisted server. Only the web process
+# needs it. Keep it first for runserver so ASGI and WebSockets still work.
+if len(sys.argv) < 2 or sys.argv[1] not in {"run_interview_workers", "sweep_jobs", "refresh_jobs"}:
+    INSTALLED_APPS.insert(0, "daphne")
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -264,7 +264,7 @@ JOB_REFRESH_HOURS = int(os.environ.get("JOB_REFRESH_HOURS", "5"))
 # Jobs posted longer ago than this are skipped at ingest and deleted every sweep.
 JOB_MAX_AGE_DAYS = int(os.environ.get("JOB_MAX_AGE_DAYS", "60"))
 # Parallel HTTP fetches per sweep over the ~1000 company boards (apps.careers.feeds).
-JOB_FETCH_CONCURRENCY = int(os.environ.get("JOB_FETCH_CONCURRENCY", "8"))
+JOB_FETCH_CONCURRENCY = int(os.environ.get("JOB_FETCH_CONCURRENCY", "4"))
 # Greenhouse/SmartRecruiters/Workday list payloads have no description; each sweep
 # fetches up to this many missing ones (newest first) so experience and work mode
 # come from the posting. 0 = only fetch when a candidate opens the job.

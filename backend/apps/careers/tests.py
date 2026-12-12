@@ -227,6 +227,21 @@ class FeedRefreshTests(TestCase):
             JobFeedState.objects.update(last_refreshed_at=timezone.now() - timedelta(hours=11))
             self.assertTrue(feeds.refresh_if_stale())
 
+    def test_fresh_feed_needs_only_one_unlocked_read(self):
+        JobFeedState.objects.create(pk=1, last_refreshed_at=timezone.now())
+        with self.assertNumQueries(1):
+            self.assertFalse(feeds.claim_sweep(timedelta(hours=5)))
+
+    def test_sweep_stats_count_distinct_companies_within_each_region(self):
+        make_job(company="A", in_india=True)
+        make_job(company="A", in_india=True)
+        make_job(company="B", in_india=False)
+        with mock.patch.object(feeds, "FETCHERS", ()):
+            feeds.run_sweep()
+        state = JobFeedState.objects.get()
+        self.assertEqual((state.jobs_count, state.companies_count), (3, 2))
+        self.assertEqual((state.india_jobs_count, state.india_companies_count), (2, 1))
+
     def test_sweep_that_died_midway_is_reclaimed(self):
         JobFeedState.objects.create(pk=1, last_refreshed_at=timezone.now() - timedelta(hours=2),
                                     last_finished_at=timezone.now() - timedelta(hours=7))
@@ -418,13 +433,32 @@ class CompanyBoardTests(TestCase):
         job = Job.objects.get(external_id="acme:1")
         self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (None, None, ""))  # list payload says neither
         body = {"content": "&lt;p&gt;On-site in Bengaluru. Years of Experience: 10 to 14 years.&lt;/p&gt;"}
-        with mock.patch.object(feeds.httpx, "get", return_value=_resp(body)):
+        with mock.patch.object(feeds.httpx.Client, "get", return_value=_resp(body)):
             self.assertGreaterEqual(feeds.backfill_descriptions(limit=10), 1)
         job.refresh_from_db()
         self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (10, 14, "onsite"))
         self._sweep(self._client())  # re-sweep: list has no description, must not undo it
         job.refresh_from_db()
         self.assertEqual((job.exp_min, job.exp_max, job.work_mode), (10, 14, "onsite"))
+
+    @override_settings(JOB_FETCH_CONCURRENCY=3)
+    def test_backfill_batches_on_one_connection_and_skips_empty_results(self):
+        Job.objects.bulk_create([
+            Job(board=self.gh, source="greenhouse", external_id=f"acme:{i}", company="Acme",
+                title="Engineer", posted_at=timezone.now()) for i in range(52)
+        ])
+
+        def fetch(job, client):
+            if job.external_id == "acme:0":
+                raise TimeoutError()
+            return "" if job.external_id == "acme:1" else "Python and SQL"
+
+        with mock.patch.object(feeds, "_fetch_description_html", side_effect=fetch), \
+                mock.patch.object(feeds.httpx, "Client") as client:
+            self.assertEqual(feeds.backfill_descriptions(limit=52), 50)
+            client.assert_called_once()
+        self.assertEqual(Job.objects.filter(description="Python and SQL").count(), 50)
+        self.assertEqual(Job.objects.filter(description="").count(), 2)
 
     def test_boards_file_seeds_once(self):
         self.assertGreaterEqual(feeds.sync_boards_from_file(), 900)
