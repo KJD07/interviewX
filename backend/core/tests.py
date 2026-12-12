@@ -125,3 +125,49 @@ class ResendEmailBackendTests(SimpleTestCase):
 
     def test_success_counts_message(self):
         self.assertEqual(self._send(self._response(200, '{"id":"abc"}')), 1)
+
+
+class BrevoEmailBackendTests(SimpleTestCase):
+    def test_django_send_mail_uses_brevo_payload_and_key(self):
+        from unittest.mock import patch
+
+        from django.core.mail import send_mail
+
+        with self.settings(
+            EMAIL_BACKEND="core.brevo_email_backend.BrevoEmailBackend",
+            BREVO_API_KEY="test-key",
+            DEFAULT_FROM_EMAIL="EvaluLabs <no-reply@example.test>",
+            EMAIL_TIMEOUT=10,
+        ), patch("core.brevo_email_backend.requests.post") as post:
+            post.return_value.status_code = 201
+            self.assertEqual(send_mail("Your code", "123456", None, ["Candidate <to@example.test>"]), 1)
+
+        post.assert_called_once_with(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": "test-key"},
+            json={
+                "sender": {"name": "EvaluLabs", "email": "no-reply@example.test"},
+                "to": [{"name": "Candidate", "email": "to@example.test"}],
+                "subject": "Your code",
+                "textContent": "123456",
+            },
+            timeout=10,
+            allow_redirects=False,
+        )
+
+    def test_rejected_email_surfaces_status_without_logging_body(self):
+        from unittest.mock import patch
+
+        from django.core.mail import EmailMessage
+
+        from .brevo_email_backend import BrevoEmailBackend, BrevoSendError
+
+        message = EmailMessage("Your code", "123456", "from@example.test", ["to@example.test"])
+        with self.settings(BREVO_API_KEY="test-key"), patch("core.brevo_email_backend.requests.post") as post:
+            post.return_value.status_code = 403
+            post.return_value.text = "Rejected to@example.test"
+            with self.assertLogs("core.brevo_email_backend", "ERROR") as logs:
+                with self.assertRaisesRegex(BrevoSendError, "HTTP 403"):
+                    BrevoEmailBackend().send_messages([message])
+                self.assertEqual(BrevoEmailBackend(fail_silently=True).send_messages([message]), 0)
+            self.assertNotIn("to@example.test", "\n".join(logs.output))

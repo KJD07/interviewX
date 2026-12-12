@@ -290,19 +290,19 @@ else:
 # Public backend URL for PayU surl/furl callbacks (must be reachable by PayU).
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
-# --- Email (OTP verification) ---
+# --- Transactional email ---
 # Defaults to printing emails to the console so OTPs are visible in
 # `docker compose logs -f backend` during local dev with zero setup.
 #
-# Railway blocks outbound SMTP traffic from containers (confirmed via a
-# diagnostic socket test — connections to both mail.spacemail.com and
-# smtp.gmail.com failed/timed out on every SMTP port), so production must
-# use Resend's HTTP API (port 443) rather than EMAIL_HOST/SMTP. SMTP is
-# left in place for local/non-Railway deploys that can still use it.
+# Railway Hobby requires an HTTPS email provider. SMTP remains available
+# for deployments that allow outbound SMTP.
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 
-if RESEND_API_KEY:
+if BREVO_API_KEY:
+    EMAIL_BACKEND = "core.brevo_email_backend.BrevoEmailBackend"
+elif RESEND_API_KEY:
     EMAIL_BACKEND = "core.resend_email_backend.ResendEmailBackend"
 elif os.environ.get("EMAIL_HOST"):
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
