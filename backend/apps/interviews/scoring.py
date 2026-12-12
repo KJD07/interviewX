@@ -116,15 +116,20 @@ def _claim(session_id):
 
 def run_scoring_job(session_id=None, *, time_expired=False):
     """Grade the next job or a specific job submitted by a legacy RQ worker."""
-    from apps.enterprise.models import OrgCandidateInvite
-
-    from .views import _grade_session
-
     claim = _claim(session_id)
     if claim is None:
         return False
     if not claim:
         return True
+    return grade_claim(claim, time_expired=time_expired)
+
+
+def grade_claim(claim, *, time_expired=False):
+    """Run a leased job without holding the queue poller during the LLM call."""
+    from apps.enterprise.models import OrgCandidateInvite
+
+    from .views import _grade_session
+
     session_id, token, attempts = claim
     claimed = InterviewSession.objects.filter(
         pk=session_id, status=InterviewSession.Status.SCORING, scoring_claim=token,
@@ -176,7 +181,7 @@ def _run_scoring_job_in_thread(session_id):
 def rescue_stalled_scoring(session_id):
     """Request-path fallback for when no grading worker is draining the queue.
 
-    A running worker claims a ready job within about a second (moving
+    An idle worker claims a ready job within a few seconds (moving
     scoring_available_at into the future), so a job that has sat ready for
     WORKER_GRACE means nothing is grading it: the worker isn't deployed, is
     down, or died mid-lease. Grade it off-request; _claim's row lock and lease

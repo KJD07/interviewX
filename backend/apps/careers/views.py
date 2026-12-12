@@ -202,7 +202,10 @@ class JobListView(APIView):
             listing = _stack_same_role(qs) if stacked else qs
             if terms:
                 listing = search.annotate_relevance(listing, terms).order_by("-relevance", "-posted_at")
-            total = listing.count()
+            # Counting the ranked listing repeats the window sort and join for
+            # every page. Count the same (company, lower(title)) keys directly.
+            total = (qs.order_by().values("company", title_key=Lower("title")).distinct().count()
+                     if stacked else listing.count())
             page_rows = [(match_score(j, sig), j) for j in listing[start:end]]
             more = _stacked_counts(qs, page_rows) if stacked else {}
 

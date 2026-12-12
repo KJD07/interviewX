@@ -30,6 +30,7 @@ from pathlib import Path
 import httpx
 from django.conf import settings
 from django.db import close_old_connections, transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from . import skillgraph
@@ -491,7 +492,7 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     fields = UPDATE_FIELDS + ([] if source in LAZY_DESCRIPTION_SOURCES else ["description", "skills", "level", "exp_min", "exp_max"])
     compared = [f for f in fields if f not in ("fetched_at", "board", "skills")]
     known = {eid: (board_id, skills, dict(zip(compared, vals))) for eid, board_id, skills, *vals in
-             Job.objects.filter(source=source, external_id__in=ids)
+             Job.objects.filter(source=source, external_id__in=ids).order_by()
              .values_list("external_id", "board_id", "skills", *compared)}
     board_id = board.pk if board else None
     now = timezone.now()
@@ -570,7 +571,7 @@ def refresh_boards(boards=None) -> tuple[int, int]:
                             failed += 1
                         finally:
                             del rows, fut
-            pending, workers = retry, 4
+            pending, workers = retry, min(workers, 4)
             if not pending:
                 break
     return ok, failed
@@ -616,16 +617,19 @@ def _run_sweep() -> None:
         backfill_descriptions()
     except Exception:
         logger.exception("description backfill failed")
-    india = Job.objects.filter(in_india=True)
+    india = Q(in_india=True)
+    stats = Job.objects.aggregate(
+        jobs_count=Count("pk"),
+        companies_count=Count("company", distinct=True),
+        india_jobs_count=Count("pk", filter=india),
+        india_companies_count=Count("company", distinct=True, filter=india),
+    )
     JobFeedState.objects.update_or_create(pk=1, defaults={
         "last_finished_at": timezone.now(),
         "last_error": "; ".join(errors)[:300],
         "boards_ok": ok,
         "boards_failed": failed,
-        "jobs_count": Job.objects.count(),
-        "companies_count": Job.objects.values("company").distinct().count(),
-        "india_jobs_count": india.count(),
-        "india_companies_count": india.values("company").distinct().count(),
+        **stats,
     })
 
 
@@ -642,13 +646,21 @@ def _run_sweep_in_thread() -> None:
 STUCK_SWEEP = timedelta(hours=1)
 
 
+def _sweep_due(state, interval):
+    if not state or not state.last_refreshed_at:
+        return True
+    since = timezone.now() - state.last_refreshed_at
+    return since >= interval or (is_sweeping(state) and since >= STUCK_SWEEP)
+
+
 def claim_sweep(interval: timedelta) -> bool:
-    """Stamp a new sweep start if the last one started >= interval ago (or died
-    mid-run). The row lock lets exactly one caller claim it."""
+    """Skip a transaction and row lock on normal page visits. Recheck under
+    lock before claiming, since another process may have started meanwhile."""
+    if not _sweep_due(JobFeedState.objects.filter(pk=1).first(), interval):
+        return False
     with transaction.atomic():
         state, _ = JobFeedState.objects.select_for_update().get_or_create(pk=1)
-        since = timezone.now() - state.last_refreshed_at if state.last_refreshed_at else None
-        if since is not None and since < interval and not (is_sweeping(state) and since >= STUCK_SWEEP):
+        if not _sweep_due(state, interval):
             return False
         # Stamp before fetching: a failing feed is retried next interval, not on every request.
         state.last_refreshed_at = timezone.now()
@@ -677,39 +689,48 @@ def is_sweeping(state: JobFeedState | None) -> bool:
     return not state.last_finished_at or state.last_finished_at < state.last_refreshed_at
 
 
-def _fetch_description_html(job: Job) -> str:
+def _fetch_description_html(job: Job, client=httpx) -> str:
     token, _, post_id = job.external_id.partition(":")
     if job.source == "workday":
         # https://<tenant>.<wdN>.myworkdayjobs.com/<site>/job/... -> .../wday/cxs/<tenant>/<site>/job/...
         host, _, path = job.url.partition(".myworkdayjobs.com/")
         api = f"{host}.myworkdayjobs.com/wday/cxs/{token}/{path}"
-        data = httpx.get(api, timeout=TIMEOUT).raise_for_status().json()
+        data = client.get(api, timeout=TIMEOUT).raise_for_status().json()
         return (data.get("jobPostingInfo") or {}).get("jobDescription") or ""
     if job.source == "greenhouse":
-        data = httpx.get(GREENHOUSE_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
+        data = client.get(GREENHOUSE_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
         return html.unescape(data.get("content") or "")
-    data = httpx.get(SMARTRECRUITERS_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
+    data = client.get(SMARTRECRUITERS_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
     sections = ((data.get("jobAd") or {}).get("sections") or {}).values()
     return "".join(f"<h3>{s.get('title') or ''}</h3>{s.get('text') or ''}" for s in sections if s.get("text"))
 
 
-def ensure_description(job: Job) -> Job:
-    """Greenhouse/SmartRecruiters/Workday list payloads carry no description; fetch it
-    (on first open, or by the sweep's backfill) and re-derive what depends on it."""
-    if job.description or job.source not in LAZY_DESCRIPTION_SOURCES or not job.board_id:
-        return job
+DESCRIPTION_FIELDS = ["description", "skills", "level", "exp_min", "exp_max", "work_mode"]
+
+
+def _populate_description(job: Job, client) -> bool:
+    """Network and parsing only. The sweep thread owns all database writes."""
     try:
-        content = _fetch_description_html(job)
+        content = _fetch_description_html(job, client)
     except Exception as exc:
         logger.info("%s description fetch failed for %s: %s", job.source, job.pk, exc)
-        return job
+        return False
     job.description = _clean_description(content)[:MAX_DESCRIPTION]
+    if not job.description:
+        return False
     job.skills = job_skills(job.title, job.tags, job.description)
     job.level = infer_level(job.title, job.description) or job.level
     job.exp_min, job.exp_max = infer_years(job.title, job.description, job.level)
     if not job.work_mode:
         job.work_mode = infer_work_mode("", job.location, job.title, job.description)
-    job.save(update_fields=["description", "skills", "level", "exp_min", "exp_max", "work_mode"])
+    return True
+
+
+def ensure_description(job: Job) -> Job:
+    """Also fill a missing description immediately when a candidate opens a job."""
+    if not job.description and job.source in LAZY_DESCRIPTION_SOURCES and job.board_id:
+        if _populate_description(job, httpx):
+            job.save(update_fields=DESCRIPTION_FIELDS)
     return job
 
 
@@ -721,18 +742,22 @@ def backfill_descriptions(limit: int | None = None) -> int:
     limit = settings.JOB_DESCRIPTION_BACKFILL if limit is None else limit
     if limit <= 0:
         return 0
-    jobs = list(Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__isnull=False)
-                .order_by("-in_india", "-posted_at")[:limit])
+    missing = Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__isnull=False)
+    ids = list(missing.order_by("-in_india", "-posted_at", "pk").values_list("pk", flat=True)[:limit])
+    if not ids:
+        return 0
 
+    # Bound both the fetched payload and Django's bulk-update expressions.
+    # Keep only IDs across batches, not 1,500 models with full descriptions.
+    batch_size = 50
     workers = max(1, settings.JOB_FETCH_CONCURRENCY)
-    if workers == 1:
-        return sum(bool(ensure_description(job).description) for job in jobs)
-
-    def fill(job):
-        try:
-            return bool(ensure_description(job).description)
-        finally:
-            close_old_connections()  # each worker thread opened its own connection
-
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return sum(pool.map(fill, jobs))
+    updated = 0
+    with httpx.Client(timeout=TIMEOUT) as client, ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(ids), batch_size):
+            jobs = list(missing.filter(pk__in=ids[start:start + batch_size]).order_by())
+            results = pool.map(lambda job: _populate_description(job, client), jobs)
+            ready = [job for job, filled in zip(jobs, results) if filled]
+            # A candidate may have already opened the job while we fetched it.
+            if ready:
+                updated += missing.bulk_update(ready, DESCRIPTION_FIELDS)
+    return updated

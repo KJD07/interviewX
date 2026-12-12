@@ -727,7 +727,7 @@ class SignupAttributionTests(TestCase):
             "email": email,
         }
         with mock.patch(
-            "apps.accounts.views.google_id_token.verify_oauth2_token", return_value=idinfo
+            "google.oauth2.id_token.verify_oauth2_token", return_value=idinfo
         ):
             return APIClient().post(
                 reverse("auth-google"),
