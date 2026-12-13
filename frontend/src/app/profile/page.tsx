@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
@@ -679,18 +680,20 @@ function SavedTab() {
 }
 
 export default function ProfilePage() {
-  const [tab, setTab] = useState<Tab>("profile");
+  return <Suspense fallback={null}><ProfileContent /></Suspense>;
+}
+
+function ProfileContent() {
+  const selected = useSearchParams().get("tab");
+  const tab = TABS.find((item) => item.id === selected)?.id ?? "profile";
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
-    if (t && TABS.some((x) => x.id === t)) setTab(t);
     careers.profile().then(setProfile).catch((e) => setErr(errText(e, "Could not load your profile.")));
   }, []);
 
   const go = useCallback((t: Tab) => {
-    setTab(t);
     window.history.replaceState(null, "", t === "profile" ? "/profile" : `/profile?tab=${t}`);
   }, []);
 

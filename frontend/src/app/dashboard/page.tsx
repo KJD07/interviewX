@@ -151,6 +151,7 @@ export default function DashboardPage() {
   // Plan quota used up AND no purchased top-up credits left — bonus credits
   // let a user keep going past their monthly limit without upgrading.
   const limitReached = monthlyLimit !== null && monthlyUsed >= monthlyLimit && bonusInterviews <= 0;
+  const ongoing = sessions.find((s) => s.status === "in_progress");
   const lastCompleted = sessions.find((s) => s.status === "completed");
 
   // Snapshot stats always cover every completed session — the table's status
@@ -267,9 +268,8 @@ export default function DashboardPage() {
 
         <PageContainer>
           <PageHeader
-            eyebrow={`${greeting}, ${user?.username ?? ""}`}
-            title={hasInsights ? "Dashboard" : "Home"}
-            subtitle="Your interview practice, scores and next steps in one place."
+            title={`${greeting}, ${user?.username ?? ""}`}
+            subtitle="Track your practice and pick up where you left off."
             actionsTour="dashboard-start"
             actions={
               <>
@@ -293,55 +293,47 @@ export default function DashboardPage() {
             <Notice tone="error" className="mb-6">{fetchError}</Notice>
           )}
 
-          {/* ── Snapshot: readiness hero + four equal stat tiles ── */}
-          {hasInsights && loadingSessions && (
-            <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-4 mb-6">
-              <Skeleton className="h-[252px] !rounded-[18px]" />
-              <div className="grid grid-cols-2 gap-4">
-                {[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-[118px] !rounded-[18px]" />)}
+          {loadingSessions && <Skeleton className="mb-6 h-56 !rounded-[18px]" />}
+          {!loadingSessions && !fetchError && (
+            <section className="trail-banner mb-6 rounded-[20px] p-6 sm:p-8">
+              <div className="max-w-md sm:max-w-[52%]">
+                <p className="font-label">{ongoing ? "Continue practising" : "Interview practice"}</p>
+                <h2 className="font-display mt-2 break-words text-3xl font-bold leading-tight sm:text-4xl">
+                  {ongoing ? ongoing.role_title || "Mock interview" : "Prepare for your next round"}
+                </h2>
+                <p className="mt-2 break-words">
+                  {ongoing ? [ongoing.company_name, formatDate(ongoing.started_at)].filter(Boolean).join(" · ") : "Choose a company, role and interview round."}
+                </p>
+                <button className="btn btn-primary mt-5" disabled={!ongoing && limitReached}
+                  onClick={() => ongoing ? openSession(ongoing) : router.push("/companies")}>
+                  {ongoing ? "Resume interview" : "Browse companies"}
+                </button>
               </div>
-            </div>
+            </section>
           )}
 
           {hasInsights && !loadingSessions && !fetchError && sessions.length > 0 && (
-            <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-4 mb-6">
-              <button
-                onClick={() => router.push("/progress")}
-                className="group rounded-[18px] p-6 text-left flex flex-col justify-between gap-5 min-h-[252px] transition-colors hover:bg-[#17171A]"
-                style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--lime)" }}>
-                    Readiness · avg overall
-                  </span>
-                  <span className="font-mono text-[11px]" style={{ color: "#A3A29A" }}>
-                    {completedSessions.length} completed
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] items-end gap-5">
-                  <span className="font-display text-[56px] font-bold leading-[0.9] tracking-[-0.05em] tabular-nums">
-                    {avgOverall ?? "—"}
-                    <span className="text-[20px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
-                  </span>
-                  {overallTrend.length > 1 && (
-                    <LineChart data={overallTrend} color="var(--lime)" fill="rgba(216,250,75,0.14)" height={64} endDot />
-                  )}
-                </div>
-                <span
-                  className="flex items-center gap-1.5 text-[13px] font-semibold transition-transform duration-300 group-hover:translate-x-0.5"
-                  style={{ color: "var(--hero-text)" }}
-                >
-                  View full progress <IconArrowRight />
-                </span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-4">
-                <StatTile label="Best score" value={bestOverall ?? "—"} suffix={bestOverall !== undefined ? "/10" : undefined} tone="lime" />
+            <>
+              <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
                 <StatTile label="Interviews" value={completedSessions.length} hint={`${sessions.length} started`} />
+                <StatTile label="Best score" value={bestOverall ?? "—"} suffix={bestOverall !== undefined ? "/10" : undefined} />
                 <StatTile label="Communication" value={avgComm ?? "—"} suffix={avgComm !== undefined ? "/10" : undefined} hint="Average" />
                 <StatTile label="Technical" value={avgTech ?? "—"} suffix={avgTech !== undefined ? "/10" : undefined} hint="Average" />
               </div>
-            </div>
+              <button onClick={() => router.push("/progress")}
+                className="ui-card mb-6 flex w-full flex-wrap items-center justify-between gap-5 p-5 text-left hover:border-[var(--olive)]">
+                <span>
+                  <span className="block text-sm text-[var(--ink-dim)]">Average overall score</span>
+                  <strong className="text-3xl tabular-nums">{avgOverall ?? "—"}<small className="text-base"> / 10</small></strong>
+                </span>
+                {overallTrend.length > 1 && (
+                  <span className="min-w-[100px] max-w-md flex-1">
+                    <LineChart data={overallTrend} color="var(--success)" fill="var(--success-bg)" height={56} endDot />
+                  </span>
+                )}
+                <span className="text-sm font-bold text-[var(--olive)]">View full progress</span>
+              </button>
+            </>
           )}
 
           {!loadingSessions && quickActions}

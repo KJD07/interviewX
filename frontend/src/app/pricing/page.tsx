@@ -304,12 +304,12 @@ function FreePlatformTiers({
                   {formatPrice(price, currency)}
                 </motion.span>
               </AnimatePresence>
-              <span className="text-sm text-[#A3A29A]">/ {yearly ? "year" : "month"}</span>
+              <span className="text-sm text-[#d0ded4]">/ {yearly ? "year" : "month"}</span>
               {discount > 0 && (
                 <span className="text-sm text-[#7E7D74] line-through">{formatPrice(list, currency)}</span>
               )}
             </div>
-            <div className="relative mb-6 mt-2 h-[18px] text-xs text-[#A3A29A]">
+            <div className="relative mb-6 mt-2 h-[18px] text-xs text-[#d0ded4]">
               {yearly ? (
                 <>
                   {formatPrice(Math.round(price / 12), currency)}/month, billed once ·{" "}
@@ -731,7 +731,7 @@ export default function Pricing() {
     <div className="relative min-h-screen bg-[var(--page)]">
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-32 sm:px-8 sm:pt-36">
+      <section className="mx-auto max-w-[1180px] px-6 pt-32 text-center sm:px-8 sm:pt-36">
         <motion.span
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -747,11 +747,11 @@ export default function Pricing() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.1 }}
-          className="font-display max-w-[820px] text-[42px] font-bold leading-[0.95] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] lg:text-[68px]"
+          className="font-display mx-auto max-w-[980px] text-[42px] font-bold leading-[0.95] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] lg:text-[68px]"
         >
           {platformFree ? (
             <>
-              Free to job hunt. <em className="font-accent">Unlimited</em> when you apply everywhere.
+              Start free. <em className="font-accent">Apply at your pace.</em>
             </>
           ) : (
             <>
@@ -763,7 +763,7 @@ export default function Pricing() {
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2 }}
-          className="mt-[22px] max-w-[520px] text-[17px] leading-[1.55] text-[var(--ink-dim)]"
+          className="mx-auto mt-[22px] max-w-[600px] text-[17px] leading-[1.55] text-[var(--ink-dim)]"
         >
           {platformFree ? (
             <>
@@ -779,7 +779,7 @@ export default function Pricing() {
         </motion.p>
 
         {platformFree && (
-          <div className="mt-[56px] grid grid-cols-1 border-y border-[var(--border-mid)] sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-9 grid grid-cols-1 border-y border-[var(--border-mid)] sm:grid-cols-2 lg:grid-cols-4">
             {FREE_STATS.map((item, i) => (
               <div
                 key={item.label}
@@ -909,7 +909,7 @@ export default function Pricing() {
               <h2 className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] sm:text-[52px]">
                 Start free. Upgrade only if you need to.
               </h2>
-              <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#A3A29A]">
+              <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#d0ded4]">
                 Upload your resume and see jobs ranked for you in minutes. No card needed.
               </p>
               <button

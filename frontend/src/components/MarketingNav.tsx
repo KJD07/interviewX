@@ -12,7 +12,7 @@ const LINKS = [
   { href: "/", label: "Home" },
   { href: "/pricing", label: "Pricing" },
   { href: "/about", label: "About" },
-  { href: "/contact", label: "Contact Us" },
+  { href: "/contact", label: "Contact" },
 ];
 
 const ENTERPRISE_HREF = "/enterprise";
@@ -141,35 +141,28 @@ export default function MarketingNav() {
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       className={`fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300 backdrop-blur-xl ${
-        scrolled ? "border-[var(--border)] bg-[var(--page)]/[0.86]" : "border-transparent bg-[var(--page)]/60"
+        scrolled ? "border-[var(--border)] bg-white/95" : "border-transparent bg-[#fdfefa]"
       }`}
     >
-      <nav className="mx-auto flex max-w-[1180px] items-center justify-between gap-3 px-4 py-[13px] sm:gap-8 sm:px-8">
-        <Link href="/" className="font-display flex min-w-0 items-center gap-2 text-[17px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:gap-2.5 sm:text-[19px]">
-          <Image src={icon} alt="EvaluLabs" width={26} height={26} className="rounded-md" priority />
+      <nav className="site-width flex h-[70px] items-center justify-between gap-2 lg:h-[80px]">
+        <Link href="/" className="font-display flex min-w-0 items-center gap-2 text-[17px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:gap-2.5 sm:text-[22px]">
+          <Image src={icon} alt="EvaluLabs" width={34} height={34} className="rounded-[10px]" priority />
           <span className="truncate">EvaluLabs</span>
         </Link>
 
-        <div className="mx-auto hidden items-center gap-1 text-sm sm:flex">
+        <div className="mx-auto hidden items-center gap-1 text-[15px] lg:flex">
           {LINKS.map((link) => {
             const active = pathname === link.href;
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`relative rounded-full px-[17px] py-[9px] transition-colors ${
+                className={`relative rounded-full px-3 xl:px-4 py-[9px] transition-colors ${
                   active
-                    ? "font-semibold text-[var(--page)]"
+                    ? "font-bold text-[var(--olive)]"
                     : "font-medium text-[var(--ink-dim)] hover:bg-black/[0.06] hover:text-[var(--ink)]"
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="nav-pill"
-                    className="absolute inset-0 rounded-full bg-[var(--ink)]"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                  />
-                )}
                 <span className="relative">{link.label}</span>
               </Link>
             );
@@ -185,13 +178,13 @@ export default function MarketingNav() {
               href={ENTERPRISE_HREF}
               aria-haspopup="menu"
               aria-expanded={hireOpen}
-              className={`inline-flex items-center gap-1.5 rounded-full px-[17px] py-[9px] text-sm font-semibold ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 xl:px-4 py-[9px] text-sm font-semibold ${
                 hireActive
                   ? "bg-[var(--lime)] text-[var(--ink)]"
                   : "text-[var(--olive)] hover:bg-[var(--lime)]/10"
               }`}
             >
-              Hire with Us
+              For employers
               <span
                 className={`text-[10px] leading-none transition-transform duration-150 ${hireOpen ? "rotate-180" : "group-hover:rotate-180"}`}
                 aria-hidden
@@ -221,7 +214,7 @@ export default function MarketingNav() {
         <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           <button
             type="button"
-            className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] hover:bg-black/[0.06] sm:hidden"
+            className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] hover:bg-black/[0.06] order-last lg:hidden"
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((open: boolean) => !open)}
@@ -238,7 +231,7 @@ export default function MarketingNav() {
           {!loading && !user && pathname !== "/login" && (
             <button
               onClick={() => router.push(`/login?next=${encodeURIComponent(afterAuth)}`)}
-              className="rounded-full px-2.5 py-2 text-sm font-medium text-[var(--ink)] transition-opacity hover:opacity-70 sm:px-3.5 sm:py-2.5 sm:text-[14.5px]"
+              className="hidden sm:block rounded-full px-2.5 py-2 text-sm font-medium text-[var(--ink)] transition-opacity hover:opacity-70 sm:px-3.5 sm:py-2.5 sm:text-[14.5px]"
             >
               Sign in
             </button>
@@ -256,7 +249,6 @@ export default function MarketingNav() {
               className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
             >
               Dashboard
-              <span className="hidden sm:inline" style={{ color: "var(--lime)" }}>→</span>
             </button>
           ) : isEnterpriseSection ? (
             <button
@@ -264,15 +256,13 @@ export default function MarketingNav() {
               className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
             >
               Talk to sales
-              <span className="hidden sm:inline" style={{ color: "var(--lime)" }}>→</span>
             </button>
           ) : (
             <button
               onClick={() => router.push("/register")}
               className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
             >
-              Start free
-              <span className="hidden sm:inline" style={{ color: "var(--lime)" }}>→</span>
+              Get started
             </button>
           )}
         </div>
@@ -280,10 +270,11 @@ export default function MarketingNav() {
 
       {mobileOpen && (
         <div
-          className="border-t px-4 py-3 sm:hidden"
+          className="max-h-[calc(100dvh-70px)] overflow-y-auto border-t px-4 py-3 lg:hidden"
           style={{ background: "var(--page)", borderColor: "var(--border)" }}
         >
           <div className="flex flex-col gap-1 pb-2">
+            {!loading && !user && <Link className="rounded-xl px-3 py-2.5 text-sm sm:hidden" href={`/login?next=${encodeURIComponent(afterAuth)}`}>Sign in</Link>}
             {LINKS.map((link) => (
               <Link
                 key={link.href}
@@ -303,18 +294,19 @@ export default function MarketingNav() {
                 hireActive ? "bg-[var(--lime)] text-[var(--ink)]" : "text-[var(--olive)]"
               }`}
             >
-              Hire with Us
+              For employers
               <span className={`text-[10px] transition-transform ${mobileHireOpen ? "rotate-180" : ""}`} aria-hidden>
                 ▾
               </span>
             </button>
             {mobileHireOpen && (
               <div className="ml-2 flex flex-col gap-1 border-l pl-3" style={{ borderColor: "var(--border-mid)" }}>
-                {[...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
+                {[{ href: ENTERPRISE_HREF, title: "For employers", sub: "Explore the hiring platform" }, ...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
                   const itemActive = isItemActive(item.href);
                   return (
                     <Link
                       key={item.href}
+                      onClick={() => setMobileOpen(false)}
                       href={item.href}
                       className={`rounded-xl px-3 py-2.5 ${itemActive ? "bg-[var(--lime)]/40" : ""}`}
                     >

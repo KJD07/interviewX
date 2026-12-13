@@ -79,7 +79,7 @@ function WorkspacePreview() {
     <div className="flex flex-col gap-3.5">
       <div
         className="relative overflow-hidden rounded-[24px] p-[22px]"
-        style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
+        style={{ background: "#1b4136", color: "var(--hero-text)" }}
       >
         <div
           className="pointer-events-none absolute -right-[70px] -top-[70px] h-[190px] w-[190px] rounded-full opacity-[0.13]"
@@ -266,12 +266,12 @@ export default function EnterpriseHomePage() {
     <div className="relative min-h-screen bg-[var(--page)]">
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-6 sm:px-8">
+      <section className="mx-auto max-w-[1180px] px-6 pt-[70px] sm:px-8 lg:pt-20">
         <PartnerReferralBanner />
       </section>
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-32 sm:px-8 sm:pt-36">
-        <div className="grid items-end gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-[52px]">
+      <section className="bg-[var(--hero-bg)] py-14 sm:py-20">
+        <div className="site-width grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-[52px]">
           <div>
             <motion.span
               initial={{ opacity: 0, y: 10 }}
@@ -289,16 +289,16 @@ export default function EnterpriseHomePage() {
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.1 }}
-              className="font-display text-[42px] font-bold leading-[0.92] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] lg:text-[68px]"
+              className="font-display text-[42px] font-bold leading-[1.06] text-white sm:text-[56px] lg:text-[62px]"
             >
-              Screen candidates with the same <em className="font-accent">pressure</em> as a real panel.
+              Give every candidate <em className="font-accent !text-[var(--lime)]">the same first round.</em>
             </motion.h1>
 
             <motion.p
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
-              className="mt-[22px] max-w-[450px] text-[17px] leading-[1.55] text-[var(--ink-dim)]"
+              className="mt-[22px] max-w-[450px] text-[17px] leading-[1.55] text-[#d0ded4]"
             >
               Upload your question bank, invite candidates, and get scored reports
               back — without booking a room for every first round.
@@ -312,10 +312,11 @@ export default function EnterpriseHomePage() {
             >
               <Link
                 href="/enterprise/dashboard"
-                className="rounded-full bg-[var(--ink)] px-[26px] py-[15px] text-[15px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)]"
+                className="btn btn-lime"
               >
-                See the workspace →
+                Explore workspace
               </Link>
+              <Link href="/contact" className="btn btn-secondary">Talk to sales</Link>
             </motion.div>
           </div>
 

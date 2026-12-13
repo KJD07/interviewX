@@ -54,7 +54,7 @@ function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!apps) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] w-full !rounded-[16px]" />)}
       </div>
     );
@@ -101,7 +101,7 @@ function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
                 </p>
                 <span className="tag tag-outline mt-2.5 inline-block">{STATUS_LABEL[a.status] ?? a.status}</span>
               </div>
-              <span className="shrink-0" style={{ color: "var(--ink-faint)" }}><IconArrowRight /></span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--olive)]">Practise <IconArrowRight /></span>
             </button>
           </li>
         ))}

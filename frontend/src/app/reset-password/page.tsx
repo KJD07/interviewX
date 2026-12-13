@@ -70,17 +70,12 @@ function ResetPasswordForm() {
 
   return (
     <main
-      className="min-h-screen flex items-center justify-center px-4 py-12"
-      style={{ background: "var(--page)" }}
+      className="auth-landscape min-h-screen flex items-center justify-center px-4 py-12"
     >
-      <div className="w-full max-w-sm fade-up">
-        <div className="mb-10">
-          <span
-            className="text-2xl font-bold tracking-tight cursor-blink"
-            style={{ color: "var(--ink)" }}
-          >
-            EvaluLabs
-          </span>
+      <div className="auth-card w-full max-w-md fade-up">
+        <div className="mb-7">
+          <div className="font-label mb-2">EvaluLabs</div>
+          <h1 className="mb-3 text-3xl font-bold tracking-tight">Set a new password</h1>
           <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>
             Enter the 6-digit code we emailed you along with your new password.
           </p>
@@ -102,7 +97,7 @@ function ResetPasswordForm() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded px-3.5 py-2.5 text-sm"
+              className="ui-input"
               style={inputStyle}
               placeholder="you@example.com"
             />
@@ -126,7 +121,7 @@ function ResetPasswordForm() {
               required
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              className="w-full rounded px-3.5 py-2.5 text-sm tracking-[0.5em] text-center"
+              className="ui-input tracking-[0.5em] text-center"
               style={inputStyle}
               placeholder="000000"
             />
@@ -147,7 +142,7 @@ function ResetPasswordForm() {
               required
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full rounded px-3.5 py-2.5 text-sm"
+              className="ui-input"
               style={inputStyle}
               placeholder="••••••••"
             />
@@ -168,7 +163,7 @@ function ResetPasswordForm() {
               required
               value={newPassword2}
               onChange={(e) => setNewPassword2(e.target.value)}
-              className="w-full rounded px-3.5 py-2.5 text-sm"
+              className="ui-input"
               style={inputStyle}
               placeholder="••••••••"
             />
@@ -203,7 +198,7 @@ function ResetPasswordForm() {
           <button
             type="submit"
             disabled={submitting || code.length !== 6}
-            className="w-full rounded-full py-2.5 text-sm font-semibold transition-opacity disabled:opacity-50"
+            className="w-full rounded-xl py-3 text-sm font-semibold transition-opacity disabled:opacity-50"
             style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
           >
             {submitting ? "Resetting…" : "Reset password"}

@@ -153,27 +153,27 @@ export default function ProgressPage() {
               <>
                 {/* Hero readiness card */}
                 <div
-                  className="mb-4 grid grid-cols-1 gap-8 rounded-[18px] p-6 sm:p-7 lg:grid-cols-[1fr_1.1fr] lg:items-center"
-                  style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
+                  className="ui-card mb-4 grid grid-cols-1 gap-8 rounded-[18px] p-6 sm:p-7 lg:grid-cols-[1fr_1.1fr] lg:items-center"
+                  style={{ background: "var(--surface)", color: "var(--ink)" }}
                 >
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--lime)" }}>
+                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--olive)" }}>
                       Overall readiness · last 3 avg
                     </div>
                     <div className="flex flex-wrap items-end gap-3.5 mb-3.5">
                       <span className="font-display text-[52px] sm:text-[66px] font-bold leading-[0.9] tracking-[-0.05em] tabular-nums">
                         {heroScore ?? "—"}
                       </span>
-                      <span className="font-display text-[22px] mb-2" style={{ color: "#7E7D74" }}>/10</span>
+                      <span className="font-display text-[22px] mb-2" style={{ color: "var(--ink-faint)" }}>/10</span>
                       <span className="mb-3">
-                        <MomentumBadge momentum={data.momentum} onDark />
+                        <MomentumBadge momentum={data.momentum} />
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <ConsistencyBadge consistency={data.consistency} onDark />
+                      <ConsistencyBadge consistency={data.consistency} />
                       <span
                         className="text-xs px-3 py-1.5 rounded-full"
-                        style={{ background: "rgba(255,255,255,0.08)", color: "#A3A29A" }}
+                        style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
                       >
                         {data.total_completed} completed interview{data.total_completed === 1 ? "" : "s"}
                       </span>
@@ -182,14 +182,14 @@ export default function ProgressPage() {
                   <div>
                     <LineChart
                       data={data.overall_trend}
-                      color="var(--lime)"
-                      fill="rgba(216,250,75,0.14)"
+                      color="var(--olive)"
+                      fill="rgba(19,101,73,0.14)"
                       height={96}
                       endDot
                     />
                     <div
                       className="flex justify-between font-mono text-[10px] mt-2 uppercase"
-                      style={{ color: "#57564F" }}
+                      style={{ color: "var(--ink-dim)" }}
                     >
                       <span>Session 01</span>
                       <span>

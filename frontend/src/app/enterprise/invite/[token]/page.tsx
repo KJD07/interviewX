@@ -102,13 +102,13 @@ export default function InviteStartPage() {
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen flex items-center justify-center px-6" style={{ background: "var(--page)" }}>
-        <div className="w-full max-w-sm sm:max-w-md text-center">
+      <div className="auth-landscape min-h-screen flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-lg text-center">
           {step === "loading" && <p style={{ color: "var(--ink-dim)" }}>Loading…</p>}
 
           {step === "load_error" && (
             <div
-              className="rounded-xl p-6 fade-up"
+              className="rounded-[20px] p-6 shadow-lg fade-up"
               style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
             >
               <p className="text-sm" style={{ color: "var(--danger)" }}>
@@ -125,7 +125,7 @@ export default function InviteStartPage() {
               <p className="text-xs font-semibold uppercase tracking-wide text-center mb-1" style={{ color: "var(--accent)" }}>
                 Interview invitation
               </p>
-              <h2 className="font-display text-lg font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
+              <h2 className="font-display text-2xl font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
                 {details.role_title}
               </h2>
               <p className="text-sm text-center mb-5" style={{ color: "var(--ink-dim)" }}>
@@ -208,7 +208,7 @@ export default function InviteStartPage() {
               className="rounded-xl p-5 sm:p-6 text-left fade-up"
               style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
             >
-              <h2 className="font-display text-lg font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
+              <h2 className="font-display text-2xl font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
                 Before you begin
               </h2>
               <p className="text-xs text-center mb-5" style={{ color: "var(--ink-faint)" }}>
@@ -270,7 +270,7 @@ export default function InviteStartPage() {
 
           {step === "error" && (
             <div
-              className="rounded-xl p-6 fade-up"
+              className="rounded-[20px] p-6 shadow-lg fade-up"
               style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
             >
               <p className="text-sm mb-4" style={{ color: "var(--danger)" }}>

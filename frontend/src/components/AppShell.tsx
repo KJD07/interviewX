@@ -6,15 +6,7 @@ import { useTour } from "@/context/TourContext";
 import { isPaidPlan, planOf } from "@/lib/plans";
 import Sidebar from "./Sidebar";
 
-/**
- * Wraps a page with the paid-plan sidebar (Dashboard / Companies).
- * Free-plan users fall through to `children` unwrapped — they keep the
- * simpler top-nav-only layout already built into each page.
- *
- * Also sets data-plan on <body> so the tier accent (see globals.css:
- * [data-plan="pro|premium|max"]) cascades through every component that
- * reads var(--accent) / var(--hero-bg) — one neutral shell, four accents.
- */
+// Retain the compact navigation on legacy free plans.
 export default function AppShell({
   children,
   enterprise = false,
@@ -51,23 +43,23 @@ export default function AppShell({
       />
 
       <div className="flex-1 min-w-0">
-        {/* Mobile top bar: visible only on small screens */}
-        <div className="md:hidden flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)', background: 'var(--page)' }}>
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="p-2 rounded hover:opacity-80"
-            aria-label="Open menu"
-            style={{ color: 'var(--ink-dim)' }}
-          >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <Link href="/" className="font-display text-[18px] font-semibold" style={{ color: 'var(--ink)' }}>
-            EvaluLabs
-          </Link>
-          <div style={{ width: 36 }} />
-        </div>
+        <header className="flex min-h-16 items-center justify-between gap-3 border-b border-[var(--border)] bg-white px-4 py-3 md:px-[4%]">
+          <div className="flex min-w-0 items-center gap-3">
+            <button onClick={() => setMobileOpen(true)} className="p-2 md:hidden" aria-label="Open menu" aria-expanded={mobileOpen || sidebarFocus}>
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+                <path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </button>
+            <Link href="/" className="font-bold tracking-tight md:hidden">EvaluLabs</Link>
+            <span className="hidden font-bold md:inline">{partner ? "Partner workspace" : enterprise ? "Hiring workspace" : "Candidate portal"}</span>
+          </div>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="truncate text-sm">{user?.username}</span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--success-bg)] font-bold text-[var(--olive)]" aria-hidden>
+              {user?.username?.charAt(0).toUpperCase()}
+            </span>
+          </div>
+        </header>
 
         {children}
       </div>

@@ -39,7 +39,7 @@ export default function Contact() {
               transition={{ duration: 0.6 }}
               className="font-display text-[42px] font-bold leading-[0.94] tracking-[-0.035em] text-[var(--ink)] sm:text-[68px]"
             >
-              We&apos;re here to help.
+              How can we <em className="font-accent">help?</em>
             </motion.h1>
             <motion.p
               initial={{ opacity: 0, y: 18 }}
@@ -66,12 +66,10 @@ export default function Contact() {
             <p className="relative mb-4 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--lime)]">
               Send an email
             </p>
-            <p className="relative break-all font-mono text-[26px] font-bold leading-[1.25] tracking-[-0.02em] text-[var(--hero-text)]">
-              support@
-              <br />
-              evalulabs.com
+            <p className="relative break-words font-display text-xl sm:text-[26px] font-bold leading-[1.25] tracking-[-0.02em] text-[var(--hero-text)]">
+              {SUPPORT_EMAIL}
             </p>
-            <p className="relative mt-3.5 text-sm text-[#A3A29A]">Real humans read every message.</p>
+            <p className="relative mt-3.5 text-sm text-[#d0ded4]">Real humans read every message.</p>
           </motion.a>
         </div>
       </section>
@@ -122,7 +120,7 @@ export default function Contact() {
               <h2 className="font-display text-[30px] font-bold leading-[1.04] tracking-[-0.03em] text-[var(--hero-text)] sm:text-[38px]">
                 Prefer email? So do we.
               </h2>
-              <p className="mt-3.5 max-w-sm text-[15px] leading-[1.6] text-[#A3A29A]">
+              <p className="mt-3.5 max-w-sm text-[15px] leading-[1.6] text-[#d0ded4]">
                 Send us a note at the address below and we&apos;ll take it from there.
               </p>
               <a

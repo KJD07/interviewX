@@ -578,14 +578,15 @@ function JobCard({
   };
 
   return (
-    <li className="ui-card p-4 sm:p-5" style={open ? { borderColor: "var(--ink-faint)" } : undefined}>
-      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+    <li className="ui-card p-4 sm:p-6" style={open ? { borderColor: "var(--olive)" } : undefined}>
+      <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
         <div className="flex gap-3.5 min-w-0">
           <CompanyLogo company={job.company} url={job.url} size={44} />
           <div className="min-w-0">
             <button
               onClick={onToggle}
-              className="text-left font-display text-[17px] font-bold leading-snug tracking-[-0.015em] hover:underline"
+              aria-expanded={open}
+              className="text-left font-display text-[19px] font-bold leading-snug tracking-[-0.015em] hover:underline"
               style={{ color: "var(--ink)" }}
             >
               {job.title}
@@ -605,7 +606,7 @@ function JobCard({
             </div>
           </div>
         </div>
-        <div className="flex gap-2 shrink-0 flex-wrap lg:justify-end" data-tour={tourAnchor ? "jobs-card-actions" : undefined}>
+        <div className="flex gap-2 flex-wrap xl:justify-end xl:max-w-[48%]" data-tour={tourAnchor ? "jobs-card-actions" : undefined}>
           <button
             onClick={toggleSave}
             className="btn btn-secondary btn-sm"

@@ -67,30 +67,30 @@ function ListCard({
     <button
       onClick={onClick}
       disabled={disabled}
-      className="company-row w-full text-left px-4 py-4 sm:px-[22px] flex items-center justify-between gap-4 disabled:opacity-40 border-b last:border-b-0"
+      className="company-row ui-card w-full p-5 text-left flex flex-col items-stretch justify-between gap-5 disabled:opacity-40"
       style={{ background: "var(--surface)", borderColor: "var(--border)" }}
     >
       <div className="flex items-center gap-3 sm:gap-4 min-w-0">
         {avatarLabel && (
           <span
-            className="company-avatar w-[38px] h-[38px] rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
-            style={{ background: "var(--page)", border: "1px solid var(--border)", color: "var(--ink)" }}
+            className="company-avatar w-11 h-11 rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
+            style={{ background: "var(--success-bg)", color: "var(--olive)" }}
           >
             {avatarLabel}
           </span>
         )}
         <div className="min-w-0">
-          <p className="company-title font-display text-[17px] sm:text-[19px] font-semibold leading-snug truncate tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
+          <p className="company-title font-display text-[17px] sm:text-[19px] font-semibold leading-snug break-words tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
             {title}
           </p>
           {subtitle && (
-            <p className="company-subtitle text-xs sm:text-[13px] mt-0.5 truncate" style={{ color: "var(--ink-faint)" }}>
+            <p className="company-subtitle text-xs sm:text-[13px] mt-0.5 break-words" style={{ color: "var(--ink-faint)" }}>
               {subtitle}
             </p>
           )}
         </div>
       </div>
-      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+      <div className="flex items-center justify-between gap-3 sm:gap-4 shrink-0">
         {right}
         <span className="company-chevron" style={{ color: "var(--ink-faint)" }}>
           <ChevronRight />
@@ -284,7 +284,7 @@ export default function SkillsPage() {
                           {grouped.map(([category, items]) => (
                             <div key={category}>
                               <h2 className="font-label mb-2.5">{category}</h2>
-                              <div className="ui-card overflow-hidden">
+                              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                                 {items.map((s) => (
                                   <ListCard
                                     key={s.id}
@@ -323,7 +323,7 @@ export default function SkillsPage() {
                     {view.skill.roles.length === 0 ? (
                       <EmptyState compact title="No tracks yet" body="No tracks available for this skill yet." />
                     ) : (
-                      <div className="ui-card overflow-hidden">
+                      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                         {view.skill.roles.map((role) => (
                           <ListCard
                             key={role.id}

@@ -39,7 +39,7 @@ function MetricCard({ title, value, detail }: { title: string; value: string | n
   );
 }
 
-function Bars({ data, color = "#e8ff3d" }: { data: { label: string; value: number }[]; color?: string }) {
+function Bars({ data, color = "#19704e" }: { data: { label: string; value: number }[]; color?: string }) {
   const max = Math.max(...data.map((item) => item.value), 1);
   return (
     <div className="overflow-x-auto">
@@ -58,7 +58,7 @@ function Bars({ data, color = "#e8ff3d" }: { data: { label: string; value: numbe
 
 function Donut({ data }: { data: Record<string, number> }) {
   const total = Object.values(data).reduce((sum, value) => sum + value, 0) || 1;
-  const colors = ["#e8ff3d", "#22c55e", "#f59e0b", "#ef4444", "#8a8a7e", "#6366f1"];
+  const colors = ["#19704e", "#22c55e", "#f59e0b", "#ef4444", "#8a8a7e", "#6366f1"];
   let offset = 0;
   const gradient = Object.values(data)
     .map((value, index) => {
@@ -69,8 +69,8 @@ function Donut({ data }: { data: Record<string, number> }) {
     .join(", ");
   return (
     <div className="flex flex-col sm:flex-row items-center gap-6">
-      <div className="h-32 w-32 rounded-full shrink-0" style={{ background: `conic-gradient(${gradient})` }}>
-        <div className="m-5 h-22 w-22 rounded-full flex items-center justify-center" style={{ background: "var(--surface)" }}>
+      <div className="h-32 w-32 flow-root rounded-full shrink-0" style={{ background: `conic-gradient(${gradient})` }}>
+        <div className="m-5 h-[88px] w-[88px] rounded-full flex items-center justify-center" style={{ background: "var(--surface)" }}>
           <span className="font-display font-semibold">{total}</span>
         </div>
       </div>
@@ -148,7 +148,7 @@ function AnalyticsDashboard() {
               key={item.id}
               type="button"
               onClick={() => setPeriod(item.id)}
-              className="rounded-full px-3 py-1.5 text-xs font-medium"
+              className="rounded-xl px-4 py-2 text-sm font-medium"
               style={{
                 background: period === item.id ? "var(--accent)" : "var(--surface)",
                 color: period === item.id ? "var(--ink)" : "var(--ink-dim)",

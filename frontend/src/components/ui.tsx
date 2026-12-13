@@ -6,7 +6,7 @@
 
 export function PageContainer({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <main className={`w-full max-w-[1120px] mx-auto px-4 sm:px-8 lg:px-10 pt-6 sm:pt-9 pb-16 fade-up ${className}`}>
+    <main className={`w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-10 pt-6 sm:pt-9 pb-16 fade-up ${className}`}>
       {children}
     </main>
   );
@@ -30,11 +30,11 @@ export function PageHeader({
   actionsTour?: string;
 }) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-7">
+    <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-7">
       <div className="min-w-0" data-tour={tour}>
         {eyebrow && <div className="font-label mb-2.5">{eyebrow}</div>}
         <h1
-          className="font-display text-[30px] sm:text-[40px] font-bold leading-[1.05] break-words"
+          className="font-display text-[30px] sm:text-[36px] font-bold leading-[1.05] break-words"
           style={{ color: "var(--ink)", letterSpacing: "-0.035em" }}
         >
           {title}
@@ -116,18 +116,18 @@ export function StatTile({
   const lime = tone === "lime";
   return (
     <div
-      className="ui-card h-full p-5 flex flex-col justify-between gap-4 min-h-[118px]"
+      className="ui-card h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between gap-3 min-h-[112px]"
       style={lime ? { background: "var(--lime)", borderColor: "transparent" } : undefined}
     >
       <span
-        className="font-mono text-[10px] uppercase tracking-[0.16em]"
+        className="text-sm font-medium"
         style={{ color: lime ? "#3C4118" : "var(--ink-faint)" }}
       >
         {label}
       </span>
       <div>
         <span
-          className="font-display text-[32px] font-bold leading-none tracking-[-0.035em] tabular-nums"
+          className="font-display text-[28px] sm:text-[32px] font-bold leading-none tracking-[-0.035em] tabular-nums"
           style={{ color: "var(--ink)" }}
         >
           {value}

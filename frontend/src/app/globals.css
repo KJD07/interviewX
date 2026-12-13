@@ -1,72 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  /* Neutral shell — same for every plan */
-  --page:        #F2F0EA;
-  --surface:     #FFFFFF;
-  --surface-2:   #EBE9E1;
-  --border:      rgba(12, 12, 11, 0.09);
-  --border-mid:  rgba(12, 12, 11, 0.16);
-  --ink:         #0C0C0B;
-  --ink-dim:     #54534B;
-  --ink-faint:   #8B8A81;
-  --danger:      #B3402A;
-  --success:     #3F8F5E;
-  --success-bg:  rgba(63, 143, 94, 0.12);
-
-  /* Default accent (used pre-login / free) — overridden per-plan below */
-  --accent:      #0C0C0B;
-  --accent-dim:  #282720;
-  --accent-glow: rgba(12, 12, 11, 0.09);
-  --accent-ink:  #F2F0EA; /* text color to use ON TOP of var(--accent) */
-  --hero-bg:     #0C0C0B;
-  --hero-text:   #F2F0EA;
-  --lime:        #D8FA4B;
-  /* Olive — the ink-on-light companion to --lime (links, em, mono labels on
-     light surfaces, where lime itself has no contrast). */
-  --olive:       #6F7A1F;
-  --warn:        #B4731E;
-  /* Faintly warmer than --surface: table headers, row hover, inset fields. */
-  --surface-alt: #FBFAF7;
-
-  /* Focus ring / cursor blink accent — previously referenced but never
-     defined anywhere, which silently broke input focus rings app-wide. */
-  --indigo:      var(--accent);
-  --indigo-glow: var(--accent-glow);
+@font-face {
+  font-family: "DM Sans";
+  src: url("/brand/DMSans_400Regular.ttf") format("truetype");
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/brand/DMSans_700Bold.ttf") format("truetype");
+  font-weight: 600 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url("/brand/Fraunces_400Regular_Italic.ttf") format("truetype");
+  font-style: italic;
+  font-display: swap;
 }
 
-/* ── One theme for every plan ──
-   data-plan="free|pro|premium|max" is still set on <body> (used elsewhere
-   for plan-gated logic/labels), but it no longer changes any colors — every
-   tier uses the same light, warm palette as the home page. */
-[data-plan="free"],
-[data-plan="pro"],
-[data-plan="premium"],
-[data-plan="max"] {
-  --page:        #F2F0EA;
-  --surface:     #FFFFFF;
-  --surface-2:   #EBE9E1;
-  --border:      rgba(12, 12, 11, 0.09);
-  --border-mid:  rgba(12, 12, 11, 0.16);
-  --ink:         #0C0C0B;
-  --ink-dim:     #54534B;
-  --ink-faint:   #8B8A81;
-
-  --accent:      #0C0C0B;
-  --accent-dim:  #282720;
-  --accent-glow: rgba(12, 12, 11, 0.09);
-  --accent-ink:  #F2F0EA;
-  --hero-bg:     #0C0C0B;
-  --hero-text:   #F2F0EA;
-  --lime:        #D8FA4B;
-  --olive:       #6F7A1F;
-  --warn:        #B4731E;
-  --surface-alt: #FBFAF7;
-  --indigo:      var(--accent);
+/* All plans share the same palette. Plan access stays in the application. */
+:root {
+  --page: #f5f8f5;
+  --surface: #fff;
+  --surface-alt: #f8fbf8;
+  --surface-2: #eaf1ec;
+  --border: #dce5de;
+  --border-mid: #cfdbd3;
+  --ink: #112f28;
+  --ink-dim: #50665d;
+  --ink-faint: #5e7169;
+  --danger: #ad3929;
+  --success: #19704e;
+  --success-bg: #e4f5e9;
+  --accent: var(--ink);
+  --accent-dim: #265743;
+  --accent-glow: rgba(19, 101, 73, 0.14);
+  --accent-ink: #fff;
+  --hero-bg: var(--ink);
+  --hero-text: #f8fcf9;
+  --lime: #d9f86e;
+  --olive: #136549;
+  --warn: #925819;
+  --indigo: var(--olive);
   --indigo-glow: var(--accent-glow);
 }
 
@@ -75,7 +53,7 @@
 }
 
 html {
-  font-family: 'Instrument Sans', system-ui, sans-serif;
+  font-family: 'DM Sans', system-ui, sans-serif;
   background-color: var(--page);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -92,24 +70,28 @@ body {
 }
 
 .font-display {
-  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-family: 'DM Sans', system-ui, sans-serif;
   letter-spacing: -0.03em;
 }
 
 .font-accent {
-  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-family: Fraunces, Georgia, serif;
   font-style: italic;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--olive);
 }
 
-/* Small uppercase mono eyebrow — the design's recurring section label. */
 .font-label {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  font-weight: 700;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--olive);
+}
+
+:focus-visible {
+  outline: 3px solid #45a37b;
+  outline-offset: 3px;
 }
 
 ::selection {
@@ -270,8 +252,8 @@ a, button {
 @layer components {
   .ui-card {
     background: var(--surface);
-    border: 1px solid var(--border-mid);
-    border-radius: 18px;
+    border: 1px solid var(--border);
+    border-radius: 17px;
     box-shadow: 0 1px 2px rgba(12, 12, 11, 0.03);
   }
 
@@ -280,17 +262,17 @@ a, button {
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 12px;
     border: 1px solid transparent;
     font-size: 14px;
     font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
+    line-height: 1.3;
+    text-align: center;
   }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-sm { height: 32px; padding: 0 14px; font-size: 13px; }
+  .btn-sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
   .btn-primary { background: var(--accent); color: var(--accent-ink); }
   .btn-primary:not(:disabled):hover { background: var(--accent-dim); }
   .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-mid); }
@@ -308,7 +290,7 @@ a, button {
     align-items: center;
     height: 32px;
     padding: 0 14px;
-    border-radius: 9999px;
+    border-radius: 11px;
     border: 1px solid var(--border-mid);
     background: var(--surface);
     color: var(--ink-dim);
@@ -340,7 +322,7 @@ a, button {
 
   .ui-input {
     width: 100%;
-    height: 40px;
+    height: 44px;
     padding: 0 14px;
     border-radius: 12px;
     border: 1px solid var(--border-mid);
@@ -371,19 +353,19 @@ a, button {
     scrollbar-width: none;
   }
   .segmented > button {
-    height: 32px;
+    height: 36px;
     padding: 0 14px;
-    border-radius: 9999px;
+    border-radius: 9px;
     font-size: 13px;
     font-weight: 500;
     color: var(--ink-dim);
     white-space: nowrap;
   }
   .segmented > button:hover { color: var(--ink); }
-  .segmented > button[aria-pressed="true"] { background: var(--ink); color: var(--page); font-weight: 600; }
+  .segmented > button[aria-pressed="true"] { background: var(--success-bg); color: var(--olive); font-weight: 600; }
 
   /* Pill search field: the ring sits on the wrapper, not the bare input. */
-  .ui-search { background: var(--surface); border: 1px solid var(--border-mid); }
+  .ui-search { border-radius: 12px; background: var(--surface); border: 1px solid var(--border-mid); }
   .ui-search:focus-within { border-color: var(--indigo); box-shadow: 0 0 0 3px var(--indigo-glow); }
   .ui-search input:focus { box-shadow: none; }
 }
@@ -438,4 +420,81 @@ a, button {
   .marquee-track { animation: none; width: auto; }
   .marquee-group { flex-wrap: wrap; row-gap: 0.75rem; padding-right: 0; }
   .marquee-group + .marquee-group { display: none; }
+}
+
+/* Public pages and the illustrated candidate welcome panel. */
+.site-width {
+  width: min(86%, 1300px);
+  margin-inline: auto;
+}
+.trail-hero {
+  margin-top: 80px;
+  background: #f1f6ea url("/brand/trail.webp") center / 100% 100% no-repeat;
+}
+.trail-hero > div {
+  min-height: clamp(570px, 41.4vw, 780px);
+  padding-block: clamp(68px, 5.8vw, 110px) 112px;
+}
+.trail-hero h1 {
+  font-size: clamp(3.4rem, 5.7vw, 6.35rem);
+  line-height: 1.03;
+  font-weight: 700;
+  letter-spacing: -.069em;
+  margin: 19px 0 22px;
+}
+.trail-hero p {
+  font-size: clamp(1.06rem, 1.34vw, 1.3rem);
+  line-height: 1.55;
+  letter-spacing: -.018em;
+  max-width: min(28em, 51%);
+  color: #42584d;
+}
+.trail-hero .btn {
+  border-radius: 999px;
+  padding: 15px 26px;
+  font-size: 1rem;
+}
+.trail-hero .btn-secondary {
+  background: #ffffff55;
+  border-color: #b6c7bd;
+}
+.trail-hero .btn-secondary:hover { background: white; }
+.trail-banner {
+  background: #edf5e5 url("/brand/trail.webp") center 62% / cover no-repeat;
+}
+.auth-landscape {
+  background: linear-gradient(#f3f7ed 5%, transparent 55%),
+    url("/brand/trail.webp") 77% bottom / cover;
+}
+.auth-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: clamp(20px, 4vw, 36px);
+  box-shadow: 0 12px 42px #112f2812;
+}
+@media (max-width: 1100px) {
+  .site-width { width: 90%; }
+  .trail-hero { background-size: auto 100%; background-position: 43% center; }
+  .trail-hero > div { min-height: 510px; }
+}
+@media (max-width: 1023px) {
+  .trail-hero { margin-top: 70px; background-position: 38% center; }
+  .trail-hero h1 { font-size: 6vw; }
+  .trail-hero .btn { padding: 12px 17px; }
+}
+@media (max-width: 700px) {
+  .trail-hero {
+    background: linear-gradient(#f3f7eb 50%,transparent 69%),
+      url("/brand/trail.webp") 84% bottom / auto 49% no-repeat, #f3f7eb;
+  }
+  .trail-hero > div { min-height: 0; padding-block: 40px clamp(265px,60vw,360px); }
+  .trail-hero h1 { font-size: clamp(2.1rem,10vw,4rem); margin: 16px 0; }
+  .trail-hero p { max-width: 100%; font-size: 1.02rem; }
+  .trail-hero .btn { padding: 12px min(3.3vw,16px); font-size: .875rem; }
+  .trail-banner {
+    background: linear-gradient(100deg,#f3f8e9 20%,#f3f8e9bf 67%,transparent),
+      url("/brand/trail.webp") 69% bottom / cover;
+  }
+  input.ui-input, textarea.ui-input, select.ui-input { font-size: 1rem; }
 }

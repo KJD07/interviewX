@@ -1,127 +1,18 @@
 "use client";
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useState, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { organizations } from "@/lib/api";
 import { planOf, hasSkills, isPlatformFree, ATS_UNLIMITED_LABEL } from "@/lib/plans";
 import TourHelpButton from "@/components/tour/TourHelpButton";
 import icon from "@/app/icon.png";
 
-// Nav glyphs — one 20x20 grid, solid fills with knocked-out counters, all
-// inheriting currentColor so NavGlyph's active/idle colors keep driving them.
-function GridIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <rect x="2.75" y="2.75" width="6" height="14.5" rx="2" />
-      <rect x="11.25" y="2.75" width="6" height="5.25" rx="2" />
-      <rect x="11.25" y="12" width="6" height="5.25" rx="2" />
-    </svg>
-  );
-}
-
-function BuildingIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor" fillRule="evenodd">
-      <path d="M4.75 2.5h6a2 2 0 0 1 2 2v12.75h-10V4.5a2 2 0 0 1 2-2Zm.75 3.75h1.75V8H5.5V6.25Zm3.5 0h1.75V8H9V6.25Zm-3.5 3.5h1.75v1.75H5.5V9.75Zm3.5 0h1.75v1.75H9V9.75Zm-.5 3.5h-1.5v4h1.5v-4Z" />
-      <path d="M12.5 8.5h3.25a1.75 1.75 0 0 1 1.75 1.75v7H12.5V8.5Zm1.25 3h1.75v1.75h-1.75V11.5Z" />
-    </svg>
-  );
-}
-
-function SparkleIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <path d="M8 2.5c0 3.05 2.45 5.5 5.5 5.5-3.05 0-5.5 2.45-5.5 5.5 0-3.05-2.45-5.5-5.5-5.5 3.05 0 5.5-2.45 5.5-5.5Z" />
-      <path d="M14.75 12.25c0 1.5 1.25 2.75 2.75 2.75-1.5 0-2.75 1.25-2.75 2.75 0-1.5-1.25-2.75-2.75-2.75 1.5 0 2.75-1.25 2.75-2.75Z" />
-    </svg>
-  );
-}
-
-function TrendIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <rect x="2.75" y="11" width="3.25" height="6.25" rx="1.4" />
-      <rect x="8.375" y="8" width="3.25" height="9.25" rx="1.4" />
-      <rect x="14" y="4.5" width="3.25" height="12.75" rx="1.4" />
-    </svg>
-  );
-}
-
-function QuestionsIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor" fillRule="evenodd">
-      <path d="M4.25 2.5h11.5A2.25 2.25 0 0 1 18 4.75v7A2.25 2.25 0 0 1 15.75 14H9.75L6 17.25V14H4.25A2.25 2.25 0 0 1 2 11.75v-7A2.25 2.25 0 0 1 4.25 2.5Zm1.5 4h8.5v1.75h-8.5V6.5Zm0 3.25h5.75v1.75H5.75V9.75Z" />
-    </svg>
-  );
-}
-
-function BriefcaseIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor" fillRule="evenodd">
-      <path d="M7.25 3.5h5.5A1.75 1.75 0 0 1 14.5 5.25V6h1.75A1.75 1.75 0 0 1 18 7.75v7.5A1.75 1.75 0 0 1 16.25 17H3.75A1.75 1.75 0 0 1 2 15.25v-7.5A1.75 1.75 0 0 1 3.75 6H5.5v-.75A1.75 1.75 0 0 1 7.25 3.5Zm0 1.75V6h5.5v-.75h-5.5ZM8.5 10h3v1.75h-3V10Z" />
-    </svg>
-  );
-}
-
-function UserIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <circle cx="10" cy="6.25" r="3.25" />
-      <path d="M10 11.25c3.4 0 5.75 1.6 6.55 4.6a1 1 0 0 1-.97 1.25H4.42a1 1 0 0 1-.97-1.25c.8-3 3.15-4.6 6.55-4.6Z" />
-    </svg>
-  );
-}
-
-function VideoIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <rect x="2" y="4.75" width="11.5" height="10.5" rx="2.25" />
-      <path d="M14.75 8.6 18 6.6v6.8l-3.25-2V8.6Z" />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-      <circle cx="8.75" cy="8.75" r="5.25" />
-      <path d="m13 13 4 4" />
-    </svg>
-  );
-}
-
-function LogoutIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
-      <path d="M4.75 2.5H9v2H5v11h4v2H4.75A1.75 1.75 0 0 1 3 15.75V4.25A1.75 1.75 0 0 1 4.75 2.5Z" />
-      <path d="M12.9 5.65 17.25 10l-4.35 4.35-1.45-1.45 1.9-1.9H7.75v-2h5.6l-1.9-1.9 1.45-1.45Z" />
-    </svg>
-  );
-}
-
-function HandshakeIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
-      <path d="M2.5 9.25 6.2 5.55a2 2 0 0 1 2.83 0l.72.72-1.2 1.2-.72-.72a.5.5 0 0 0-.7 0L3.9 10.7l1.2 1.2Zm15 0-3.7-3.7a2 2 0 0 0-2.83 0l-.72.72 1.2 1.2.72-.72a.5.5 0 0 1 .7 0l3.23 3.25-1.2 1.2Z" />
-      <path d="M7.4 11.85 9.1 10.15a1.25 1.25 0 0 1 1.77 0l.53.53-1.2 1.2-.18-.18a.35.35 0 0 0-.5 0L7.4 13.85l1.2 1.2 2.12-2.12a1.25 1.25 0 0 0 0-1.77l-.53-.53 1.2-1.2.53.53a2.75 2.75 0 0 1 0 3.89l-2.12 2.12a.75.75 0 0 1-1.06 0L7.4 13.85a.75.75 0 0 1 0-1.06Z" />
-    </svg>
-  );
-}
-
-// The active row itself is the ink slab, so the glyph only recolors: lime on
-// the dark row, faint ink on idle rows.
-function NavGlyph({ Icon, active }: { Icon: () => JSX.Element; active: boolean }) {
-  return (
-    <span
-      className="w-[22px] h-[22px] flex items-center justify-center shrink-0 transition-colors duration-200 ease-out"
-      style={{ color: active ? "var(--lime)" : "var(--ink-faint)" }}
-    >
-      <Icon />
-    </span>
-  );
-}
+import { FiGrid as GridIcon, FiBriefcase as BriefcaseIcon, FiCheckSquare, FiBookOpen as QuestionsIcon,
+  FiVideo as VideoIcon, FiUser as UserIcon, FiTrendingUp as TrendIcon, FiSearch as SearchIcon,
+  FiLogOut as LogoutIcon, FiUsers as HandshakeIcon, FiLayers as SparkleIcon, FiMail } from "react-icons/fi";
+import { RiBuildingLine as BuildingIcon } from "react-icons/ri";
 
 // Sidebar plan card: tier, "manage" link, and the monthly interview meter.
 function PlanCard({
@@ -145,7 +36,7 @@ function PlanCard({
   return (
     <div className="rounded-[12px] px-3.5 py-3" style={{ background: "var(--hero-bg)" }}>
       <div className="flex items-center justify-between mb-1">
-        <span className="font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "#7E7D74" }}>
+        <span className="font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "#c1d6ca" }}>
           Plan
         </span>
         {!enterprise && !partner && (
@@ -163,10 +54,10 @@ function PlanCard({
         style={{ color: "var(--hero-text)" }}
       >
         {planLabel}
-        {bonus > 0 && <span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}> +{bonus}</span>}
+        {bonus > 0 && <span className="text-[13px] font-medium" style={{ color: "#c1d6ca" }}> +{bonus}</span>}
       </div>
       {partner ? (
-        <div className="font-mono text-[10px] uppercase" style={{ color: "#7E7D74" }}>
+        <div className="font-mono text-[10px] uppercase" style={{ color: "#c1d6ca" }}>
           20% referral commission
         </div>
       ) : (
@@ -177,7 +68,7 @@ function PlanCard({
               style={{ width: `${pct}%`, background: "var(--lime)" }}
             />
           </div>
-          <div className="font-mono text-[10px] mt-1.5 uppercase" style={{ color: "#7E7D74" }}>
+          <div className="font-mono text-[11px] mt-1.5 uppercase" style={{ color: "#c1d6ca" }}>
             {enterprise
               ? limit == null
                 ? "candidate quota"
@@ -199,10 +90,15 @@ type SidebarProps = {
   onClose?: () => void;
 };
 
-export default function Sidebar({ enterprise = false, partner = false, mobileOpen, onClose }: SidebarProps) {
+export default function Sidebar(props: SidebarProps) {
+  return <Suspense fallback={null}><SidebarContent {...props} /></Suspense>;
+}
+
+function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const applicationTab = useSearchParams().get("tab") === "applications";
   const plan = planOf(user?.subscription_plan);
   const bonusInterviews = user?.bonus_interviews ?? 0;
   const [orgQuota, setOrgQuota] = useState<{ used: number; total: number } | null>(null);
@@ -251,18 +147,19 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
     ? [
         { href: "/enterprise/dashboard", label: "Dashboard", icon: GridIcon },
         { href: "/enterprise/interviews", label: "Interviews", icon: VideoIcon },
-        { href: "/enterprise/candidate", label: "Invite candidates", icon: UserIcon },
+        { href: "/enterprise/candidate", label: "Invite candidates", icon: FiMail },
         { href: "/enterprise/talent", label: "Find candidates", icon: SearchIcon },
         { href: "/enterprise/questions", label: "Question bank", icon: QuestionsIcon },
       ]
     : [
         { href: "/dashboard", label: "Dashboard", icon: GridIcon },
+        { href: "/jobs", label: "Live jobs", icon: BriefcaseIcon },
+        { href: "/profile?tab=applications", label: "Applications", icon: FiCheckSquare },
         { href: "/companies", label: "Companies", icon: BuildingIcon },
         ...(hasSkills(user?.subscription_plan)
           ? [{ href: "/skills", label: "Skills", icon: SparkleIcon }]
           : []),
         { href: "/practice", label: "Practice", icon: QuestionsIcon },
-        { href: "/jobs", label: "Live jobs", icon: BriefcaseIcon },
         { href: "/progress", label: "Progress", icon: TrendIcon },
         // Partner is a separate (referral) portal, never part of the candidate nav.
         { href: "/profile", label: "Profile", icon: UserIcon },
@@ -285,6 +182,7 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
   const bonus = enterprise || partner ? 0 : bonusInterviews;
 
   const isActive = (href: string) => {
+    if (pathname === "/profile" && applicationTab) return href === "/profile?tab=applications";
     // Watching a live session belongs to the Interviews list it was opened from.
     if (enterprise && href === "/enterprise/interviews" && pathname?.startsWith("/enterprise/live/")) return true;
     return pathname === href || pathname?.startsWith(href + "/");
@@ -299,16 +197,17 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
             key={href}
             href={href}
             onClick={onNavigate}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[14.5px] shrink-0 transition-colors duration-200 ease-out ${
-              active ? "" : "hover:bg-[var(--surface)]"
+            aria-current={active ? "page" : undefined}
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-[10px] text-[14.5px] shrink-0 transition-colors duration-200 ease-out ${
+              active ? "" : "hover:bg-[var(--page)]"
             }`}
             style={{
-              background: active ? "var(--ink)" : undefined,
-              color: active ? "var(--page)" : "#3A3933",
+              background: active ? "var(--success-bg)" : undefined,
+              color: active ? "var(--olive)" : "var(--ink-dim)",
               fontWeight: active ? 600 : 500,
             }}
           >
-            <NavGlyph Icon={Icon} active={active} />
+            <Icon size={19} aria-hidden />
             {label}
           </Link>
         );
@@ -341,7 +240,7 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
             title="Sign out"
             aria-label="Sign out"
           >
-            <LogoutIcon />
+            <LogoutIcon size={18} />
           </button>
         </div>
       </div>
@@ -352,17 +251,21 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
     <>
       {/* Desktop sidebar */}
       <aside
-        className="hidden md:flex w-[240px] shrink-0 h-screen sticky top-0 flex-col px-4 py-5 border-r"
-        style={{ background: "var(--surface-2)", borderColor: "var(--border-mid)" }}
+        className="hidden md:flex w-[240px] shrink-0 h-screen sticky top-0 flex-col px-4 py-7 border-r"
+        style={{ background: "var(--surface)", borderColor: "var(--border-mid)" }}
       >
         <Link
           href="/"
-          className="font-display flex items-center gap-2.5 text-[18px] font-semibold tracking-tight px-1.5 mb-6 shrink-0"
+          className="font-display flex items-center gap-2.5 text-[22px] font-bold tracking-tight px-1.5 mb-6 shrink-0"
           style={{ color: "var(--ink)" }}
         >
-          <Image src={icon} alt="EvaluLabs" width={26} height={26} className="rounded-md" priority />
+          <Image src={icon} alt="EvaluLabs" width={33} height={33} className="rounded-md" priority />
           EvaluLabs
         </Link>
+        <div className="mb-5 flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-3 text-sm font-bold">
+          <GridIcon size={17} aria-hidden />
+          {partner ? "Partner" : enterprise ? "Hiring" : "Candidate"} workspace
+        </div>
 
         {navList()}
         {footer}
@@ -380,10 +283,10 @@ export default function Sidebar({ enterprise = false, partner = false, mobileOpe
           className={`relative w-[18rem] max-w-[85vw] h-[100dvh] max-h-[100dvh] overflow-hidden shadow-[8px_0_28px_rgba(28,26,22,0.12)] transition-transform duration-300 ease-out ${
             mobileOpen ? "translate-x-0" : "-translate-x-full"
           }`}
-          style={{ background: 'var(--surface-2)' }}
+          style={{ background: 'var(--surface)' }}
         >
             <div className="flex flex-col h-full px-4 py-5 border-r" style={{ borderColor: 'var(--border-mid)' }}>
-              <Link href="/" className="font-display flex items-center gap-2.5 text-[18px] font-semibold tracking-tight px-1.5 mb-6 shrink-0" style={{ color: 'var(--ink)' }}>
+              <Link href="/" className="font-display flex items-center gap-2.5 text-[22px] font-bold tracking-tight px-1.5 mb-6 shrink-0" style={{ color: 'var(--ink)' }}>
                 <Image src={icon} alt="EvaluLabs" width={24} height={24} className="rounded-md" priority />
                 EvaluLabs
               </Link>
