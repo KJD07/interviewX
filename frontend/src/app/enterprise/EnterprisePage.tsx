@@ -801,27 +801,96 @@ function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQ
 }
 
 type InterviewStage = "all" | OrgCandidateInvite["candidate_status"];
-type InterviewSort = "recent" | "role" | "score-desc" | "score-asc";
+type SortKey = "recent" | "candidate" | "role" | "status" | "score" | "expires";
+type SortDir = "asc" | "desc";
+type InterviewSort = { key: SortKey; dir: SortDir };
+
+const DEFAULT_SORT: InterviewSort = { key: "recent", dir: "desc" };
+// The direction a column sorts in on its first click: scores best-first,
+// everything else A–Z / soonest-first.
+const FIRST_DIR: Record<SortKey, SortDir> = {
+  recent: "desc", candidate: "asc", role: "asc", status: "asc", score: "desc", expires: "asc",
+};
+const SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: "recent-desc", label: "Newest first" },
+  { value: "recent-asc", label: "Oldest first" },
+  { value: "candidate-asc", label: "Candidate (A–Z)" },
+  { value: "candidate-desc", label: "Candidate (Z–A)" },
+  { value: "role-asc", label: "Role (A–Z)" },
+  { value: "role-desc", label: "Role (Z–A)" },
+  { value: "status-asc", label: "Status" },
+  { value: "status-desc", label: "Status (reversed)" },
+  { value: "score-desc", label: "Score (highest first)" },
+  { value: "score-asc", label: "Score (lowest first)" },
+  { value: "expires-asc", label: "Expires (soonest first)" },
+  { value: "expires-desc", label: "Expires (latest first)" },
+];
+const STATUS_ORDER: Record<OrgCandidateInvite["candidate_status"], number> = { live: 0, pending: 1, finished: 2, expired: 3 };
+
+function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir }: InterviewSort) {
+  // Invites with no score always go last, whichever way scores are sorted.
+  if (key === "score") {
+    const first = a.scores?.overall;
+    const second = b.scores?.overall;
+    if (first == null) return second == null ? 0 : 1;
+    if (second == null) return -1;
+    return dir === "desc" ? second - first : first - second;
+  }
+  let result = 0;
+  if (key === "recent") result = a.created_at.localeCompare(b.created_at) || a.id - b.id;
+  else if (key === "candidate") result = a.candidate_email.localeCompare(b.candidate_email);
+  else if (key === "role") result = `${a.role_title} ${a.round_title}`.localeCompare(`${b.role_title} ${b.round_title}`);
+  else if (key === "status") result = STATUS_ORDER[a.candidate_status] - STATUS_ORDER[b.candidate_status];
+  else if (key === "expires") result = a.expires_at.localeCompare(b.expires_at);
+  return dir === "asc" ? result : -result;
+}
+
+function SortHeader({ label, column, sort, onSort, align }: {
+  label: string;
+  column: SortKey;
+  sort: InterviewSort;
+  onSort: (key: SortKey) => void;
+  align?: "right";
+}) {
+  const active = sort.key === column;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column)}
+      aria-label={`Sort by ${label}${active ? (sort.dir === "asc" ? ", ascending" : ", descending") : ""}`}
+      className={`flex items-center gap-1 uppercase tracking-[0.14em] hover:opacity-80 ${align === "right" ? "justify-self-end" : "justify-self-start"}`}
+      style={{ color: active ? "var(--ink)" : "var(--ink-faint)" }}
+    >
+      {label}
+      <span aria-hidden className="text-[9px]" style={{ opacity: active ? 1 : 0.35 }}>
+        {active ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}
+      </span>
+    </button>
+  );
+}
 
 function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean; onQueued: (id: number) => void }) {
   const [stage, setStage] = useState<InterviewStage>("all");
-  const [sort, setSort] = useState<InterviewSort>("recent");
+  const [sort, setSort] = useState<InterviewSort>(DEFAULT_SORT);
   const visibleInvites = useMemo(() => {
     const filtered = stage === "all" ? invites : invites.filter((invite) => invite.candidate_status === stage);
-    if (sort === "recent") return filtered;
-    if (sort === "role") return [...filtered].sort((a, b) => a.role_title.localeCompare(b.role_title));
-    return [...filtered].sort((a, b) => {
-      const first = a.scores?.overall;
-      const second = b.scores?.overall;
-      if (first == null) return second == null ? 0 : 1;
-      if (second == null) return -1;
-      return sort === "score-desc" ? second - first : first - second;
-    });
+    // The API already returns newest first.
+    if (sort.key === "recent" && sort.dir === "desc") return filtered;
+    return [...filtered].sort((a, b) => compareInvites(a, b, sort));
   }, [invites, stage, sort]);
   const search = useSearchAndPaginate(
     visibleInvites,
-    (inv) => `${inv.candidate_email} ${inv.role_title} ${inv.round_title} ${inv.candidate_status}`
+    (inv) => `${inv.candidate_email} ${inv.role_title} ${inv.round_title} ${inv.candidate_status}`,
+    { pageSize: 25 }
   );
+  const sortBy = (key: SortKey) => {
+    setSort((current) =>
+      current.key === key
+        ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: FIRST_DIR[key] }
+    );
+    search.setPage(1);
+  };
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const columns = liveCameraEnabled
     ? "1.3fr 1.3fr 90px 70px 110px 90px"
@@ -880,15 +949,18 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
             <label className="flex items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
               Sort by
               <select
-                value={sort}
-                onChange={(e) => { setSort(e.target.value as InterviewSort); search.setPage(1); }}
+                value={`${sort.key}-${sort.dir}`}
+                onChange={(e) => {
+                  const [key, dir] = e.target.value.split("-") as [SortKey, SortDir];
+                  setSort({ key, dir });
+                  search.setPage(1);
+                }}
                 className="rounded-lg border px-2.5 py-1.5"
                 style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
               >
-                <option value="recent">Newest first</option>
-                <option value="role">Role (A–Z)</option>
-                <option value="score-desc">Score (highest first)</option>
-                <option value="score-asc">Score (lowest first)</option>
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
               </select>
             </label>
           </div>
@@ -906,12 +978,12 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                   borderBottom: "1px solid var(--border)",
                 }}
               >
-                <span>Candidate</span>
-                <span>Role / round</span>
-                <span>Status</span>
-                <span>Score</span>
+                <SortHeader label="Candidate" column="candidate" sort={sort} onSort={sortBy} />
+                <SortHeader label="Role / round" column="role" sort={sort} onSort={sortBy} />
+                <SortHeader label="Status" column="status" sort={sort} onSort={sortBy} />
+                <SortHeader label="Score" column="score" sort={sort} onSort={sortBy} />
                 {liveCameraEnabled && <span>Live view</span>}
-                <span className="text-right">Expires</span>
+                <SortHeader label="Expires" column="expires" sort={sort} onSort={sortBy} align="right" />
               </div>
               {search.results.map((inv, i) => {
                 const isOpen = expandedId === inv.id;
@@ -1022,7 +1094,14 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
           )}
 
           {!search.isSearching && (
-            <PaginationControls page={search.page} totalPages={search.totalPages} onChange={search.setPage} />
+            <PaginationControls
+              page={search.page}
+              totalPages={search.totalPages}
+              onChange={search.setPage}
+              pageSize={search.pageSize}
+              onPageSizeChange={search.setPageSize}
+              totalItems={search.matchCount}
+            />
           )}
         </>
       )}

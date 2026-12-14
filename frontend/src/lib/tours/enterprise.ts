@@ -101,7 +101,7 @@ export const enterpriseTour: TourDef = {
       demo: "ent-report",
       since: 3,
       title: "Track interviews and reports",
-      body: "Filter invites by stage and sort them by role or score. Open a finished interview to see why it ended, a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, a score for each topic, and proctoring flags. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+      body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score or expiry, and choose how many show per page. Open a finished interview to see why it ended, a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, a score for each topic, and proctoring flags. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
     },
     {
       id: "invite-link",
