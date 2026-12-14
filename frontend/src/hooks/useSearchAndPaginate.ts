@@ -12,10 +12,14 @@ export const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100];
 export function useSearchAndPaginate<T>(
   items: T[],
   getSearchText: (item: T) => string,
-  { pageSize: initialPageSize = DEFAULT_PAGE_SIZE }: { pageSize?: number } = {}
+  {
+    pageSize: initialPageSize = DEFAULT_PAGE_SIZE,
+    initialQuery = "",
+    initialPage = 1,
+  }: { pageSize?: number; initialQuery?: string; initialPage?: number } = {}
 ) {
-  const [query, setQueryState] = useState("");
-  const [page, setPage] = useState(1);
+  const [query, setQueryState] = useState(initialQuery);
+  const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSizeState] = useState(initialPageSize);
 
   const isSearching = query.trim().length > 0;

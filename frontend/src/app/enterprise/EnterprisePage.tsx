@@ -845,6 +845,27 @@ function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir
   return dir === "asc" ? result : -result;
 }
 
+// The table's filters live in sessionStorage so they survive going to
+// "Watch live" (or any other page) and coming back, for this browser tab.
+const INVITES_VIEW_KEY = "ix_ent_interviews_view";
+type InvitesView = { stage: InterviewStage; sort: InterviewSort; query: string; page: number; pageSize: number };
+
+function loadInvitesView(): Partial<InvitesView> {
+  if (typeof window === "undefined") return {};
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(INVITES_VIEW_KEY) ?? "{}");
+    const view: Partial<InvitesView> = {};
+    if (saved.stage === "all" || saved.stage in STATUS_STYLE) view.stage = saved.stage;
+    if (saved.sort?.key in FIRST_DIR && (saved.sort.dir === "asc" || saved.sort.dir === "desc")) view.sort = saved.sort;
+    if (typeof saved.query === "string") view.query = saved.query;
+    if (Number.isInteger(saved.page) && saved.page > 0) view.page = saved.page;
+    if (Number.isInteger(saved.pageSize) && saved.pageSize > 0) view.pageSize = saved.pageSize;
+    return view;
+  } catch {
+    return {};
+  }
+}
+
 function SortHeader({ label, column, sort, onSort, align }: {
   label: string;
   column: SortKey;
@@ -870,8 +891,9 @@ function SortHeader({ label, column, sort, onSort, align }: {
 }
 
 function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean; onQueued: (id: number) => void }) {
-  const [stage, setStage] = useState<InterviewStage>("all");
-  const [sort, setSort] = useState<InterviewSort>(DEFAULT_SORT);
+  const [saved] = useState(loadInvitesView);
+  const [stage, setStage] = useState<InterviewStage>(saved.stage ?? "all");
+  const [sort, setSort] = useState<InterviewSort>(saved.sort ?? DEFAULT_SORT);
   const visibleInvites = useMemo(() => {
     const filtered = stage === "all" ? invites : invites.filter((invite) => invite.candidate_status === stage);
     // The API already returns newest first.
@@ -881,8 +903,16 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
   const search = useSearchAndPaginate(
     visibleInvites,
     (inv) => `${inv.candidate_email} ${inv.role_title} ${inv.round_title} ${inv.candidate_status}`,
-    { pageSize: 25 }
+    { pageSize: saved.pageSize ?? 25, initialQuery: saved.query, initialPage: saved.page }
   );
+  useEffect(() => {
+    const view: InvitesView = { stage, sort, query: search.query, page: search.page, pageSize: search.pageSize };
+    try {
+      sessionStorage.setItem(INVITES_VIEW_KEY, JSON.stringify(view));
+    } catch {
+      // Storage full or blocked: the filters just won't be remembered.
+    }
+  }, [stage, sort, search.query, search.page, search.pageSize]);
   const sortBy = (key: SortKey) => {
     setSort((current) =>
       current.key === key
