@@ -45,12 +45,12 @@ export default function SolutionArticle({
               {section.heading}
             </h2>
             {section.paragraphs.map((paragraph) => (
-              <p key={paragraph} className="mt-3 text-[15px] leading-relaxed text-[var(--ink-dim)]">
+              <p key={paragraph} className="mt-3 text-base leading-relaxed text-[var(--ink-dim)]">
                 {paragraph}
               </p>
             ))}
             {section.steps && (
-              <ol className="mt-4 list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-[var(--ink-dim)]">
+              <ol className="mt-4 list-decimal space-y-2 pl-5 text-base leading-relaxed text-[var(--ink-dim)]">
                 {section.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
@@ -61,7 +61,7 @@ export default function SolutionArticle({
 
         <section className="mt-12">
           <h2 className="text-xl font-semibold text-[var(--ink)]">Related</h2>
-          <ul className="mt-3 space-y-2 text-[15px]">
+          <ul className="mt-3 space-y-2 text-base">
             {related.map((item) => (
               <li key={item.href}>
                 <Link href={item.href} className="text-[var(--olive)] underline underline-offset-4">

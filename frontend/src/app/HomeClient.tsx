@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
+import { useRef } from "react";
+import { FiBriefcase, FiCheckSquare, FiFileText, FiMic, FiPlayCircle, FiSunrise, FiX } from "react-icons/fi";
 import { FaLinkedin } from "react-icons/fa6";
 import { useAuth } from "@/context/AuthContext";
 import MarketingNav from "@/components/MarketingNav";
@@ -87,7 +88,16 @@ const STATS = [
   { label: "Price for candidates", value: "₹0 — no card needed" },
 ];
 
+const SHORTCUTS = [
+  { title: "Live jobs", text: "Find roles ranked for your profile.", href: "/jobs", icon: FiBriefcase, tone: "bg-emerald-100 text-emerald-800" },
+  { title: "ATS resume check", text: "Spot missing skills for each role.", href: "/jobs", icon: FiFileText, tone: "bg-amber-100 text-amber-800" },
+  { title: "AI mock interviews", text: "Practise real company questions.", href: "/companies", icon: FiMic, tone: "bg-violet-100 text-violet-800" },
+  { title: "Application tracker", text: "Follow each application to an offer.", href: "/profile?tab=applications", icon: FiCheckSquare, tone: "bg-indigo-100 text-indigo-800" },
+];
+
 export default function Home() {
+  const tour = useRef<HTMLDialogElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const { user } = useAuth();
   const router = useRouter();
   const start = () => router.push(user ? "/dashboard" : "/register");
@@ -96,93 +106,63 @@ export default function Home() {
     <div className="relative min-h-screen bg-[var(--page)]">
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-32 sm:px-8 sm:pt-36">
-        <div className="grid items-center gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:gap-[52px]">
-          <div>
-            <motion.span
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
-              className="mb-6 inline-flex items-center gap-2.5 rounded-full border border-[var(--border-mid)] bg-[var(--surface)] py-[7px] pl-[11px] pr-3.5"
+      <section className="trail-hero">
+        <div className="site-width">
+          <div className="font-label flex items-center gap-3"><FiSunrise size={24} /> Free candidate portal</div>
+          <h1>Find the right job.<br /><em className="font-accent">Ace the interview.</em></h1>
+          <p>Discover jobs that fit your skills, tailor your resume and practise with AI interviews. All in one place.</p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <button onClick={start} className="btn btn-primary">{user ? "Go to dashboard" : "Get started for free"}</button>
+            <button
+              type="button"
+              onClick={() => tour.current?.showModal()}
+              className="btn btn-secondary"
+              aria-haspopup="dialog"
             >
-              <span className="el-pulse h-[7px] w-[7px] rounded-full bg-[var(--success)]" />
-              <span className="font-mono text-[11px] tracking-[0.06em] text-[var(--ink-dim)]">
-                FREE CANDIDATE PORTAL · LIVE JOBS · ATS · MOCK INTERVIEWS
-              </span>
-            </motion.span>
-
-            <motion.h1
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.1 }}
-              className="font-display text-[42px] font-bold leading-[0.95] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] lg:text-[68px]"
-            >
-              Find the job. Beat the ATS. <em className="font-accent">Ace</em> the interview.
-            </motion.h1>
-
-            <motion.p
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="mt-[22px] max-w-[470px] text-[17px] leading-[1.55] text-[var(--ink-dim)]"
-            >
-              EvaluLabs takes you from resume to offer in one free portal: live jobs ranked for
-              your profile, an ATS check for every role, an apply kit and tracker, and AI mock
-              interviews on verified company questions.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.3 }}
-              className="mt-8 flex flex-wrap gap-2.5"
-            >
-              <button
-                onClick={start}
-                className="rounded-full bg-[var(--ink)] px-[26px] py-[15px] text-[15px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)]"
-              >
-                {user ? "Go to dashboard" : "Get started free"}
-              </button>
-              <Link
-                href="#product"
-                className="rounded-full border border-[var(--border-mid)] px-[26px] py-[15px] text-[15px] font-semibold text-[var(--ink)] hover:bg-[var(--surface)]"
-              >
-                See what&apos;s inside ↓
-              </Link>
-            </motion.div>
+              <FiPlayCircle size={20} /> Take a tour
+            </button>
           </div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.15 }}
-            className="relative overflow-hidden rounded-[24px] p-3 sm:p-4"
-            style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-          >
-            <div
-              className="pointer-events-none absolute -right-[70px] -top-[70px] h-[190px] w-[190px] rounded-full opacity-[0.13]"
-              style={{ background: "var(--lime)" }}
-            />
-            <div className="relative mb-3 flex items-center justify-between gap-4 px-1.5 pt-1">
-              <span className="font-mono text-[10px] tracking-[0.16em] text-[var(--lime)]">CANDIDATE PORTAL TOUR</span>
-              <span className="font-mono text-[10px] tracking-[0.09em] text-[#7E7D74]">0:37 · SOUND ON</span>
-            </div>
-            <video
-              className="relative block aspect-video w-full rounded-[14px] bg-black"
-              controls
-              playsInline
-              preload="metadata"
-              poster="/videos/candidate-portal-poster.jpg"
-              aria-label="38-second tour of the EvaluLabs candidate portal"
-            >
-              <source src="/videos/candidate-portal.webm" type="video/webm" />
-              <source src="/videos/candidate-portal.mp4" type="video/mp4" />
-              <track kind="captions" src="/videos/candidate-portal.vtt" srcLang="en" label="English" />
-            </video>
-          </motion.div>
         </div>
+      </section>
 
-        <div className="mt-[70px] grid grid-cols-1 border-y border-[var(--border-mid)] sm:grid-cols-2 lg:grid-cols-4">
+      <dialog ref={tour} aria-labelledby="tour-title" onClose={() => video.current?.pause()}
+        className="m-auto w-[94%] max-w-4xl rounded-2xl bg-[var(--hero-bg)] p-4 text-white backdrop:bg-black/60">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 id="tour-title" className="font-semibold">Candidate portal tour</h2>
+          <button className="p-2" aria-label="Close tour" onClick={() => tour.current?.close()}><FiX size={20} /></button>
+        </div>
+        <video
+          ref={video}
+          className="relative block aspect-video w-full rounded-[14px] bg-black"
+          controls
+          playsInline
+          preload="none"
+          poster="/videos/candidate-portal-poster.jpg"
+          aria-label="38-second tour of the EvaluLabs candidate portal"
+        >
+          <source src="/videos/candidate-portal.webm" type="video/webm" />
+          <source src="/videos/candidate-portal.mp4" type="video/mp4" />
+          <track kind="captions" src="/videos/candidate-portal.vtt" srcLang="en" label="English" />
+        </video>
+      </dialog>
+
+      <div className="bg-[#fdfefa]">
+        <nav aria-label="Candidate tools" className="site-width grid grid-cols-2 gap-6 py-9 lg:grid-cols-4 lg:gap-0 lg:py-12">
+          {SHORTCUTS.map(({ title, text, href, icon: Icon, tone }) => (
+            <Link key={title} href={user ? href : `/login?next=${encodeURIComponent(href)}`}
+              className="group flex flex-col gap-3 border-[var(--border)] sm:flex-row lg:border-l lg:px-[2vw] lg:first:border-0 lg:first:pl-0 lg:last:pr-0">
+              <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${tone}`}><Icon size={22} /></span>
+              <span>
+                <strong className="block text-[17px] tracking-tight group-hover:text-[var(--olive)]">{title}</strong>
+                <span className="mt-1 block text-[15px] leading-snug text-[var(--ink-dim)]">{text}</span>
+              </span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      <section className="site-width">
+        <div className="mt-10 grid grid-cols-1 border-y border-[var(--border-mid)] sm:grid-cols-2 lg:grid-cols-4">
           {STATS.map((item, i) => (
             <div
               key={item.label}

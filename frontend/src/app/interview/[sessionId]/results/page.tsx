@@ -329,12 +329,12 @@ export default function ResultsPage() {
           </button>
         </nav>
 
-        <main className="max-w-2xl mx-auto space-y-8 px-4 py-6 fade-up sm:px-6 sm:py-10">
+        <main className="max-w-4xl mx-auto space-y-6 px-4 py-6 fade-up sm:px-6 sm:py-10">
 
           {/* Header */}
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <h1 className="font-display text-2xl font-bold" style={{ color: "var(--ink)" }}>
+              <h1 className="font-display text-3xl font-bold" style={{ color: "var(--ink)" }}>
                 Interview Results
               </h1>
               <span
@@ -352,23 +352,23 @@ export default function ResultsPage() {
 
           {/* Overall score banner */}
           <div
-            className="rounded-xl px-6 py-5 flex items-center gap-5"
+            className="ui-card px-5 py-6 flex flex-wrap items-center gap-6 sm:px-8"
             style={{
               background: "var(--surface)",
-              border: `1px solid ${overall !== undefined ? overallColor + "40" : "var(--border-mid)"}`,
+              border: "1px solid var(--border)",
             }}
           >
             <div
-              className="text-5xl font-black tabular-nums"
-              style={{ color: overall !== undefined ? overallColor : "var(--ink-faint)" }}
+              className="flex h-28 w-28 shrink-0 items-baseline justify-center rounded-full border-[7px] pt-8 text-3xl font-bold tabular-nums"
+              style={{ borderColor: overallColor, color: overallColor }}
             >
               {overall !== undefined ? overall : "—"}
-              <span className="text-xl font-normal" style={{ color: "var(--ink-faint)" }}>
+              <span className="text-sm font-normal" style={{ color: "var(--ink-faint)" }}>
                 /10
               </span>
             </div>
-            <div>
-              <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>
+            <div className="min-w-[150px] flex-1">
+              <p className="text-xl font-semibold" style={{ color: "var(--ink)" }}>
                 Overall Score
               </p>
               <p className="text-sm mt-0.5" style={{ color: "var(--ink-dim)" }}>
@@ -399,7 +399,7 @@ export default function ResultsPage() {
           {/* Score breakdown — paid plans only */}
           {plan.hasInsights ? (
             <div
-              className="rounded-xl px-4 py-5 sm:px-6 sm:py-6"
+              className="rounded-[18px] px-4 py-5 sm:px-6 sm:py-6"
               style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
             >
               <h2 className="mb-5 text-sm font-semibold uppercase tracking-wider sm:mb-6" style={{ color: "var(--ink-dim)" }}>
@@ -435,7 +435,7 @@ export default function ResultsPage() {
           {/* Per-question grades behind the overall score */}
           {plan.hasInsights && s.insights?.questions && s.insights.questions.length > 0 && (
             <div
-              className="rounded-xl px-4 py-5 sm:px-6 sm:py-6"
+              className="rounded-[18px] px-4 py-5 sm:px-6 sm:py-6"
               style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
             >
               <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider" style={{ color: "var(--ink-dim)" }}>

@@ -24,7 +24,7 @@ export const candidateTour: TourDef = {
       sidebar: true,
       placement: "right",
       title: "Your tabs",
-      body: "Everything lives in this sidebar: mock interviews by company or skill, typed practice, live jobs, your progress and your profile.",
+      body: "Find live jobs and track applications here. Choose a company or skill for mock interviews, practise individual questions, or open your progress and profile.",
     },
     {
       id: "dashboard-start",

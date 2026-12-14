@@ -10,6 +10,7 @@ import Link from "next/link";
 import { organizations, ApiError } from "@/lib/api";
 import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
+import { ScoreBar } from "@/components/ui";
 import QuestionBreakdown from "@/components/QuestionBreakdown";
 import { trackEvent } from "@/lib/posthog";
 import { useTourReady } from "@/context/TourContext";
@@ -19,8 +20,8 @@ function formatDate(iso: string) {
 }
 
 const STATUS_STYLE: Record<OrgCandidateInvite["candidate_status"], { label: string; bg: string; color: string }> = {
-  pending: { label: "Pending", bg: "#EFEDE6", color: "var(--ink-dim)" },
-  live: { label: "Live", bg: "rgba(180,115,30,0.14)", color: "#7A5A12" },
+  pending: { label: "Pending", bg: "#fff0cf", color: "#83500c" },
+  live: { label: "Live", bg: "#e9edff", color: "#414b9a" },
   finished: { label: "Finished", bg: "var(--success-bg)", color: "#2F6B48" },
   expired: { label: "Expired", bg: "rgba(179,64,42,0.12)", color: "var(--danger)" },
 };
@@ -50,11 +51,11 @@ function Card({ title, subtitle, action, children, tour }: {
   return (
     <div
       data-tour={tour}
-      className="rounded-[16px] overflow-hidden"
+      className="ui-card overflow-hidden"
       style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
     >
       <div
-        className="flex items-start justify-between gap-4 px-4 sm:px-[22px] py-[18px]"
+        className="flex flex-wrap items-start justify-between gap-4 px-4 sm:px-[22px] py-[18px]"
         style={{ borderBottom: "1px solid var(--border)" }}
       >
         <div>
@@ -134,7 +135,7 @@ function activityFromInvites(invites: OrgCandidateInvite[]): OrgActivityItem[] {
 
 function sparkPoints(values: number[], w: number, h: number) {
   if (values.length === 0) return [];
-  const min = Math.min(...values);
+  const min = 0;
   const max = Math.max(...values);
   const range = max - min || 1;
   const pad = 4;
@@ -147,7 +148,7 @@ function sparkPoints(values: number[], w: number, h: number) {
 }
 
 function InviteSparkline({ values }: { values: number[] }) {
-  const chartHeight = 48;
+  const chartHeight = 104;
   const series = values.length > 0 ? values : Array(12).fill(0);
   const pts = sparkPoints(series, 300, chartHeight);
   const last = pts[pts.length - 1];
@@ -158,65 +159,52 @@ function InviteSparkline({ values }: { values: number[] }) {
   const total = series.reduce((sum, n) => sum + n, 0);
 
   return (
-    <div
-      className="relative h-fit self-start overflow-hidden rounded-[20px] p-5"
-      style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-    >
-      <div
-        className="pointer-events-none absolute -right-[70px] -top-[70px] h-[190px] w-[190px] rounded-full opacity-[0.13]"
-        style={{ background: "var(--lime)" }}
-      />
-      <div className="relative mb-2.5 flex items-center justify-between gap-4">
-        <span className="font-mono text-[10px] tracking-[0.16em] text-[var(--lime)]">INVITES SENT</span>
-        <span className="font-mono text-[11px] text-[#A3A29A]">
-          {total} in last 12 weeks
-        </span>
+    <section className="ui-card flex min-w-0 flex-col justify-between gap-5 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-xl font-bold">Invites per week</h3>
+        <span className="tag tag-success">{total} in {series.length} weeks</span>
       </div>
-      <svg viewBox={`0 0 300 ${chartHeight}`} preserveAspectRatio="xMidYMid meet" className="relative block h-12 w-full">
-        <path d={area} fill="rgba(216,250,75,.14)" />
-        <polyline
-          points={line}
-          fill="none"
-          stroke="#D8FA4B"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {last && <circle cx={last.x} cy={last.y} r="3.5" fill="#D8FA4B" />}
+      <svg viewBox={`0 0 300 ${chartHeight}`} className="block max-h-44 w-full" role="img"
+        aria-label={`Invitations, oldest to newest: ${series.join(", ")}`}>
+        {[4,36,68,100].map(y => <path key={y} d={`M4 ${y} H296`} stroke="var(--border)" strokeDasharray="3 3" />)}
+        <path d={area} fill="var(--success-bg)" fillOpacity=".72" />
+        <polyline points={line} fill="none" stroke="var(--success)" strokeWidth="1.8" strokeLinejoin="round" />
+        {pts.map(({x,y}, i) => (
+          <circle key={i} cx={x} cy={y} r="2.7" fill="white" stroke="var(--success)" strokeWidth="1.4">
+            <title>{`${series[i]} invites`}</title>
+          </circle>
+        ))}
       </svg>
-    </div>
+      <div className="flex justify-between text-xs text-[var(--ink-dim)]">
+        <span>{series.length - 1} weeks ago</span><span>This week</span>
+      </div>
+    </section>
   );
 }
 
 function RecentActivity({ items }: { items: OrgActivityItem[] }) {
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div
-      className="rounded-[16px] px-[22px] py-5"
-      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
-    >
-      <h3 className="font-display mb-3 text-lg font-bold tracking-[-0.025em] text-[var(--ink)]">
-        Recent activity
-      </h3>
-      {items.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--ink-faint)" }}>No activity yet.</p>
-      ) : (
-        <div className="grid">
-          {items.map((a) => (
-            <div
-              key={`${a.text}-${a.when}`}
-              className="grid grid-cols-[14px_1fr_auto] items-center gap-3 border-b border-[var(--border)] py-3 last:border-b-0 last:pb-0"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${a.live ? "el-pulse" : ""}`}
-                style={{ background: a.live ? "var(--warn)" : "rgba(12,12,11,.18)" }}
-              />
-              <span className="truncate text-sm text-[var(--ink)]">{a.text}</span>
-              <span className="font-mono text-[11px] text-[var(--ink-faint)]">{a.when}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <section className="ui-card min-w-0 p-5">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="font-display text-xl font-bold">Recent activity</h3>
+        {items.length > 3 && (
+          <button className="text-sm font-bold text-[var(--olive)]" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Show less" : "View all"}
+          </button>
+        )}
+      </div>
+      {!items.length && <p className="text-sm text-[var(--ink-dim)]">No activity yet.</p>}
+      <ul className="max-h-80 divide-y divide-[var(--border)] overflow-y-auto">
+        {(expanded ? items : items.slice(0, 3)).map((a, i) => (
+          <li key={`${a.text}-${a.when}-${i}`} className="flex items-center justify-between gap-3 py-3">
+            <span className="min-w-0 break-words text-sm">{a.text}</span>
+            <span className={`tag shrink-0 ${a.live ? "tag-warn" : "tag-success"}`}>{a.when}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -271,7 +259,7 @@ function TopicInsightsCard() {
               </p>
               <div className="grid gap-1.5">
                 {r.topics.map((t) => (
-                  <div key={t.name} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 text-sm">
+                  <div key={t.name} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm">
                     <span className="truncate text-[var(--ink)]" title={t.name}>{t.name}</span>
                     <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
                       {t.weak} of {t.candidates} weak
@@ -294,14 +282,14 @@ function TopicInsightsCard() {
 // background showing through, so cells stay borderless.
 function StatCard({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <div className="h-full px-[22px] py-5" style={{ background: "var(--surface)" }}>
+    <div className="flex h-full flex-col-reverse justify-end gap-2 px-4 py-5 lg:px-[22px]" style={{ background: "var(--surface)" }}>
       <p
         className="font-display text-[26px] sm:text-[32px] font-bold leading-none tracking-[-0.035em] tabular-nums"
         style={{ color: tone ?? "var(--ink)" }}
       >
         {value}
       </p>
-      <p className="text-xs mt-2" style={{ color: "var(--ink-dim)" }}>{label}</p>
+      <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{label}</p>
     </div>
   );
 }
@@ -355,12 +343,12 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
       <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--lime)" }}>
         Upload question bank
       </div>
-      <p className="text-sm leading-[1.55] mb-2" style={{ color: "#A3A29A" }}>
+      <p className="text-sm leading-[1.55] mb-2" style={{ color: "#d0ded4" }}>
         .csv, .xlsx or .json with these columns:
       </p>
       <div
         className="font-mono text-[11px] leading-[1.9] rounded-[11px] p-3.5 mb-[18px]"
-        style={{ background: "#17171A", border: "1px solid rgba(255,255,255,0.1)", color: "#D6D4CC" }}
+        style={{ background: "#193e32", border: "1px solid rgba(255,255,255,0.1)", color: "#D6D4CC" }}
       >
         Role · Round · Round Type
         <br />
@@ -397,7 +385,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
           style={
             file && !busy
               ? { background: "var(--lime)", color: "var(--ink)" }
-              : { background: "rgba(255,255,255,0.12)", color: "#7E7D74" }
+              : { background: "rgba(255,255,255,0.12)", color: "#c1d6ca" }
           }
         >
           {busy ? "Uploading…" : "Upload"}
@@ -405,7 +393,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
       </div>
       <div
         className="font-mono text-[11px] mt-3 truncate"
-        style={{ color: "#7E7D74" }}
+        style={{ color: "#c1d6ca" }}
       >
         {file ? file.name : "No file chosen"}
       </div>
@@ -692,13 +680,27 @@ function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQ
             <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
               AI assessment scores
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {scoreEntries.map(([key, value]) => (
-                <div key={key} className="rounded-lg px-3 py-2" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-                  <p className="font-display text-lg font-bold tabular-nums" style={{ color: "var(--ink)" }}>{value}/10</p>
-                  <p className="text-xs mt-0.5" style={{ color: "var(--ink-dim)" }}>{SCORE_LABELS[key]}</p>
+            <div className="ui-card grid items-center gap-6 p-5 sm:grid-cols-[auto_1fr]">
+              {invite.scores?.overall !== undefined && (
+                <div className="mx-auto grid h-28 w-28 place-items-center rounded-full"
+                  style={{ background: `conic-gradient(var(--success) ${Math.min(100,Math.max(0,invite.scores.overall * 10))}%, var(--surface-2) 0)` }}>
+                  <div className="grid h-24 w-24 place-content-center rounded-full bg-white text-center">
+                    <strong className="text-2xl tabular-nums">{invite.scores.overall}<small className="text-xs"> / 10</small></strong>
+                    <span className="text-xs">Overall</span>
+                  </div>
                 </div>
-              ))}
+              )}
+              <div className="space-y-4">
+                {scoreEntries.filter(([key]) => key !== "overall").map(([key, value]) => (
+                  <div key={key}>
+                    <div className="mb-1.5 flex justify-between gap-2 text-sm">
+                      <span>{SCORE_LABELS[key]}</span>
+                      <strong className="tabular-nums">{value}/10</strong>
+                    </div>
+                    <ScoreBar value={value} height={8} />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         ) : !invite.scoring_error && (
@@ -894,7 +896,7 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
           {search.results.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No candidates match the current filters.</p>
           ) : (
-            <div className="hidden md:block rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--border-mid)" }}>
+            <div className="hidden xl:block rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--border-mid)" }}>
               <div
                 className="grid font-mono text-[10px] uppercase tracking-[0.14em] px-[22px] py-3"
                 style={{
@@ -923,6 +925,7 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                   >
                     <div
                       role="button"
+                      aria-expanded={isOpen}
                       tabIndex={0}
                       onClick={() => setExpandedId(isOpen ? null : inv.id)}
                       onKeyDown={(e) => {
@@ -983,7 +986,7 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
           )}
 
           {search.results.length > 0 && (
-            <div className="md:hidden space-y-3">
+            <div className="xl:hidden space-y-3">
               {search.results.map((inv) => {
                 const isOpen = expandedId === inv.id;
                 return (
@@ -1191,7 +1194,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
     <ProtectedRoute>
       <AppShell enterprise>
       <div className="min-h-screen" style={{ background: "var(--page)" }}>
-        <main className={`max-w-[1120px] mx-auto px-4 sm:px-10 ${view === "overview" ? "pt-8 sm:pt-[34px]" : "pt-8"} pb-16 fade-up`}>
+        <main className={`max-w-[1320px] mx-auto px-4 lg:px-10 ${view === "overview" ? "pt-8 sm:pt-[34px]" : "pt-8"} pb-16 fade-up`}>
 
           {loading && <EnterpriseSkeleton view={view} />}
 
@@ -1214,13 +1217,14 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
               {view === "overview" && (
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-7" data-tour="ent-header">
                   <div>
-                    <div className="font-label mb-2.5">Enterprise dashboard</div>
+                    <div className="font-label mb-2.5">Hiring workspace</div>
                     <h1
                       className="font-display text-[32px] sm:text-[44px] font-bold leading-none tracking-[-0.035em]"
                       style={{ color: "var(--ink)" }}
                     >
-                      {dashboard.organization.name}
+                      Hiring overview
                     </h1>
+                    <p className="mt-2 break-words text-[var(--ink-dim)]">{dashboard.organization.name}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
@@ -1238,10 +1242,40 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                     >
                       {dashboard.organization.is_active ? "Active" : "Inactive"}
                     </span>
+                    <Link href="/enterprise/candidate" className="btn btn-primary">+ Invite candidates</Link>
                   </div>
                 </div>
               )}
 
+              {view !== "overview" && (
+                <header className="mb-6">
+                  <h1 className="font-display text-3xl font-bold sm:text-4xl">
+                    {view === "interviews" ? "Interviews" : view === "candidate" ? "Invite candidates" : "Question bank"}
+                  </h1>
+                  <p className="mt-2 text-[var(--ink-dim)]">{dashboard.organization.name}</p>
+                </header>
+              )}
+
+              {view === "overview" && (
+                <div
+                  data-tour="ent-stats"
+                  className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-[16px] mb-5"
+                  style={{ background: "var(--border-mid)", border: "1px solid var(--border-mid)" }}
+                >
+                    <StatCard label="Roles in bank" value={dashboard.question_bank.length} />
+                    <StatCard label="Questions" value={totalQuestions} />
+                    <StatCard label="Pending" value={counts.pending ?? 0} />
+                    <StatCard label="Live" value={counts.live ?? 0} tone="var(--accent)" />
+                    <StatCard label="Finished" value={counts.finished ?? 0} tone="var(--success)" />
+                </div>
+              )}
+
+              {view === "overview" && (
+                <div className="grid grid-cols-1 mb-5 gap-5 lg:grid-cols-[1.25fr_1fr]" data-tour="ent-activity">
+                  <InviteSparkline values={inviteSeries.map((w) => w.count)} />
+                  <RecentActivity items={activityItems} />
+                </div>
+              )}
               {(view === "overview" || view === "candidate") && (
                 <div
                   data-tour="ent-quota"
@@ -1262,26 +1296,6 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                 </div>
               )}
 
-              {view === "overview" && (
-                <div
-                  data-tour="ent-stats"
-                  className="grid grid-cols-2 sm:grid-cols-5 gap-px overflow-hidden rounded-[16px] mb-3.5"
-                  style={{ background: "var(--border-mid)", border: "1px solid var(--border-mid)" }}
-                >
-                    <StatCard label="Roles in bank" value={dashboard.question_bank.length} />
-                    <StatCard label="Questions" value={totalQuestions} />
-                    <StatCard label="Pending" value={counts.pending ?? 0} />
-                    <StatCard label="Live" value={counts.live ?? 0} tone="var(--accent)" />
-                    <StatCard label="Finished" value={counts.finished ?? 0} tone="var(--success)" />
-                </div>
-              )}
-
-              {view === "overview" && (
-                <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 lg:items-start" data-tour="ent-activity">
-                  <InviteSparkline values={inviteSeries.map((w) => w.count)} />
-                  <RecentActivity items={activityItems} />
-                </div>
-              )}
               {view === "overview" && <TopicInsightsCard />}
 
               {view === "candidate" && (

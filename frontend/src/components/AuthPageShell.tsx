@@ -25,72 +25,35 @@ export default function AuthPageShell({
     <div className="relative min-h-screen overflow-x-clip bg-[var(--page)]">
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-4 pt-24 sm:px-8 sm:pt-36">
-        <div className="grid min-w-0 items-start gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-[52px]">
-          <div className="order-2 min-w-0 lg:order-1">
-            <motion.span
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
-              className="mb-5 inline-flex max-w-full items-center gap-2.5 rounded-full border border-[var(--border-mid)] bg-[var(--surface)] py-[7px] pl-[11px] pr-3.5 sm:mb-6"
-            >
-              <span className="el-pulse h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--success)]" />
-              <span className="font-mono text-[10px] tracking-[0.06em] text-[var(--ink-dim)] sm:text-[11px]">
-                {eyebrow}
-              </span>
-            </motion.span>
-
-            <motion.h1
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.1 }}
-              className="font-display text-[32px] font-bold leading-[1.02] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] sm:leading-[0.92] lg:text-[64px]"
-            >
-              {title}
-            </motion.h1>
-
-            <motion.p
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="mt-4 max-w-[440px] text-[15px] leading-[1.55] text-[var(--ink-dim)] sm:mt-[22px] sm:text-[17px]"
-            >
-              {subtitle}
-            </motion.p>
-
-            <div className="mt-8 grid grid-cols-1 border-y border-[var(--border-mid)] sm:mt-10 sm:grid-cols-3">
-              {points.map((item, i) => (
-                <div
-                  key={item.value}
-                  className={`px-0 py-3.5 sm:px-5 sm:py-[18px] sm:first:pl-0 sm:last:pr-0 ${
-                    i > 0 ? "border-t border-[var(--border-mid)] sm:border-l sm:border-t-0" : ""
-                  }`}
-                >
-                  <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">
-                    {item.label}
-                  </div>
-                  <div className="font-display mt-1.5 text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)] sm:text-[16px]">
-                    {item.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {extra}
+      <section className="grid min-h-screen items-stretch bg-white pt-[70px] lg:grid-cols-[1fr_1.1fr] lg:pt-20">
+        <div className="order-2 flex min-w-0 flex-col lg:order-1">
+          <div className="flex-1 bg-[#f3f7ed] px-[9%] pt-10 lg:pt-16">
+            <span className="font-label">{eyebrow}</span>
+            <h1 className="font-display mt-5 max-w-xl text-4xl font-bold leading-[1.04] lg:text-[54px]">{title}</h1>
+            <p className="mt-4 max-w-lg text-[17px] leading-relaxed text-[var(--ink-dim)]">{subtitle}</p>
           </div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.15 }}
-            className="order-1 min-w-0 lg:order-2"
-          >
-            <div className="rounded-[20px] border border-[var(--border-mid)] bg-[var(--surface)] p-5 sm:rounded-[24px] sm:p-8">
-              {children}
-            </div>
-          </motion.div>
+          <div aria-hidden className="auth-landscape h-56 lg:h-[40vh]" />
         </div>
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="order-1 mx-auto w-full min-w-0 max-w-[510px] self-center px-5 py-10 sm:px-10 lg:order-2"
+        >
+          {children}
+        </motion.div>
       </section>
+
+      <div className="mx-auto max-w-4xl px-5 pt-10">
+        <div className="ui-card grid gap-5 p-6 sm:grid-cols-3">
+          {points.map((item) => (
+            <div key={item.label}>
+              <div className="font-label">{item.label}</div>
+              <div className="mt-1 text-base font-bold">{item.value}</div>
+            </div>
+          ))}
+        </div>
+        {extra}
+      </div>
 
       <div className="mt-16">
         <MarketingFooter />
@@ -100,10 +63,10 @@ export default function AuthPageShell({
 }
 
 export const authInputClass =
-  "w-full rounded-[12px] bg-[var(--surface-alt)] px-4 py-3 text-base text-[var(--ink)] placeholder:text-[var(--ink-faint)] sm:text-[15px]";
+  "w-full rounded-[12px] bg-[var(--surface)] px-4 py-3 text-base text-[var(--ink)] placeholder:text-[var(--ink-faint)] sm:text-[15px]";
 
 export const authInputStyle = {
   border: "1px solid var(--border-mid)",
 } as const;
 
-export const authLabelClass = "font-label mb-2 block";
+export const authLabelClass = "text-sm font-bold mb-2 block";

@@ -53,16 +53,16 @@ export default function LegalPageShell({
       </section>
 
       <section className="mx-auto max-w-[1180px] px-6 pb-8 pt-12 sm:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_260px] lg:gap-12">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
           <ScrollReveal>
             <article
-              className="rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-8 sm:p-10 [&_a]:underline [&_a]:underline-offset-4 hover:[&_a]:opacity-70 [&_h2]:font-display [&_h2]:border-t [&_h2]:border-[var(--border-mid)] [&_h2]:pb-0 [&_h2]:pt-7 [&_h2]:text-[19px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-[var(--ink)] [&_h2:first-of-type]:border-t-0 [&_h2:first-of-type]:pt-0 [&_p]:text-[15px] [&_p]:leading-[1.65] [&_p]:text-[var(--ink-dim)] [&_strong]:font-semibold [&_strong]:text-[var(--ink)] [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5 [&_ul]:text-[15px] [&_ul]:leading-[1.65] [&_ul]:text-[var(--ink-dim)] space-y-4"
+              className="rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-8 sm:p-10 [&_a]:underline [&_a]:underline-offset-4 hover:[&_a]:opacity-70 [&_h2]:font-display [&_h2]:border-t [&_h2]:border-[var(--border-mid)] [&_h2]:pb-0 [&_h2]:pt-7 [&_h2]:text-[19px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-[var(--ink)] [&_h2:first-of-type]:border-t-0 [&_h2:first-of-type]:pt-0 [&_p]:text-base [&_p]:leading-[1.65] [&_p]:text-[var(--ink-dim)] [&_strong]:font-semibold [&_strong]:text-[var(--ink)] [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5 [&_ul]:text-base [&_ul]:leading-[1.65] [&_ul]:text-[var(--ink-dim)] space-y-4"
             >
               {children}
             </article>
           </ScrollReveal>
 
-          <aside className="lg:sticky lg:top-28 lg:self-start">
+          <aside className="lg:order-first lg:sticky lg:top-28 lg:self-start">
             <ScrollReveal delay={0.08}>
               <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6">
                 <p className="font-label mb-4">All policies</p>
@@ -107,7 +107,7 @@ export default function LegalPageShell({
               <h2 className="font-display text-[28px] font-bold leading-[1.04] tracking-[-0.032em] text-[var(--hero-text)] sm:text-[34px]">
                 Need help with billing or your account?
               </h2>
-              <p className="mt-3 text-[15px] leading-[1.6] text-[#A3A29A]">
+              <p className="mt-3 text-base leading-[1.6] text-[#A3A29A]">
                 Email us and we&apos;ll get back to you within a working day.
               </p>
               <a

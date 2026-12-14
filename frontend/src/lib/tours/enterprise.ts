@@ -49,7 +49,7 @@ export const enterpriseTour: TourDef = {
       target: "ent-activity",
       placement: "top",
       title: "Recent activity",
-      body: "Invites sent per week and the latest candidate events, such as interviews started and finished.",
+      body: "Compare weekly invites and see the three most recent events. Use View all to expand the activity list.",
     },
     {
       id: "topics",

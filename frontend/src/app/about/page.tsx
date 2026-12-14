@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import Link from "next/link";
 import MarketingNav from "@/components/MarketingNav";
 import MarketingFooter from "@/components/MarketingFooter";
@@ -50,30 +49,12 @@ export default function About() {
     <div className="relative min-h-screen bg-[var(--page)]">
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-32 sm:px-8 sm:pt-36">
-        <div className="mb-6 inline-flex items-center rounded-full border border-[var(--border-mid)] bg-[var(--surface)] px-3.5 py-[7px] font-mono text-[11px] uppercase tracking-[0.06em] text-[var(--ink)]">
-          About EvaluLabs
-        </div>
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-[52px]">
-          <motion.h1
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="font-display text-[42px] font-bold leading-[0.94] tracking-[-0.035em] text-[var(--ink)] sm:text-[68px]"
-          >
-            Interview prep built on <em className="font-accent">proof</em>, not guesswork.
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1 }}
-            className="mt-2 text-base leading-[1.6] text-[var(--ink-dim)]"
-          >
-            Most prep platforms guess at what a company might ask. We don&apos;t. Our question
-            bank is curated by people who actually work there, or who were interviewed
-            there recently — every one verified with a work email or an offer letter. Then
-            our AI interviewer puts you through the same pressure as the real room.
-          </motion.p>
+      <section className="trail-hero">
+        <div className="site-width">
+          <div className="font-label">About EvaluLabs</div>
+          <h1>Real questions.<br /><em className="font-accent">Better practice.</em></h1>
+          <p>Practise questions shared by people who worked at the company or interviewed there. Each contributor verifies their experience with a work email or offer letter.</p>
+          <Link href="/practice" className="btn btn-primary mt-7">Explore practice</Link>
         </div>
       </section>
 
@@ -85,7 +66,7 @@ export default function About() {
                 <p className="font-display text-5xl font-bold leading-none tracking-[-0.04em]">{s.value}</p>
                 <p
                   className={`mt-2 text-sm leading-relaxed ${
-                    i === 2 ? "text-[#A3A29A]" : i === 1 ? "text-[#3C4118]" : "text-[var(--ink-dim)]"
+                    i === 2 ? "text-[#d0ded4]" : i === 1 ? "text-[#3C4118]" : "text-[var(--ink-dim)]"
                   }`}
                 >
                   {s.label}
@@ -142,7 +123,7 @@ export default function About() {
                 <h3 className="mb-2 mt-auto text-base font-semibold">{s.title}</h3>
                 <p
                   className={`text-[13px] leading-[1.55] ${
-                    i === 3 ? "text-[#A3A29A]" : i === 2 ? "text-[#3C4118]" : "text-[var(--ink-dim)]"
+                    i === 3 ? "text-[#d0ded4]" : i === 2 ? "text-[#3C4118]" : "text-[var(--ink-dim)]"
                   }`}
                 >
                   {s.body}
@@ -208,7 +189,7 @@ export default function About() {
               <h2 className="font-display text-[32px] font-bold leading-[1.02] tracking-[-0.032em] text-[var(--hero-text)] sm:text-[42px]">
                 Our story is still being written.
               </h2>
-              <p className="mt-4 text-[15px] leading-[1.6] text-[#A3A29A]">
+              <p className="mt-4 text-[15px] leading-[1.6] text-[#d0ded4]">
                 We&apos;re an early-stage team building EvaluLabs one interview at a time.
                 If you have feedback or want to work with us, we&apos;d genuinely love to hear from you.
               </p>

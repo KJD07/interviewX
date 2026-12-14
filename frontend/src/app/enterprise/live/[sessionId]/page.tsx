@@ -164,7 +164,7 @@ export default function LiveCameraViewPage() {
     <ProtectedRoute>
       <AppShell enterprise>
         <div className="min-h-screen" style={{ background: "var(--page)" }}>
-          <main className="max-w-3xl mx-auto px-6 py-10 fade-up">
+          <main className="max-w-5xl mx-auto px-4 md:px-8 py-10 fade-up">
             <Link
               href="/enterprise/interviews"
               className="inline-flex items-center gap-1 text-xs font-medium mb-4 hover:opacity-70"
@@ -175,7 +175,7 @@ export default function LiveCameraViewPage() {
             <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
               Enterprise · Live candidate view
             </p>
-            <h1 className="font-display text-2xl font-bold mb-6" style={{ color: "var(--ink)" }}>
+            <h1 className="font-display text-3xl font-bold mb-6" style={{ color: "var(--ink)" }}>
               Session #{sessionId}
             </h1>
 
@@ -183,7 +183,7 @@ export default function LiveCameraViewPage() {
               className="rounded-3xl overflow-hidden shadow-[0_8px_32px_rgba(28,26,22,0.06)]"
               style={{ border: "1px solid var(--border)", background: "var(--surface)" }}
             >
-              <div className="relative aspect-video" style={{ background: "#111" }}>
+              <div className="relative aspect-video" style={{ background: "var(--hero-bg)" }}>
                 {/* No audio track is ever published (the candidate's camera
                     capture is video-only), so muting costs nothing and is
                     required for autoplay to reliably start on mobile

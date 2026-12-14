@@ -29,17 +29,12 @@ export default function ForgotPasswordPage() {
 
   return (
     <main
-      className="min-h-screen flex items-center justify-center px-4"
-      style={{ background: "var(--page)" }}
+      className="auth-landscape min-h-screen flex items-center justify-center px-4"
     >
-      <div className="w-full max-w-sm fade-up">
-        <div className="mb-10">
-          <span
-            className="text-2xl font-bold tracking-tight cursor-blink"
-            style={{ color: "var(--ink)" }}
-          >
-            EvaluLabs
-          </span>
+      <div className="auth-card w-full max-w-md fade-up">
+        <div className="mb-7">
+          <div className="font-label mb-2">EvaluLabs</div>
+          <h1 className="mb-3 text-3xl font-bold tracking-tight">Forgot your password?</h1>
           <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>
             Enter your email and we&apos;ll send you a code to reset your password.
           </p>
@@ -61,7 +56,7 @@ export default function ForgotPasswordPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded px-3.5 py-2.5 text-sm"
+              className="ui-input"
               style={{
                 background: "var(--surface)",
                 border: "1px solid var(--border-mid)",
@@ -87,7 +82,7 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-full py-2.5 text-sm font-semibold transition-opacity disabled:opacity-50"
+            className="w-full rounded-xl py-3 text-sm font-semibold transition-opacity disabled:opacity-50"
             style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
           >
             {submitting ? "Sending…" : "Send reset code"}

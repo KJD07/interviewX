@@ -19,7 +19,7 @@ function scoreTone(score: number) {
 function Chip({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
     <span
-      className="rounded-full px-2.5 py-0.5 text-xs"
+      className="rounded-xl px-2.5 py-0.5 text-xs"
       style={
         muted
           ? { border: "1px dashed var(--border-mid)", color: "var(--ink-faint)" }
@@ -156,7 +156,7 @@ function TalentSearch() {
     <>
       <div className="mb-7">
         <div className="font-label mb-2.5">Talent search</div>
-        <h1 className="font-display text-[32px] sm:text-[44px] font-bold leading-none tracking-[-0.035em]" style={{ color: "var(--ink)" }}>
+        <h1 className="font-display text-[30px] sm:text-[36px] font-bold leading-none tracking-[-0.035em]" style={{ color: "var(--ink)" }}>
           Find candidates
         </h1>
         <p className="mt-3 max-w-[620px] text-sm" style={{ color: "var(--ink-dim)" }}>
@@ -165,100 +165,102 @@ function TalentSearch() {
         </p>
       </div>
 
-      <div className="rounded-[16px] p-4 sm:p-[22px]" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }} data-tour="ent-talent">
-        <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-title">
-          Job title <span style={{ color: "var(--ink-faint)", fontWeight: 400 }}>(optional)</span>
-        </label>
-        <input
-          id="talent-title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Backend Engineer"
-          maxLength={200}
-          className="w-full rounded-lg border px-3 py-2 text-sm sm:max-w-md"
-          style={field}
-        />
-        <label className="mt-4 block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-jd">
-          Job description
-        </label>
-        <textarea
-          id="talent-jd"
-          value={jd}
-          onChange={(e) => setJd(e.target.value)}
-          rows={10}
-          maxLength={20000}
-          placeholder="Paste the full JD, including responsibilities and requirements…"
-          className="w-full rounded-lg border px-3 py-2 text-sm leading-relaxed"
-          style={field}
-        />
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button
-            onClick={search}
-            disabled={busy || jd.trim().length < 50}
-            className="rounded-full px-5 py-2 text-sm font-semibold transition-opacity disabled:opacity-40"
-            style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
-          >
-            {busy ? "Finding candidates…" : "Find top candidates"}
-          </button>
-          {jd.trim().length > 0 && jd.trim().length < 50 && (
-            <span className="text-xs" style={{ color: "var(--ink-faint)" }}>Paste a little more of the JD.</span>
-          )}
-        </div>
-        {error && <p className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
-      </div>
-
-      {!result && (
-        <section className="mt-8" aria-live="polite">
-          <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
-            Suggested profiles
-          </h2>
-          {suggestionsError ? (
-            <p className="mt-2 text-sm" style={{ color: "var(--danger)" }}>{suggestionsError}</p>
-          ) : suggestions === null ? (
-            <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>Loading suggested profiles…</p>
-          ) : suggestions.length === 0 ? (
-            <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>No suggested profiles yet.</p>
-          ) : (
-            <>
-              <p className="mb-3 mt-1 text-sm" style={{ color: "var(--ink-dim)" }}>
-                Candidates with detailed profiles who are visible to recruiters.
-              </p>
-              <ul className="grid gap-3 md:grid-cols-2">
-                {suggestions.map((candidate) => <CandidateCard key={candidate.id} c={candidate} />)}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
-      {result && (
-        <section className="mt-8" aria-live="polite">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
-              {result.results.length > 0 ? `Top ${result.results.length} candidates` : "No matching candidates yet"}
-            </h2>
-            <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
-              {result.matched_count} of {result.pool_size} visible candidates match at least one skill
-            </span>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+        <div className="rounded-[16px] p-4 sm:p-[22px]" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }} data-tour="ent-talent">
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-title">
+            Job title <span style={{ color: "var(--ink-faint)", fontWeight: 400 }}>(optional)</span>
+          </label>
+          <input
+            id="talent-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Backend Engineer"
+            maxLength={200}
+            className="w-full rounded-lg border px-3 py-2 text-sm sm:max-w-md"
+            style={field}
+          />
+          <label className="mt-4 block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-jd">
+            Job description
+          </label>
+          <textarea
+            id="talent-jd"
+            value={jd}
+            onChange={(e) => setJd(e.target.value)}
+            rows={10}
+            maxLength={20000}
+            placeholder="Paste the full JD, including responsibilities and requirements…"
+            className="w-full rounded-lg border px-3 py-2 text-sm leading-relaxed"
+            style={field}
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button
+              onClick={search}
+              disabled={busy || jd.trim().length < 50}
+              className="rounded-xl px-5 py-2 text-sm font-semibold transition-opacity disabled:opacity-40"
+              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              {busy ? "Finding candidates…" : "Find top candidates"}
+            </button>
+            {jd.trim().length > 0 && jd.trim().length < 50 && (
+              <span className="text-xs" style={{ color: "var(--ink-faint)" }}>Paste a little more of the JD.</span>
+            )}
           </div>
-          {result.required_skills.length > 0 && (
-            <div className="mb-4 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs" style={{ color: "var(--ink-faint)" }}>Skills we matched on:</span>
-              {result.required_skills.map((s) => <Chip key={s}>{s}</Chip>)}
+          {error && <p className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
+        </div>
+
+        {!result && (
+          <section className="min-w-0" aria-live="polite">
+            <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
+              Suggested profiles
+            </h2>
+            {suggestionsError ? (
+              <p className="mt-2 text-sm" style={{ color: "var(--danger)" }}>{suggestionsError}</p>
+            ) : suggestions === null ? (
+              <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>Loading suggested profiles…</p>
+            ) : suggestions.length === 0 ? (
+              <p className="mt-2 text-sm" style={{ color: "var(--ink-dim)" }}>No suggested profiles yet.</p>
+            ) : (
+              <>
+                <p className="mb-3 mt-1 text-sm" style={{ color: "var(--ink-dim)" }}>
+                  Candidates with detailed profiles who are visible to recruiters.
+                </p>
+                <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
+                  {suggestions.map((candidate) => <CandidateCard key={candidate.id} c={candidate} />)}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
+
+        {result && (
+          <section className="min-w-0" aria-live="polite">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
+                {result.results.length > 0 ? `Top ${result.results.length} candidates` : "No matching candidates yet"}
+              </h2>
+              <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
+                {result.matched_count} of {result.pool_size} visible candidates match at least one skill
+              </span>
             </div>
-          )}
-          {result.results.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
-              None of the candidates open to recruiters list these skills yet. Try a broader JD, or check back as more
-              candidates join.
-            </p>
-          ) : (
-            <ol className="flex flex-col gap-3">
-              {result.results.map((c, i) => <CandidateCard key={c.id} c={c} rank={i + 1} />)}
-            </ol>
-          )}
-        </section>
-      )}
+            {result.required_skills.length > 0 && (
+              <div className="mb-4 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs" style={{ color: "var(--ink-faint)" }}>Skills we matched on:</span>
+                {result.required_skills.map((s) => <Chip key={s}>{s}</Chip>)}
+              </div>
+            )}
+            {result.results.length === 0 ? (
+              <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+                None of the candidates open to recruiters list these skills yet. Try a broader JD, or check back as more
+                candidates join.
+              </p>
+            ) : (
+              <ol className="flex flex-col gap-3">
+                {result.results.map((c, i) => <CandidateCard key={c.id} c={c} rank={i + 1} />)}
+              </ol>
+            )}
+          </section>
+        )}
+      </div>
     </>
   );
 }
@@ -268,7 +270,7 @@ export default function EnterpriseTalentPage() {
     <ProtectedRoute>
       <AppShell enterprise>
         <div className="min-h-screen" style={{ background: "var(--page)" }}>
-          <main className="mx-auto max-w-[1120px] px-4 pb-16 pt-8 sm:px-10 fade-up">
+          <main className="mx-auto max-w-[1320px] px-4 pb-16 pt-8 sm:px-10 fade-up">
             <TalentSearch />
           </main>
         </div>

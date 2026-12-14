@@ -207,7 +207,7 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
           </>
         ) : (
           <div
-            className="rounded-2xl px-4 py-3 text-sm leading-relaxed"
+            className="rounded-[18px] px-5 py-4 text-base leading-relaxed break-words"
             style={
               isUser
                 ? {
@@ -1524,8 +1524,8 @@ export default function InterviewPage() {
 
         {/* ── Header ── */}
         <header
-          className="flex items-center justify-between px-5 py-3.5 shrink-0 border-b gap-2"
-          style={{ borderColor: "var(--surface)" }}
+          className="flex flex-wrap items-center justify-between bg-white px-4 py-3 shrink-0 border-b gap-2 sm:px-6"
+          style={{ borderColor: "var(--border)" }}
         >
           <div className="flex items-center gap-3 flex-wrap">
             <span className="flex items-center gap-2 text-base font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
@@ -1681,7 +1681,7 @@ export default function InterviewPage() {
         )}
 
         {/* ── Message thread ── */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 space-y-5">
+        <div className="flex-1 overflow-y-auto px-4 py-6 space-y-5 sm:px-[max(24px,calc((100%_-_980px)/2))]">
           {messages.length === 0 && !session && (
             <div className="flex justify-start mt-2">
               <div
@@ -1728,8 +1728,8 @@ export default function InterviewPage() {
 
         {/* ── Input bar ── */}
         <div
-          className="px-4 py-3 shrink-0 border-t max-h-[72vh] overflow-y-auto"
-          style={{ borderColor: "var(--surface)" }}
+          className="bg-white px-4 py-4 shrink-0 border-t max-h-[72vh] overflow-y-auto sm:px-6"
+          style={{ borderColor: "var(--border)" }}
         >
           {/* The workspace sits ABOVE the reply box rather than replacing it —
               a candidate has to be able to ask clarifying questions while
@@ -1807,7 +1807,7 @@ export default function InterviewPage() {
           ) : (
             <>
               <div
-                className={`flex items-end gap-3 rounded-xl px-4 py-3 ${openWorkspace ? "mt-3" : ""}`}
+                className={`mx-auto max-w-5xl flex items-end gap-3 rounded-2xl px-4 py-3 focus-within:ring-2 focus-within:ring-emerald-700 ${openWorkspace ? "mt-3" : ""}`}
                 style={{
                   background: "var(--surface)",
                   border: "1px solid var(--border-mid)",
@@ -1832,7 +1832,7 @@ export default function InterviewPage() {
                       : "Type your answer… (Enter to send, Shift+Enter for newline)"
                   }
                   disabled={sending || aiTyping || timeUp}
-                  className="flex-1 resize-none bg-transparent text-sm leading-relaxed disabled:opacity-50"
+                  className="min-w-0 flex-1 resize-none bg-transparent text-base leading-relaxed disabled:opacity-50"
                   style={{
                     color: "var(--ink)",
                     outline: "none",
@@ -1844,7 +1844,7 @@ export default function InterviewPage() {
                 <button
                   onClick={() => handleSend()}
                   disabled={!input.trim() || sending || aiTyping || timeUp}
-                  className="shrink-0 rounded-full px-3.5 py-2 text-sm font-semibold transition-opacity disabled:opacity-30"
+                  className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-opacity disabled:opacity-30"
                   style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
                 >
                   {sending ? (

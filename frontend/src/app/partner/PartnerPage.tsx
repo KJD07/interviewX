@@ -91,9 +91,9 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
             Partnership program
           </div>
           <h1 className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] sm:text-[52px]">
-            Become a partner.
+            Refer people to EvaluLabs.
           </h1>
-          <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#A3A29A]">
+          <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#d0ded4]">
             Request access to refer organizations and practice candidates. After approval you
             get a referral link and code for Enterprise and Practice, plus commission on
             attributed enterprise revenue.
@@ -115,13 +115,13 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div
-              className="rounded-xl border px-4 py-3 text-[13px] text-[#A3A29A]"
+              className="rounded-xl border px-4 py-3 text-[13px] text-[#d0ded4]"
               style={{ borderColor: "rgba(255,255,255,0.12)", background: "#17171A" }}
             >
               Email <strong className="text-[var(--hero-text)]">{user?.email}</strong>
             </div>
             <label className="block">
-              <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
+              <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#d0ded4]">
                 Contact number
               </span>
               <input
@@ -142,7 +142,7 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
             >
               {submitting ? "Submitting…" : "Request access →"}
             </button>
-            <p className="text-xs text-[#A3A29A]">
+            <p className="text-xs text-[#d0ded4]">
               One request per account. Your referral code and dashboard unlock after admin approval.
             </p>
           </form>
@@ -270,7 +270,7 @@ function PartnerDashboardContent() {
 
   return (
     <AppShell partner>
-      <main className="p-4 sm:p-8 max-w-[1100px] fade-up">
+      <main className="mx-auto p-4 sm:p-8 max-w-[1320px] fade-up">
         {data && (
           <>
             <div className="mb-8">

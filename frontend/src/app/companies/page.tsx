@@ -90,7 +90,7 @@ function ListCard({
     <button
       onClick={onClick}
       disabled={disabled}
-      className="company-row w-full text-left px-4 py-4 sm:px-[22px] flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 disabled:opacity-40 border-b last:border-b-0"
+      className="company-row ui-card w-full p-5 text-left flex flex-col items-stretch justify-between gap-5 disabled:opacity-40"
       style={{
         background: "var(--surface)",
         borderColor: "var(--border)",
@@ -99,8 +99,8 @@ function ListCard({
       <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
         {avatarLabel && (
           <span
-            className="company-avatar w-[38px] h-[38px] rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
-            style={{ background: "var(--page)", border: "1px solid var(--border)", color: "var(--ink)" }}
+            className="company-avatar w-11 h-11 rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
+            style={{ background: "var(--success-bg)", color: "var(--olive)" }}
           >
             {avatarLabel}
           </span>
@@ -401,7 +401,7 @@ export default function CompaniesPage() {
                 />
               ) : (
                 <>
-                  <div className="ui-card overflow-hidden">
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {companySearch.results.map((c) => (
                       <ListCard
                         key={c.id}
@@ -437,7 +437,7 @@ export default function CompaniesPage() {
               {view.company.roles.length === 0 ? (
                 <EmptyState compact title="No roles yet" body="No roles available for this company yet." />
               ) : (
-                <div className="ui-card overflow-hidden">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                   {view.company.roles.map((role) => (
                     <ListCard
                       key={role.id}

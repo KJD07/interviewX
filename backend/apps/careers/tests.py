@@ -302,29 +302,9 @@ class DescriptionCleaningTests(TestCase):
         self.assertEqual(feeds._clean_description(raw), "Line one\nUse <Go>\n- x")
 
 
+@override_settings(JOB_MAX_AGE_DAYS=60)
 class CompanyBoardTests(TestCase):
     """Greenhouse / Lever / Ashby boards: parsing, closed-role removal, auto-deactivation."""
-
-    GH = {"jobs": [
-        {"id": 1, "title": "Senior Backend Engineer", "absolute_url": "https://gh.test/1",
-         "location": {"name": "Bengaluru, India"}, "first_published": "2026-10-20T10:00:00Z", "company_name": "Acme"},
-        {"id": 2, "title": "Software Engineering Intern", "absolute_url": "https://gh.test/2",
-         "location": {"name": "Remote - India"}, "updated_at": "2026-10-21T10:00:00Z"},
-    ]}
-    LEVER = [{"id": "abc", "text": "Data Analyst", "hostedUrl": "https://lever.test/abc", "createdAt": 1792000000000,
-              "workplaceType": "hybrid", "categories": {"location": "Pune", "team": "Data", "commitment": "Full-time"},
-              "descriptionPlain": "Need SQL, Python and Tableau. 2+ years of experience.", "lists": []}]
-    ASHBY = {"jobs": [{"id": "z1", "title": "Frontend Engineer", "jobUrl": "https://ashby.test/z1", "isListed": True,
-                       "location": "Remote", "isRemote": True, "workplaceType": "Remote",
-                       "publishedAt": "2026-10-19T00:00:00Z", "descriptionPlain": "React and TypeScript."}]}
-
-    SR = {"totalFound": 2, "content": [
-        {"id": "601", "name": "Delivery Operations Manager", "company": {"identifier": "SWIGGY"},
-         "releasedDate": "2026-10-22T06:00:00Z", "location": {"city": "Bengaluru", "country": "in", "hybrid": True},
-         "function": {"label": "Operations"}, "typeOfEmployment": {"label": "Full-time"}},
-        {"id": "602", "name": "Legacy Role", "company": {"identifier": "SWIGGY"},
-         "releasedDate": "2026-01-01T00:00:00Z", "location": {"city": "Pune", "country": "in"}},
-    ]}
 
     def setUp(self):
         self.gh = JobBoard.objects.create(ats="greenhouse", token="acme", company="Acme")
@@ -332,12 +312,51 @@ class CompanyBoardTests(TestCase):
         self.ab = JobBoard.objects.create(ats="ashby", token="gamma", company="Gamma")
         self.sr = JobBoard.objects.create(ats="smartrecruiters", token="Swiggy", company="Swiggy")
 
+        # Keep the ingestion fixtures on the intended side of the retention cutoff.
+        now = timezone.now()
+        recent = now - timedelta(days=1)
+        expired = now - timedelta(days=61)
+        self.gh_payload = {"jobs": [
+            {"id": 1, "title": "Senior Backend Engineer", "absolute_url": "https://gh.test/1",
+             "location": {"name": "Bengaluru, India"}, "first_published": recent.isoformat(), "company_name": "Acme"},
+            {"id": 2, "title": "Software Engineering Intern", "absolute_url": "https://gh.test/2",
+             "location": {"name": "Remote - India"}, "updated_at": recent.isoformat()},
+        ]}
+        self.lever_payload = [{
+            "id": "abc",
+            "text": "Data Analyst",
+            "hostedUrl": "https://lever.test/abc",
+            "createdAt": int(recent.timestamp() * 1000),
+            "workplaceType": "hybrid",
+            "categories": {"location": "Pune", "team": "Data", "commitment": "Full-time"},
+            "descriptionPlain": "Need SQL, Python and Tableau. 2+ years of experience.",
+            "lists": [],
+        }]
+        self.ashby_payload = {"jobs": [{
+            "id": "z1",
+            "title": "Frontend Engineer",
+            "jobUrl": "https://ashby.test/z1",
+            "isListed": True,
+            "location": "Remote",
+            "isRemote": True,
+            "workplaceType": "Remote",
+            "publishedAt": recent.isoformat(),
+            "descriptionPlain": "React and TypeScript.",
+        }]}
+        self.sr_payload = {"totalFound": 2, "content": [
+            {"id": "601", "name": "Delivery Operations Manager", "company": {"identifier": "SWIGGY"},
+             "releasedDate": recent.isoformat(), "location": {"city": "Bengaluru", "country": "in", "hybrid": True},
+             "function": {"label": "Operations"}, "typeOfEmployment": {"label": "Full-time"}},
+            {"id": "602", "name": "Legacy Role", "company": {"identifier": "SWIGGY"},
+             "releasedDate": expired.isoformat(), "location": {"city": "Pune", "country": "in"}},
+        ]}
+
     def _client(self, gh=None):
         client = mock.Mock()
-        payloads = {"greenhouse": gh or self.GH, "lever": self.LEVER, "ashby": self.ASHBY}
+        payloads = {"greenhouse": gh or self.gh_payload, "lever": self.lever_payload, "ashby": self.ashby_payload}
         client.get.side_effect = lambda url, **kw: _resp(next(v for k, v in (
             ("boards-api.greenhouse.io", payloads["greenhouse"]), ("api.lever.co", payloads["lever"]),
-            ("api.ashbyhq.com", payloads["ashby"]), ("api.smartrecruiters.com", self.SR)) if k in url))
+            ("api.ashbyhq.com", payloads["ashby"]), ("api.smartrecruiters.com", self.sr_payload)) if k in url))
         return client
 
     def _sweep(self, client):
@@ -364,7 +383,7 @@ class CompanyBoardTests(TestCase):
         user = User.objects.create_user(username="s", email="s@ex.com", password="pw12345!")
         job = Job.objects.get(external_id="acme:2")
         SavedJob.objects.create(user=user, job=job, **SavedJob.snapshot_of(job))
-        self._sweep(self._client(gh={"jobs": self.GH["jobs"][:1]}))  # company closed job 2
+        self._sweep(self._client(gh={"jobs": self.gh_payload["jobs"][:1]}))  # company closed job 2
         self.assertFalse(Job.objects.filter(external_id="acme:2").exists())
         saved = SavedJob.objects.get()
         self.assertIsNone(saved.job)
@@ -379,7 +398,7 @@ class CompanyBoardTests(TestCase):
 
     def test_smartrecruiters_india_roles_and_lazy_description(self):
         self._sweep(self._client())
-        job = Job.objects.get(source="smartrecruiters")  # the January posting is past JOB_MAX_AGE_DAYS
+        job = Job.objects.get(source="smartrecruiters")  # the expired posting was filtered out
         self.assertEqual((job.location, job.work_mode, job.in_india, job.company),
                          ("Bengaluru, India", "hybrid", True, "Swiggy"))
         self.assertEqual(job.url, "https://jobs.smartrecruiters.com/SWIGGY/601")
