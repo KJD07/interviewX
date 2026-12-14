@@ -83,6 +83,33 @@ function PlanCard({
   );
 }
 
+// Each enterprise page renders its own AppShell, so the sidebar remounts on
+// every tab change. The org's candidate quota is kept here, outside React, so
+// it is fetched once per page load and refetched only when a page reports a
+// change ("enterprise-quota-changed"). Keyed by user so a different sign-in
+// never sees the previous org's numbers.
+type OrgQuota = { used: number; total: number };
+let cachedOrgQuota: { userId: number; quota: OrgQuota } | null = null;
+let orgQuotaRequest: { userId: number; promise: Promise<OrgQuota | null> } | null = null;
+
+function loadOrgQuota(userId: number, force = false): Promise<OrgQuota | null> {
+  if (!force && cachedOrgQuota?.userId === userId) return Promise.resolve(cachedOrgQuota.quota);
+  if (!force && orgQuotaRequest?.userId === userId) return orgQuotaRequest.promise;
+  const promise: Promise<OrgQuota | null> = organizations
+    .dashboard()
+    .then((d) => {
+      const quota = { used: d.organization.candidates_used, total: d.organization.candidate_quota };
+      cachedOrgQuota = { userId, quota };
+      return quota;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (orgQuotaRequest?.promise === promise) orgQuotaRequest = null;
+    });
+  orgQuotaRequest = { userId, promise };
+  return promise;
+}
+
 type SidebarProps = {
   enterprise?: boolean;
   partner?: boolean;
@@ -101,31 +128,27 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
   const applicationTab = useSearchParams().get("tab") === "applications";
   const plan = planOf(user?.subscription_plan);
   const bonusInterviews = user?.bonus_interviews ?? 0;
-  const [orgQuota, setOrgQuota] = useState<{ used: number; total: number } | null>(null);
-
-  const refreshOrgQuota = () => {
-    organizations
-      .dashboard()
-      .then((d) =>
-        setOrgQuota({
-          used: d.organization.candidates_used,
-          total: d.organization.candidate_quota,
-        })
-      )
-      .catch(() => setOrgQuota({ used: 0, total: 0 }));
-  };
+  const userId = user?.id;
+  // Start from the cached quota so a tab change shows it at once, no refetch.
+  const [orgQuota, setOrgQuota] = useState<OrgQuota | null>(() =>
+    cachedOrgQuota && cachedOrgQuota.userId === userId ? cachedOrgQuota.quota : null
+  );
 
   useEffect(() => {
-    if (!enterprise) return;
-    refreshOrgQuota();
-  }, [enterprise]);
-
-  useEffect(() => {
-    if (!enterprise) return;
-    const onQuotaChanged = () => refreshOrgQuota();
+    if (!enterprise || userId == null) return;
+    let active = true;
+    const refresh = (force: boolean) =>
+      loadOrgQuota(userId, force).then((quota) => {
+        if (active && quota) setOrgQuota(quota);
+      });
+    refresh(false);
+    const onQuotaChanged = () => refresh(true);
     window.addEventListener("enterprise-quota-changed", onQuotaChanged);
-    return () => window.removeEventListener("enterprise-quota-changed", onQuotaChanged);
-  }, [enterprise]);
+    return () => {
+      active = false;
+      window.removeEventListener("enterprise-quota-changed", onQuotaChanged);
+    };
+  }, [enterprise, userId]);
 
   useEffect(() => {
     const previous = document.body.style.overflow;
