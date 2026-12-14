@@ -63,7 +63,6 @@
   .gaps { margin-top: 26px; display: grid; gap: 12px; }
   .gaps small { font: 700 19px/1 var(--font); color: var(--muted); }
   .ovr { align-self: start; padding: 48px 20px; }
-  .flags { margin-top: 18px; display: flex; gap: 12px; align-items: center; font-size: 22px; color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -151,8 +150,7 @@ dev@example.com</div></div>
               <div><span>Problem solving</span><span class="bar"><i data-v="0.9"></i></span><span class="num">9</span></div>
             </div>
             <div class="quote" id="quote"><small>Excerpts from candidate answers</small><p>&ldquo;I&rsquo;d keep the counter in Redis so every server sees the same limit, and return 429 with a Retry-After header.&rdquo;</p></div>
-            <p class="flags" id="flags"><span class="pill" style="--tone: var(--mint)">No proctoring flags</span>Full transcript attached</p>
-            <div class="gaps" id="gaps"><small>Areas to improve</small><div class="chips"><span class="chip" style="--tone: var(--t-sun)">Caching the result</span><span class="chip" style="--tone: var(--t-sun)">Load testing</span><span class="chip" style="--tone: var(--t-sun)">Naming trade-offs</span></div></div>
+            <div class="gaps" id="gaps"><small>By topic, weakest first</small><div class="chips"><span class="chip" style="--tone: var(--t-sun)">Caching <b>6</b></span><span class="chip" style="--tone: var(--t-lime)">Rate limiting <b>8</b></span><span class="chip" style="--tone: var(--t-lime)">Redis <b>9</b></span></div></div>
           </div>
         </div>
       </section>
@@ -162,7 +160,7 @@ dev@example.com</div></div>
   <div class="csv" id="csv">questionbank.csv</div>
   <div class="live" id="live"><div class="cam"><span class="head"></span></div><p><span class="dot-live" id="livedot"></span>Live now, Dev S.</p></div>
   <div class="sticker" id="sent" style="--tone: var(--sky); left: 1360px; top: 760px">4 invites sent</div>
-  <div class="sticker" id="onsite" style="--tone: var(--lime); left: 500px; top: 720px">Onsite invite sent</div>
+  <div class="sticker" id="onsite" style="--tone: var(--lime); left: 500px; top: 720px">Ready for the next round</div>
   <div class="cursor" id="cur"><svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="white" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" style="color: oklch(28% 0.038 176)"/></svg></div>
 
   <div class="caption" id="cap"><span class="n" id="capn">1</span><span id="capt">Upload the bank</span></div>
@@ -270,7 +268,6 @@ function seek(t) {
   ring($("ring"), t, 22.7, 1.3, 0.8); count($("ringn"), t, 22.7, 1.3, 8);
   $$("#rub i").forEach((b, i) => fill(b, t, 23.0 + i * 0.25, 0.9, +b.dataset.v));
   rise($("quote"), t, 24.2, 0.6, 30);
-  rise($("flags"), t, 24.8, 0.5, 20);
   rise($("gaps"), t, 25.2, 0.5, 20);
   $$(".chip", $("gaps")).forEach((c, i) => pop(c, t, 25.4 + i * 0.12, 0.4));
   const onsite = $("onsite");
