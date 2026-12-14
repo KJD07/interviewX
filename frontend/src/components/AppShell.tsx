@@ -53,12 +53,7 @@ export default function AppShell({
             <Link href="/" className="font-bold tracking-tight md:hidden">EvaluLabs</Link>
             <span className="hidden font-bold md:inline">{partner ? "Partner workspace" : enterprise ? "Hiring workspace" : "Candidate portal"}</span>
           </div>
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="truncate text-sm">{user?.username}</span>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--success-bg)] font-bold text-[var(--olive)]" aria-hidden>
-              {user?.username?.charAt(0).toUpperCase()}
-            </span>
-          </div>
+          {/* The signed-in user is shown once, at the bottom of the sidebar. */}
         </header>
 
         {children}
