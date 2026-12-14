@@ -148,7 +148,8 @@ const POVS = [
     tab: "From the desk",
     who: "Hiring manager",
     body: "The workspace you run: the bank, the invites, who is live, and the scored report when the round ends.",
-    src: "/enterprise/Evalulabs3.mp4",
+    src: "/enterprise/desk.mp4",
+    poster: "/enterprise/desk.jpg",
     tone: "lime",
   },
   {
@@ -156,8 +157,8 @@ const POVS = [
     tab: "From the seat",
     who: "Candidate",
     body: "What they open: the email, consent, a spoken answer, the code editor, and the proctoring flags.",
-    src: "/enterprise/candidate.mp4",
-    poster: "/enterprise/candidate.jpg",
+    src: "/enterprise/seat.mp4",
+    poster: "/enterprise/seat.jpg",
     tone: "sky",
   },
 ] as const;
@@ -258,7 +259,7 @@ function PointOfView() {
                 <video
                   key={pov.src}
                   className="hm-film"
-                  poster={"poster" in pov ? pov.poster : undefined}
+                  poster={pov.poster}
                   src={visible ? pov.src : undefined}
                   autoPlay
                   muted

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Candidate portal tour</title>
+<link rel="stylesheet" href="kit.css" />
+<style>
+  .copy { width: 760px; }
+  .copy .h1 { font-size: 96px; }
+  .q { position: absolute; display: grid; gap: 12px; width: 250px; padding: 22px 24px; border: var(--edge) solid var(--ink); border-radius: 22px; background: var(--tone); color: var(--ink); box-shadow: 8px 8px 0 var(--night-2); }
+  .q b { position: absolute; right: 18px; top: 10px; font: 700 54px/1 var(--font); }
+  .q i { display: block; height: 12px; width: 70%; border-radius: 9px; background: var(--ink-wash); }
+  .q i + i { width: 50%; }
+  .center { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; gap: 34px; }
+  .logo { width: 132px; height: 132px; border-radius: 30px; border: var(--edge) solid var(--ink); box-shadow: 8px 8px 0 var(--lime); }
+  .fields { display: grid; }
+  .fields > div { display: grid; grid-template-columns: 220px 1fr; gap: 24px; align-items: center; min-height: 92px; }
+  .fields dt { font-size: 24px; color: var(--muted); }
+  .fields dd { font: 700 30px/1.3 var(--font); min-height: 40px; }
+  .note { margin-top: 18px; font-size: 22px; color: var(--muted); }
+  .file { position: absolute; display: grid; gap: 10px; width: 170px; height: 210px; padding: 26px 22px; border: var(--edge) solid var(--ink); border-radius: 18px; background: var(--paper); box-shadow: 8px 8px 0 var(--ink); }
+  .file i { display: block; height: 10px; border-radius: 9px; background: var(--ink-wash); }
+  .file i:first-child { height: 16px; width: 70%; background: var(--ink); }
+  .file .pill { position: absolute; left: 20px; bottom: 18px; background: var(--lime); font-size: 18px; }
+  .seg { display: flex; gap: 10px; margin-bottom: 18px; }
+  .seg span { padding: 10px 20px; border: var(--edge) solid var(--ink); border-radius: 999px; font: 700 21px/1 var(--font); background: var(--paper); }
+  .seg span.on { background: var(--ink); color: var(--lime); }
+  .jobs { position: relative; height: 412px; }
+  .job { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: 56px 1fr auto; gap: 22px; align-items: center; height: 100px; padding: 0 16px; border-radius: 18px; }
+  .job.top { background: var(--t-lime); }
+  .job .t { font: 700 28px/1.2 var(--font); }
+  .job .m { font-size: 21px; color: var(--muted); }
+  .job .pill { min-width: 92px; text-align: center; }
+  .job.top .pill, .job.top .mark { background: var(--lime); }
+  .ats { display: grid; grid-template-columns: 210px 1fr; gap: 44px; align-items: center; margin-top: 10px; }
+  #s5ring { width: 210px; height: 210px; }
+  .bars { display: grid; gap: 22px; }
+  .bars > div { display: grid; grid-template-columns: 170px 1fr 52px; gap: 18px; align-items: center; font-size: 27px; }
+  .kw { margin-top: 40px; display: grid; gap: 14px; }
+  .kw .chip { font-size: 25px; padding: 10px 22px; }
+  .kw p { font-size: 22px; color: var(--muted); }
+  .kit > div { display: grid; grid-template-columns: 140px 1fr auto; gap: 18px; align-items: center; min-height: 82px; }
+  .kit .k { font-size: 21px; color: var(--muted); }
+  .kit .v { font: 700 25px/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .copybtn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; background: var(--paper-2); font: 700 20px/1 var(--font); }
+  .copybtn.done { background: var(--sun); }
+  .track > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 86px; }
+  .track .t { font: 700 25px/1.2 var(--font); }
+  .track .m { font-size: 20px; color: var(--muted); }
+  .src { font-size: 22px; color: var(--muted); margin-bottom: 14px; }
+  .qq { font: 700 36px/1.25 var(--font); letter-spacing: -0.02em; }
+  .ans { margin-top: 22px; padding: 20px 24px; border-radius: 18px; background: var(--paper-2); font-size: 25px; line-height: 1.45; min-height: 120px; }
+  .score { margin-top: 22px; display: flex; align-items: baseline; gap: 16px; font-size: 24px; }
+  .score b { font: italic 400 104px/0.9 var(--outlier); }
+  .rub { display: grid; gap: 18px; margin-top: 22px; }
+  .rub > div { display: grid; grid-template-columns: 230px 1fr 40px; gap: 16px; align-items: center; font-size: 22px; }
+  .end .h1 { font-size: 132px; }
+</style>
+</head>
+<body>
+<div class="frame" id="frame">
+
+  <!-- 1. Guesswork -->
+  <section class="scene night" id="s1">
+    <div class="orbit" style="left: 560px; top: 40px; width: 800px; height: 800px"></div>
+    <div class="q" style="--tone: var(--sky); left: 150px; top: 130px"><b>?</b><i></i><i></i></div>
+    <div class="q" style="--tone: var(--coral); left: 1480px; top: 110px"><b>?</b><i></i><i></i></div>
+    <div class="q" style="--tone: var(--sun); left: 120px; top: 720px"><b>?</b><i></i><i></i></div>
+    <div class="q" style="--tone: var(--mint); left: 1530px; top: 700px"><b>?</b><i></i><i></i></div>
+    <div class="q" style="--tone: var(--peach); left: 820px; top: 860px"><b>?</b><i></i><i></i></div>
+    <div class="center">
+      <h1 class="h1" style="font-size: 132px">
+        <span class="line" id="s1a">Job hunting shouldn't</span>
+        <span class="line lime" id="s1b">feel like guesswork.</span>
+      </h1>
+    </div>
+  </section>
+
+  <!-- 2. Meet the portal -->
+  <section class="scene" id="s2">
+    <div class="center">
+      <img class="logo" id="s2logo" src="icon.png" alt="" />
+      <h1 class="h1" id="s2h" style="font-size: 112px">Meet the candidate portal</h1>
+      <div class="tabs" id="s2tabs">
+        <span class="tab on" style="--tone: var(--lime)"><span class="n">1</span>Profile</span>
+        <span class="tab on" style="--tone: var(--sky)"><span class="n">2</span>Live jobs</span>
+        <span class="tab on" style="--tone: var(--coral)"><span class="n">3</span>ATS check</span>
+        <span class="tab on" style="--tone: var(--sun)"><span class="n">4</span>Apply kit</span>
+        <span class="tab on" style="--tone: var(--mint)"><span class="n">5</span>Tracker</span>
+        <span class="tab on" style="--tone: var(--peach)"><span class="n">6</span>Practice</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Profile -->
+  <section class="scene" id="s3">
+    <div class="copy">
+      <h2 class="h1"><span class="line" id="s3a">Upload once.</span><span class="line" id="s3b">Your profile</span><span class="line" id="s3c">fills itself.</span></h2>
+      <p class="lead" id="s3p">One resume, and every field is ready to edit.</p>
+    </div>
+    <div class="card shadow-tone" id="s3card" style="--shade: var(--lime); left: 940px; top: 250px; width: 860px">
+      <div class="card-head"><span class="card-title">Your profile</span></div>
+      <dl class="fields rows">
+        <div><dt>Name</dt><dd data-f>Example Candidate</dd></div>
+        <div><dt>Experience</dt><dd data-f>Frontend Engineer, 2 years</dd></div>
+        <div><dt>Education</dt><dd data-f>B.Tech, Computer Science</dd></div>
+        <div><dt>Skills</dt><dd class="chips" id="s3chips"><span class="chip">React</span><span class="chip">TypeScript</span><span class="chip">Node.js</span><span class="chip">SQL</span><span class="chip">Figma</span></dd></div>
+      </dl>
+      <p class="note">Filled in from resume.pdf. Edit anything.</p>
+    </div>
+    <div class="file" id="s3file" style="left: 1660px; top: 150px"><i></i><i></i><i></i><i></i><i></i><span class="pill">resume.pdf</span></div>
+  </section>
+
+  <!-- 4. Live jobs -->
+  <section class="scene" id="s4">
+    <div class="copy">
+      <h2 class="h1"><span class="line num" id="s4n">45,000+</span><span class="line" id="s4a">live jobs,</span><span class="line" id="s4b">ranked for you.</span></h2>
+      <p class="lead" id="s4p">From 1,100+ company boards, India first.</p>
+    </div>
+    <div class="card shadow-tone" id="s4card" style="--shade: var(--sky); left: 940px; top: 230px; width: 860px">
+      <div class="card-head"><span class="card-title">Live jobs</span><span class="card-sub">Best match first</span></div>
+      <div class="seg"><span class="on">Frontend developer</span><span>Data analyst</span><span>Product manager</span></div>
+      <div class="jobs rows" id="s4jobs">
+        <div class="job" data-rank="2" data-fit="58"><span class="mark">C</span><span><span class="t">Backend Engineer, Go</span><br /><span class="m">Cloudnine, India, Remote</span></span><span class="pill num">0%</span></div>
+        <div class="job" data-rank="0" data-fit="94"><span class="mark">N</span><span><span class="t">Frontend Engineer</span><br /><span class="m">Nimbus Pay, Bengaluru, Hybrid</span></span><span class="pill num">0%</span></div>
+        <div class="job" data-rank="3" data-fit="38"><span class="mark">O</span><span><span class="t">Data Analyst</span><br /><span class="m">Orbit Analytics, Pune, On-site</span></span><span class="pill num">0%</span></div>
+        <div class="job" data-rank="1" data-fit="86"><span class="mark">E</span><span><span class="t">Full-Stack Developer</span><br /><span class="m">Example Labs, Gurugram, Remote</span></span><span class="pill num">0%</span></div>
+      </div>
+    </div>
+    <div class="sticker" id="s4st" style="--tone: var(--sky); left: 1430px; top: 156px">Refreshed every 5 hours</div>
+  </section>
+
+  <!-- 5. ATS check -->
+  <section class="scene" id="s5">
+    <div class="copy">
+      <h2 class="h1"><span class="line" id="s5a">Beat the ATS</span><span class="line" id="s5b">before you apply.</span></h2>
+      <p class="lead" id="s5p">A free check against any job, with the keywords you're missing.</p>
+    </div>
+    <div class="card shadow-tone" id="s5card" style="--shade: var(--coral); left: 940px; top: 250px; width: 860px; padding: 44px 48px">
+      <div class="card-head"><span class="card-title">ATS check</span><span class="card-sub">Frontend Engineer, Nimbus Pay</span></div>
+      <div class="ats">
+        <svg class="ring" id="s5ring" viewBox="0 0 170 170"><circle class="track" cx="85" cy="85" r="70" /><circle class="fill" cx="85" cy="85" r="70" /><text x="85" y="101" text-anchor="middle" id="s5n">0</text></svg>
+        <div class="bars">
+          <div><span>Keywords</span><span class="bar"><i data-v="0.82"></i></span><span class="num" data-n="82">0</span></div>
+          <div><span>Experience</span><span class="bar"><i data-v="0.70"></i></span><span class="num" data-n="70">0</span></div>
+          <div><span>Skills</span><span class="bar"><i data-v="0.88"></i></span><span class="num" data-n="88">0</span></div>
+        </div>
+      </div>
+      <div class="kw">
+        <p>You match</p>
+        <div class="chips" id="s5ok"><span class="chip" style="--tone: var(--lime)">React</span><span class="chip" style="--tone: var(--lime)">TypeScript</span><span class="chip" style="--tone: var(--lime)">REST</span></div>
+        <p>Add these</p>
+        <div class="chips" id="s5miss"><span class="chip" style="--tone: var(--coral)">Next.js</span><span class="chip" style="--tone: var(--coral)">Jest</span><span class="chip" style="--tone: var(--coral)">CI/CD</span></div>
+      </div>
+    </div>
+    <div class="sticker" id="s5st" style="--tone: var(--lime); left: 1640px; top: 170px">Free</div>
+  </section>
+
+  <!-- 6. Apply kit and tracker -->
+  <section class="scene" id="s6">
+    <div class="copy">
+      <h2 class="h1"><span class="line" id="s6a">Apply faster.</span><span class="line" id="s6b">Track everything.</span></h2>
+      <p class="lead" id="s6p">Your details ready for any form, and every application in one place.</p>
+    </div>
+    <div class="card shadow-tone" id="s6kit" style="--shade: var(--sun); left: 880px; top: 220px; width: 720px; padding: 32px 36px">
+      <div class="card-head"><span class="card-title">Apply kit</span><span class="card-sub">Frontend Engineer</span></div>
+      <div class="kit rows">
+        <div><span class="k">Full name</span><span class="v">Example Candidate</span><span class="copybtn">Copy</span></div>
+        <div><span class="k">Email</span><span class="v">candidate@example.com</span><span class="copybtn">Copy</span></div>
+        <div><span class="k">LinkedIn</span><span class="v">linkedin.com/in/example</span><span class="copybtn">Copy</span></div>
+        <div><span class="k">Notice period</span><span class="v">30 days</span><span class="copybtn">Copy</span></div>
+      </div>
+    </div>
+    <div class="card shadow-tone" id="s6track" style="--shade: var(--mint); left: 1290px; top: 470px; width: 540px; padding: 30px 34px">
+      <div class="card-head" style="margin-bottom: 8px"><span class="card-title" style="font-size: 34px">Tracker</span><span class="card-sub">4 applications</span></div>
+      <div class="track rows">
+        <div><span><span class="t">Frontend Engineer</span><br /><span class="m">Nimbus Pay</span></span><span class="pill" style="--tone: var(--sun)">Interviewing</span></div>
+        <div><span><span class="t">Full-Stack Developer</span><br /><span class="m">Example Labs</span></span><span class="pill">Applied</span></div>
+        <div><span><span class="t">UI Engineer</span><br /><span class="m">Found on LinkedIn</span></span><span class="pill" style="--tone: var(--paper-3)">Saved</span></div>
+        <div><span><span class="t">React Developer</span><br /><span class="m">Kite Labs</span></span><span class="pill" style="--tone: var(--lime)">Offer</span></div>
+      </div>
+    </div>
+    <div class="cursor" id="s6cur"><svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="white" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" style="color: oklch(28% 0.038 176)"/></svg></div>
+  </section>
+
+  <!-- 7. Practice and mock interviews -->
+  <section class="scene" id="s7">
+    <div class="copy">
+      <h2 class="h1"><span class="line" id="s7a">Practise for</span><span class="line" id="s7b">the exact role.</span></h2>
+      <p class="lead" id="s7p">Questions for every job you track, plus AI mock interviews.</p>
+    </div>
+    <div class="card shadow-tone" id="s7prac" style="--shade: var(--peach); left: 900px; top: 190px; width: 900px; padding: 34px 40px">
+      <p class="src">Kite Labs question bank, frontend round</p>
+      <p class="qq">How would you stop a search box from calling the API on every keystroke?</p>
+      <p class="ans" id="s7ans">I'd debounce the input by about 300 ms and cancel the request that's still in flight, so only the last search reaches the API.</p>
+      <p class="score" id="s7score"><b>8</b><span>out of 10. Mention caching the last result.</span></p>
+    </div>
+    <div class="card" id="s7mock" style="left: 1250px; top: 770px; width: 600px; padding: 28px 34px; box-shadow: 12px 12px 0 var(--sky)">
+      <div class="card-head" style="margin-bottom: 4px"><span class="card-title" style="font-size: 32px">AI mock interview</span><span class="wave" id="s7wave" style="height: 50px"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="rub">
+        <div><span>Communication</span><span class="bar"><i data-v="0.7"></i></span><span class="num">7</span></div>
+        <div><span>Technical depth</span><span class="bar"><i data-v="0.6"></i></span><span class="num">6</span></div>
+        <div><span>Problem solving</span><span class="bar"><i data-v="0.8"></i></span><span class="num">8</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. End card -->
+  <section class="scene night end" id="s8">
+    <div class="orbit" style="left: 610px; top: 90px; width: 700px; height: 700px"></div>
+    <div class="center">
+      <img class="logo" id="s8logo" src="icon.png" alt="" />
+      <h2 class="h1"><span class="line" id="s8a">Get prepared.</span><span class="line lime" id="s8b">Get hired.</span></h2>
+      <span class="btn" id="s8btn">Start free at evalulabs.com</span>
+    </div>
+  </section>
+
+  <header class="top" id="top">
+    <span class="brand"><img src="icon.png" alt="" />EvaluLabs</span>
+    <nav class="tabs" id="toptabs">
+      <span class="tab" style="--tone: var(--lime)"><span class="n">1</span>Profile</span>
+      <span class="tab" style="--tone: var(--sky)"><span class="n">2</span>Live jobs</span>
+      <span class="tab" style="--tone: var(--coral)"><span class="n">3</span>ATS check</span>
+      <span class="tab" style="--tone: var(--sun)"><span class="n">4</span>Apply kit</span>
+      <span class="tab" style="--tone: var(--mint)"><span class="n">5</span>Tracker</span>
+      <span class="tab" style="--tone: var(--peach)"><span class="n">6</span>Practice</span>
+    </nav>
+  </header>
+</div>
+
+<script src="kit.js"></script>
+<script>
+// Scene times follow the voiceover (it starts at 0.4s), as in the captions file.
+const TINTS = ["--t-lime", "--t-sky", "--t-coral", "--t-sun", "--t-mint", "--t-peach"];
+function move(t) {
+  if (t < 9.05) return 0; if (t < 16.62) return 1; if (t < 21.52) return 2;
+  if (t < 24.3) return 3; if (t < 26.92) return 4; return 5;
+}
+function seek(t) {
+  const frame = $("frame");
+  const m = move(t);
+  frame.style.setProperty("--tint", `var(${TINTS[m]})`);
+
+  // Top bar: from the first portal scene to the end card.
+  const top = $("top");
+  const topOn = t >= 5.55 && t < 33.6;
+  top.style.display = topOn ? "flex" : "none";
+  if (topOn) { top.style.opacity = Math.min(P(t, 5.55, 5.95), 1 - P(t, 33.3, 33.6)); tabs(top, m); }
+
+  if (scene($("s1"), t, 0, 3.15, { fin: 0.01, fout: 0.4 })) {
+    rise($("s1a"), t, 0.25, 0.7, 60); rise($("s1b"), t, 0.45, 0.7, 60);
+    $$(".q", $("s1")).forEach((q, i) => {
+      const e = back(P(t, 0.1 + i * 0.12, 0.6 + i * 0.12));
+      tf(q, { o: clamp(e * 1.5), s: L(0.6, 1, e), y: Math.sin(t * 1.4 + i) * 14, r: (i % 2 ? 6 : -7) + Math.sin(t + i) * 3 });
+    });
+  }
+
+  if (scene($("s2"), t, 3.05, 5.8, { fin: 0.3, fout: 0.3 })) {
+    pop($("s2logo"), t, 3.15, 0.55);
+    rise($("s2h"), t, 3.35, 0.6, 50);
+    $$(".tab", $("s2tabs")).forEach((b, i) => pop(b, t, 3.8 + i * 0.12, 0.45, i % 2 ? 3 : -3));
+  }
+
+  if (scene($("s3"), t, 5.55, 9.05)) {
+    rise($("s3a"), t, 5.7); rise($("s3b"), t, 5.82); rise($("s3c"), t, 5.94); rise($("s3p"), t, 6.2);
+    flip($("s3card"), t, 5.75);
+    const fe = eo(P(t, 5.9, 6.6));
+    tf($("s3file"), { o: clamp(fe * 2), y: (1 - fe) * -260, r: L(-30, 8, fe) });
+    $$("[data-f]", $("s3card")).forEach((d, i) => typeIn(d, t, 6.55 + i * 0.45, 40));
+    $$(".chip", $("s3chips")).forEach((c, i) => pop(c, t, 7.9 + i * 0.1, 0.4));
+  }
+
+  if (scene($("s4"), t, 9.05, 16.65)) {
+    count($("s4n"), t, 9.2, 1.6, 45000, (v) => (v >= 44999.5 ? "45,000+" : Math.round(v).toLocaleString("en-US")));
+    rise($("s4a"), t, 9.35); rise($("s4b"), t, 9.47); rise($("s4p"), t, 9.9);
+    flip($("s4card"), t, 9.3);
+    pop($("s4st"), t, 14.2, 0.5, 4);
+    const rank = eio(P(t, 12.8, 13.7));
+    $$(".job", $("s4jobs")).forEach((j, i) => {
+      const r = +j.dataset.rank, fit = +j.dataset.fit;
+      j.style.top = L(i * 103, r * 103, rank) + "px";
+      j.style.zIndex = r === 0 ? 2 : 1;
+      j.classList.toggle("top", rank > 0.6 && r === 0);
+      count(j.querySelector(".pill"), t, 13.0 + r * 0.12, 0.8, fit, (v) => Math.round(v) + "%");
+      rise(j, t, 9.7 + i * 0.1, 0.5, 30);
+    });
+  }
+
+  if (scene($("s5"), t, 16.6, 21.55)) {
+    rise($("s5a"), t, 16.75); rise($("s5b"), t, 16.87); rise($("s5p"), t, 17.15);
+    flip($("s5card"), t, 16.8);
+    ring($("s5ring"), t, 17.3, 1.4, 0.78); count($("s5n"), t, 17.3, 1.4, 78);
+    $$(".bars i", $("s5card")).forEach((b, i) => fill(b, t, 17.6 + i * 0.2, 0.9, +b.dataset.v));
+    $$(".bars [data-n]", $("s5card")).forEach((n, i) => count(n, t, 17.6 + i * 0.2, 0.9, +n.dataset.n));
+    $$(".chip", $("s5ok")).forEach((c, i) => pop(c, t, 18.6 + i * 0.1, 0.4));
+    $$(".chip", $("s5miss")).forEach((c, i) => {
+      pop(c, t, 19.5 + i * 0.15, 0.45);
+      const pulse = P(t, 19.9 + i * 0.15, 20.6 + i * 0.15);
+      if (pulse > 0 && pulse < 1) c.style.transform += ` scale(${1 + Math.sin(pulse * Math.PI * 2) * 0.08})`;
+    });
+    pop($("s5st"), t, 17.9, 0.5, -6);
+  }
+
+  if (scene($("s6"), t, 21.5, 26.95)) {
+    rise($("s6a"), t, 21.65); rise($("s6b"), t, 21.77); rise($("s6p"), t, 22.05);
+    flip($("s6kit"), t, 21.7);
+    flip($("s6track"), t, 24.0);
+    // The cursor copies three fields in turn.
+    const clicks = [22.9, 23.35, 23.8];
+    $$(".copybtn", $("s6kit")).forEach((b, i) => {
+      const done = i < 3 && t >= clicks[i];
+      b.classList.toggle("done", done); b.textContent = done ? "Copied" : "Copy";
+      if (i < 3) press(b, t, clicks[i]);
+    });
+    const cur = $("s6cur");
+    cursor(cur, t, [[1250, 860, 22.2], [1520, 375, 22.85], [1520, 458, 23.3], [1520, 541, 23.75], [1650, 900, 24.4]]);
+    cur.style.opacity = P(t, 22.2, 22.5) * (1 - P(t, 24.1, 24.4));
+    $$(".track .pill", $("s6track")).forEach((p, i) => pop(p, t, 24.6 + i * 0.18, 0.45));
+  }
+
+  if (scene($("s7"), t, 26.9, 33.6, { fout: 0.3 })) {
+    rise($("s7a"), t, 27.05); rise($("s7b"), t, 27.17); rise($("s7p"), t, 27.45);
+    flip($("s7prac"), t, 27.1);
+    typeIn($("s7ans"), t, 27.9, 46);
+    pop($("s7score"), t, 30.6, 0.5);
+    flip($("s7mock"), t, 30.2);
+    wave($("s7wave"), t, P(t, 30.5, 31));
+    $$(".rub i", $("s7mock")).forEach((b, i) => fill(b, t, 31.0 + i * 0.25, 0.9, +b.dataset.v));
+  }
+
+  if (scene($("s8"), t, 33.6, 38.1, { fin: 0.3, fout: 0.01 })) {
+    pop($("s8logo"), t, 33.7, 0.55);
+    rise($("s8a"), t, 33.95, 0.6, 60); rise($("s8b"), t, 34.6, 0.6, 60);
+    pop($("s8btn"), t, 35.3, 0.5);
+  }
+}
+window.seek = seek;
+seek(0);
+</script>
+</body>
+</html>

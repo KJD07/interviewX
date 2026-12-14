@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>From the seat</title>
+<link rel="stylesheet" href="kit.css" />
+<style>
+  .top { justify-content: center; }
+  .view { position: absolute; inset: 0; opacity: 0; }
+  .mail { left: 380px; top: 210px; width: 1160px; padding: 44px 52px; }
+  .mail h2 { font: 700 52px/1.1 var(--font); letter-spacing: -0.03em; margin-bottom: 10px; }
+  .from { display: flex; align-items: center; gap: 14px; font-size: 22px; color: var(--muted); margin-bottom: 26px; }
+  .from img { width: 40px; height: 40px; border-radius: 10px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; margin: 24px 0 34px; }
+  .facts > div { display: grid; gap: 6px; padding: 16px 0; border-top: 2px solid var(--rule); }
+  .facts dt { font: 700 19px/1 var(--font); color: var(--muted); }
+  .facts dd { font: 700 26px/1.3 var(--font); }
+  .rules { left: 330px; top: 200px; width: 1260px; padding: 42px 52px; }
+  .rules h2 { font: 700 52px/1.1 var(--font); letter-spacing: -0.03em; margin-bottom: 22px; }
+  .rules ol { list-style: none; display: grid; gap: 14px; margin-bottom: 26px; }
+  .rules li { display: grid; grid-template-columns: 46px 1fr; gap: 18px; align-items: center; font-size: 25px; line-height: 1.35; }
+  .rules li b { display: grid; place-items: center; width: 46px; height: 46px; border: var(--edge) solid var(--ink); border-radius: 50%; background: var(--sky); font-size: 21px; }
+  .perm { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .room { left: 130px; top: 150px; width: 1240px; height: 720px; padding: 30px 38px; display: grid; grid-template-rows: auto 1fr auto; gap: 22px; }
+  .rbar { display: flex; align-items: center; justify-content: space-between; font-size: 22px; color: var(--muted); }
+  .rbar b { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 23px; }
+  .msgs { display: grid; align-content: start; gap: 20px; }
+  .bub { max-width: 860px; padding: 20px 26px; border-radius: 24px; font-size: 26px; line-height: 1.45; }
+  .bub.ai { background: var(--paper-2); border-top-left-radius: 6px; }
+  .bub.me { justify-self: end; background: var(--t-coral); border: 2px solid var(--ink); border-top-right-radius: 6px; }
+  .who { display: block; font: 700 19px/1 var(--font); color: var(--muted); margin-bottom: 8px; }
+  .mic { display: flex; align-items: center; gap: 26px; }
+  .orb { display: grid; place-items: center; width: 92px; height: 92px; border: var(--edge) solid var(--ink); border-radius: 50%; background: var(--coral); box-shadow: 5px 5px 0 var(--ink); }
+  .orb i { width: 26px; height: 40px; border-radius: 14px; background: var(--ink); }
+  .camtile { position: absolute; left: 1420px; top: 150px; width: 380px; padding: 16px; border: var(--edge) solid var(--ink); border-radius: 26px; background: var(--night); color: var(--night-ink); box-shadow: 10px 10px 0 var(--ink); }
+  .cam { position: relative; height: 250px; border-radius: 16px; background: var(--night-2); overflow: hidden; }
+  .person { position: absolute; left: 50%; bottom: -60px; width: 0; }
+  .person i { position: absolute; left: -48px; bottom: 150px; width: 96px; height: 96px; border-radius: 50%; background: var(--peach); }
+  .person b { position: absolute; left: -95px; bottom: 0; width: 190px; height: 150px; border-radius: 95px 95px 0 0; background: var(--sky); }
+  .camtile p { display: flex; align-items: center; gap: 10px; margin-top: 14px; font: 700 21px/1 var(--font); }
+  .editor { border-radius: 20px; background: var(--night); color: var(--night-ink); padding: 26px 30px; font: 400 27px/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; min-height: 330px; }
+  .editor .hint { display: block; margin-bottom: 14px; font: 700 21px/1 var(--font); color: var(--lime); white-space: normal; }
+  .flag { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 16px 30px; border: var(--edge) solid var(--ink); border-radius: 999px; font: 700 28px/1 var(--font); box-shadow: 6px 6px 0 var(--ink); white-space: nowrap; z-index: 8; }
+  .bigcam { left: 560px; top: 250px; width: 800px; padding: 20px; }
+  .bigcam .cam { height: 470px; }
+  .bigcam .person { bottom: -20px; }
+  .bigcam .person i { left: -70px; bottom: 210px; width: 140px; height: 140px; }
+  .bigcam .person b { left: -140px; width: 280px; height: 220px; border-radius: 140px 140px 0 0; }
+  .nofx { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px/1 var(--font); color: var(--night-dim); }
+  .log { position: absolute; left: 1420px; top: 330px; display: grid; gap: 14px; }
+  .scores { position: absolute; left: 150px; right: 150px; top: 330px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 34px; }
+  .sc { display: grid; gap: 16px; padding: 34px 30px; border: var(--edge) solid var(--ink); border-radius: 28px; background: var(--tone); box-shadow: 10px 10px 0 var(--ink); }
+  .sc span { font: 700 28px/1.1 var(--font); }
+  .sc b { font: italic 400 130px/0.9 var(--outlier); }
+  .sc small { font-size: 22px; color: var(--ink-2); }
+  .sc .bar { background: oklch(28% 0.038 176 / 0.18); }
+  .stitle { position: absolute; left: 0; right: 0; top: 170px; text-align: center; font: 700 76px/1 var(--font); letter-spacing: -0.04em; }
+</style>
+</head>
+<body>
+<div class="frame" id="frame">
+  <header class="top">
+    <nav class="tabs" id="tabs">
+      <span class="tab" style="--tone: var(--lime)"><span class="n">1</span>Invite</span>
+      <span class="tab" style="--tone: var(--sky)"><span class="n">2</span>Agree</span>
+      <span class="tab" style="--tone: var(--coral)"><span class="n">3</span>Speak</span>
+      <span class="tab" style="--tone: var(--sun)"><span class="n">4</span>Code</span>
+      <span class="tab" style="--tone: var(--mint)"><span class="n">5</span>Proctor</span>
+      <span class="tab" style="--tone: var(--peach)"><span class="n">6</span>Score</span>
+    </nav>
+  </header>
+
+  <!-- 1. Invite -->
+  <section class="view" id="v0">
+    <div class="card mail shadow-tone" id="mail" style="--shade: var(--lime)">
+      <p class="from"><img src="icon.png" alt="" />EvaluLabs, to candidate@example.com</p>
+      <h2>You're invited to interview</h2>
+      <p style="font-size: 26px; color: var(--ink-2)">Acme has invited you to a round for Software Engineer.</p>
+      <dl class="facts">
+        <div><dt>Round</dt><dd>Technical screen</dd></div>
+        <div><dt>Time limit</dt><dd>30 minutes</dd></div>
+        <div><dt>Format</dt><dd>Proctored, full-screen, camera &amp; microphone on</dd></div>
+        <div><dt>Link valid until</dt><dd>7 days from today</dd></div>
+      </dl>
+      <span class="btn ink" id="startbtn">Start full-screen interview</span>
+    </div>
+  </section>
+
+  <!-- 2. Agree -->
+  <section class="view" id="v1">
+    <div class="card rules shadow-tone" id="rules" style="--shade: var(--sky)">
+      <h2>Before you begin</h2>
+      <ol id="rl">
+        <li><b>1</b>Find a quiet, well-lit space free of distractions, and treat this like the real thing.</li>
+        <li><b>2</b>Once started, the interview can't be paused. Set aside the full session length.</li>
+        <li><b>3</b>Answer as you naturally would: no notes, no searching, no outside help.</li>
+        <li><b>4</b>You can type or speak your answers; the interviewer adapts follow-up questions.</li>
+        <li><b>5</b>At the end you get scored feedback with specific areas to improve.</li>
+      </ol>
+      <div class="perm">
+        <div class="chips"><span class="chip" id="pcam">Camera</span><span class="chip" id="pmic">Microphone</span></div>
+        <span class="btn ink" id="readybtn">I'm ready, start interview</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 and 4. The interview room -->
+  <section class="view" id="vroom">
+    <div class="card room shadow-tone" id="room" style="--shade: var(--coral)">
+      <div class="rbar"><b><span class="dot-live" id="rdot"></span>Live</b><span>Software Engineer, Technical screen</span><span class="num" id="timer">29:58</span></div>
+      <div id="speak" class="msgs">
+        <p class="bub ai"><span class="who">AI interviewer</span><span id="q1">Let's start. What's the difference between a process and a thread?</span></p>
+        <p class="bub me" id="a1b"><span class="who">You, by voice</span><span id="a1">A process has its own memory space. Threads run inside a process and share its memory, so switching between them is cheaper.</span></p>
+      </div>
+      <div id="code" class="msgs" style="display: none">
+        <p class="bub ai"><span class="who">AI interviewer</span>Write a debounce helper for a search box.</p>
+        <div class="editor"><span class="hint">Write just the function, no need for boilerplate</span><span id="src">function debounce(fn, ms) {
+  let timer;
+  return (...args) =&gt; {
+    clearTimeout(timer);
+    timer = setTimeout(() =&gt; fn(...args), ms);
+  };
+}</span></div>
+      </div>
+      <div class="mic" id="microw"><span class="orb"><i></i></span><span class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span style="font-size: 22px; color: var(--muted)" id="mictext">Listening, speak your answer</span></div>
+      <span class="btn" id="submit" style="position: absolute; right: 38px; bottom: 30px; display: none">Submit code</span>
+    </div>
+    <div class="camtile" id="camtile"><div class="cam"><span class="person"><b></b><i></i></span></div><p><span class="dot-live"></span>Camera on</p></div>
+  </section>
+
+  <!-- 5. Proctoring -->
+  <section class="view" id="v4">
+    <div class="flag" id="flag"></div>
+    <div class="camtile bigcam" id="bigcam"><div class="cam" id="bcam"><span class="person" id="bperson"><b></b><i></i></span><span class="nofx" id="nofx">No face</span></div><p><span class="dot-live"></span>Camera on, recording for the hiring team</p></div>
+    <div class="log" id="log">
+      <span class="pill" style="--tone: var(--coral)">No face, flagged</span>
+      <span class="pill" style="--tone: var(--paper-3)">Phone on camera</span>
+      <span class="pill" style="--tone: var(--paper-3)">Tab switch</span>
+    </div>
+  </section>
+
+  <!-- 6. Score -->
+  <section class="view" id="v5">
+    <p class="stitle" id="stitle">Then the round is scored</p>
+    <div class="scores" id="scores">
+      <div class="sc" style="--tone: var(--sky)"><span>Communication</span><b class="num" data-n="8">0</b><span class="bar"><i data-v="0.8"></i></span><small>How clearly the answer landed</small></div>
+      <div class="sc" style="--tone: var(--coral)"><span>Technical</span><b class="num" data-n="7">0</b><span class="bar"><i data-v="0.7"></i></span><small>Depth on process and thread</small></div>
+      <div class="sc" style="--tone: var(--mint)"><span>Problem solving</span><b class="num" data-n="9">0</b><span class="bar"><i data-v="0.9"></i></span><small>From the brief to working code</small></div>
+      <div class="sc" style="--tone: var(--lime)"><span>Overall</span><b class="num" data-n="8">0</b><span class="bar"><i data-v="0.8"></i></span><small>The round, taken together</small></div>
+    </div>
+  </section>
+
+  <div class="cursor" id="cur"><svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="white" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" style="color: oklch(28% 0.038 176)"/></svg></div>
+  <div class="caption" id="cap"><span class="n" id="capn">1</span><span id="capt"></span></div>
+</div>
+
+<script src="kit.js"></script>
+<script>
+const STEPS = [
+  { t0: 0, t1: 4.6, tone: "lime", cap: "The invite lands in their inbox" },
+  { t0: 4.6, t1: 9.2, tone: "sky", cap: "They agree to the rules, then turn on camera and mic" },
+  { t0: 9.2, t1: 14.4, tone: "coral", cap: "The AI interviewer asks. They answer by speaking" },
+  { t0: 14.4, t1: 18.9, tone: "sun", cap: "Coding questions open an editor" },
+  { t0: 18.9, t1: 23.0, tone: "mint", cap: "Proctoring flags a missing face, a phone or a tab switch" },
+  { t0: 23.0, t1: 27.5, tone: "peach", cap: "The round closes with a score in four areas" },
+];
+const DUR = 27.5;
+function view(el, t, a, b) {
+  const on = t >= a && t < b;
+  el.style.display = on ? "block" : "none";
+  if (on) el.style.opacity = Math.min(P(t, a, a + 0.3), 1 - P(t, b - 0.25, b));
+  return on;
+}
+function seek(t) {
+  const found = STEPS.findIndex((x) => t < x.t1);
+  const step = found < 0 ? STEPS.length - 1 : found;
+  const st = STEPS[step];
+  $("frame").style.setProperty("--tint", `var(--t-${st.tone})`);
+  tabs(document, step);
+  document.querySelector(".top").style.opacity = Math.min(P(t, 0, 0.4), 1 - P(t, DUR - 0.4, DUR));
+
+  const cap = $("cap");
+  cap.style.setProperty("--tone", `var(--${st.tone})`);
+  $("capn").textContent = step + 1; $("capt").textContent = st.cap;
+  const ce = back(P(t, st.t0 + 0.15, st.t0 + 0.6));
+  cap.style.opacity = clamp(ce * 1.5) * (1 - P(t, DUR - 0.4, DUR));
+  cap.style.transform = `translateX(-50%) scale(${L(0.7, 1, ce)})`;
+
+  const cur = $("cur");
+  cur.style.display = "none";
+
+  // 1. Invite
+  if (view($("v0"), t, 0, 4.6)) {
+    flip($("mail"), t, 0.1);
+    press($("startbtn"), t, 3.7);
+    cur.style.display = "block";
+    cursor(cur, t, [[1300, 980, 1.6], [640, 870, 3.6], [640, 870, 4.6]]);
+    cur.style.opacity = P(t, 1.6, 1.9);
+  }
+
+  // 2. Agree
+  if (view($("v1"), t, 4.6, 9.2)) {
+    flip($("rules"), t, 4.7);
+    $$("li", $("rl")).forEach((li, i) => rise(li, t, 5.0 + i * 0.25, 0.5, 24));
+    ["pcam", "pmic"].forEach((id, i) => { const on = t >= 7.2 + i * 0.3; $(id).style.background = on ? "var(--mint)" : "var(--paper-2)"; $(id).textContent = (i ? "Microphone" : "Camera") + (on ? " on" : ""); pop($(id), t, 7.2 + i * 0.3, 0.4); });
+    press($("readybtn"), t, 8.4);
+    cur.style.display = "block";
+    cursor(cur, t, [[900, 980, 7.4], [1400, 920, 8.3], [1400, 920, 9.2]]);
+    cur.style.opacity = P(t, 7.4, 7.7);
+  }
+
+  // 3 and 4. Speak, then code
+  if (view($("vroom"), t, 9.2, 18.9)) {
+    flip($("room"), t, 9.3);
+    flip($("camtile"), t, 9.6, 1, 2);
+    $("room").style.setProperty("--shade", t < 14.4 ? "var(--coral)" : "var(--sun)");
+    $("timer").textContent = `29:${String(Math.max(0, 58 - Math.floor(t - 9.2))).padStart(2, "0")}`;
+    $("rdot").style.opacity = 0.35 + 0.65 * Math.abs(Math.cos(t * 3));
+    const speaking = t < 14.4;
+    $("speak").style.display = speaking ? "grid" : "none";
+    $("code").style.display = speaking ? "none" : "grid";
+    $("microw").style.display = speaking ? "flex" : "none";
+    $("submit").style.display = speaking ? "none" : "inline-flex";
+    if (speaking) {
+      typeIn($("q1"), t, 9.8, 40);
+      rise($("a1b"), t, 11.4, 0.4, 20);
+      typeIn($("a1"), t, 11.5, 42);
+      wave($("wave"), t, P(t, 11.2, 11.5) * (1 - P(t, 14.0, 14.3)));
+    } else {
+      rise($("code"), t, 14.45, 0.4, 20);
+      typeIn($("src"), t, 14.8, 48);
+      pop($("submit"), t, 17.2, 0.4);
+      press($("submit"), t, 18.2);
+      cur.style.display = "block";
+      cursor(cur, t, [[1000, 980, 17.2], [1240, 835, 18.1], [1240, 835, 18.9]]);
+      cur.style.opacity = P(t, 17.2, 17.5);
+    }
+  }
+
+  // 5. Proctoring: the face leaves, a flag is raised, the face comes back.
+  if (view($("v4"), t, 18.9, 23.0)) {
+    flip($("bigcam"), t, 19.0);
+    const away = eio(P(t, 19.5, 20.0)) * (1 - eio(P(t, 21.6, 22.1)));
+    $("bperson").style.transform = `translateX(${away * 620}px)`;
+    $("nofx").style.opacity = P(t, 19.9, 20.1) * (1 - P(t, 21.6, 21.8));
+    const flag = $("flag");
+    const back_ = t >= 21.8;
+    flag.style.background = back_ ? "var(--mint)" : "var(--coral)";
+    flag.textContent = back_ ? "Back on camera, the interview carries on" : "No face detected. Please stay visible on camera.";
+    const fe = back(P(t, back_ ? 21.8 : 20.0, (back_ ? 21.8 : 20.0) + 0.45));
+    flag.style.opacity = t < 20.0 ? 0 : clamp(fe * 1.5);
+    flag.style.transform = `translateX(-50%) scale(${L(0.7, 1, fe)})`;
+    $$(".pill", $("log")).forEach((p, i) => pop(p, t, 20.3 + i * 0.2, 0.4, i % 2 ? 2 : -2));
+  }
+
+  // 6. Score
+  if (view($("v5"), t, 23.0, DUR)) {
+    rise($("stitle"), t, 23.1, 0.6, 40);
+    $$(".sc", $("scores")).forEach((c, i) => {
+      flip(c, t, 23.4 + i * 0.18, 0.9, i % 2 ? 2 : -2);
+      count(c.querySelector("b"), t, 23.9 + i * 0.18, 1, +c.querySelector("b").dataset.n);
+      fill(c.querySelector("i"), t, 23.9 + i * 0.18, 1, +c.querySelector("i").dataset.v);
+    });
+  }
+}
+window.seek = seek;
+seek(0);
+</script>
+</body>
+</html>
