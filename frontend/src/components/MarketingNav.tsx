@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { FiArrowRight, FiChevronDown, FiMenu, FiX } from "react-icons/fi";
 import { useAuth } from "@/context/AuthContext";
 import icon from "@/app/icon.png";
 
@@ -124,10 +125,8 @@ export default function MarketingNav() {
         key={item.href}
         href={item.href}
         role="menuitem"
-        className={`flex flex-col gap-0.5 rounded-2xl px-3.5 py-2.5 transition-colors ${
-          itemActive
-            ? "bg-[var(--lime)] text-[var(--ink)]"
-            : "text-[var(--ink)] hover:bg-[var(--lime)]/15"
+        className={`flex flex-col gap-0.5 rounded-2xl px-3.5 py-2.5 text-[var(--ink)] transition-colors duration-150 ${
+          itemActive ? "bg-[var(--sky)]" : "hover:bg-[var(--sun)]/60"
         }`}
         onClick={() => {
           setHireOpen(false);
@@ -138,222 +137,203 @@ export default function MarketingNav() {
           }
         }}
       >
-        <span className="text-[13.5px] font-semibold">{item.title}</span>
-        <span className={`text-[11.5px] font-medium ${itemActive ? "text-[var(--ink)]/70" : "text-[var(--olive)]"}`}>
-          {item.sub}
-        </span>
+        <span className="text-[14px] font-bold">{item.title}</span>
+        <span className="text-[12.5px] font-medium text-[var(--ink-dim)]">{item.sub}</span>
       </Link>
     );
   };
+
+  const cta =
+    "flex items-center gap-1.5 rounded-full border-2 border-[var(--ink)] bg-[var(--lime)] px-3.5 py-[7px] text-[13px] font-bold text-[var(--ink)] shadow-[3px_3px_0_var(--coral)] transition-transform duration-200 hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-60 motion-reduce:transition-none motion-reduce:hover:translate-x-0 motion-reduce:hover:translate-y-0 sm:px-5 sm:py-[9px] sm:text-sm";
 
   return (
     <motion.header
       initial={{ y: -24, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-      className={`fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300 backdrop-blur-xl ${
-        scrolled ? "border-[var(--border)] bg-white/95" : "border-transparent bg-[#fdfefa]"
-      }`}
+      className="pointer-events-none fixed inset-x-0 top-0 z-50"
     >
-      <nav className="site-width flex h-[70px] items-center justify-between gap-2 lg:h-[80px]">
-        <Link href="/" className="font-display flex min-w-0 items-center gap-2 text-[17px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:gap-2.5 sm:text-[22px]">
-          <Image src={icon} alt="EvaluLabs" width={34} height={34} className="rounded-[10px]" priority />
-          <span className="truncate">EvaluLabs</span>
-        </Link>
+      <div className="site-width flex h-[70px] items-center lg:h-[80px]">
+        <nav
+          aria-label="Main"
+          className={`pointer-events-auto flex h-[54px] w-full items-center justify-between gap-2 rounded-full border-2 border-[var(--ink)] bg-[var(--page)] pl-2.5 pr-2 transition-shadow duration-300 lg:h-[60px] lg:pl-3 ${
+            scrolled ? "shadow-[5px_5px_0_var(--ink)]" : "shadow-[3px_3px_0_var(--ink)]"
+          }`}
+        >
+          <Link href="/" className="font-display flex min-w-0 items-center gap-2 text-[17px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:gap-2.5 sm:text-[20px]">
+            <Image src={icon} alt="" width={34} height={34} className="rounded-[10px]" priority />
+            <span className="truncate">EvaluLabs</span>
+          </Link>
 
-        <div className="mx-auto hidden items-center gap-1 text-[15px] lg:flex">
-          {LINKS.map((link) => {
-            const active = pathname === link.href;
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`relative rounded-full px-3 xl:px-4 py-[9px] transition-colors ${
-                  active
-                    ? "font-bold text-[var(--olive)]"
-                    : "font-medium text-[var(--ink-dim)] hover:bg-black/[0.06] hover:text-[var(--ink)]"
-                }`}
-              >
-                <span className="relative">{link.label}</span>
-              </Link>
-            );
-          })}
-
-          <div
-            ref={hireRef}
-            className="group relative"
-            onMouseEnter={() => scheduleHire(true)}
-            onMouseLeave={() => scheduleHire(false)}
-            onFocus={() => setHireOpen(true)}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHireOpen(false);
-            }}
-          >
-            <Link
-              href={ENTERPRISE_HREF}
-              onClick={() => {
-                if (hoverTimer.current) clearTimeout(hoverTimer.current);
-                setHireOpen(false);
-              }}
-              aria-haspopup="menu"
-              aria-expanded={hireOpen}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 xl:px-4 py-[9px] text-sm font-semibold ${
-                hireActive
-                  ? "bg-[var(--lime)] text-[var(--ink)]"
-                  : "text-[var(--olive)] hover:bg-[var(--lime)]/10"
-              }`}
-            >
-              For employers
-              <span
-                className={`text-[10px] leading-none transition-transform duration-150 ${hireOpen ? "rotate-180" : ""}`}
-                aria-hidden
-              >
-                ▾
-              </span>
-            </Link>
+          <div className="mx-auto hidden items-center gap-1 text-[15px] lg:flex">
+            {LINKS.map((link) => {
+              const active = pathname === link.href;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-full px-3.5 py-2 font-semibold transition-colors duration-150 xl:px-4 ${
+                    active ? "bg-[var(--ink)] text-[var(--lime)]" : "text-[var(--ink)] hover:bg-[var(--lime)]/60"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
 
             <div
-              role="menu"
-              className={`invisible absolute left-1/2 top-full z-50 w-[268px] -translate-x-1/2 pt-2.5 opacity-0 transition-[opacity,visibility,transform] duration-150 ${
-                hireOpen ? "!visible translate-y-0 opacity-100" : "translate-y-1.5"
-              }`}
+              ref={hireRef}
+              className="relative"
+              onMouseEnter={() => scheduleHire(true)}
+              onMouseLeave={() => scheduleHire(false)}
+              onFocus={() => setHireOpen(true)}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHireOpen(false);
+              }}
             >
-              <div
-                className="overflow-hidden rounded-[18px] border p-1.5 shadow-[0_12px_28px_rgba(12,12,11,0.10)]"
-                style={{ background: "var(--page)", borderColor: "var(--border-mid)" }}
+              <Link
+                href={ENTERPRISE_HREF}
+                onClick={() => {
+                  if (hoverTimer.current) clearTimeout(hoverTimer.current);
+                  setHireOpen(false);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={hireOpen}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold transition-colors duration-150 xl:px-4 ${
+                  hireActive ? "bg-[var(--sky)] text-[var(--ink)]" : "text-[var(--ink)] hover:bg-[var(--sky)]/60"
+                }`}
               >
-                <Link
-                  href={ENTERPRISE_HREF}
-                  role="menuitem"
-                  onClick={() => {
-                    setHireOpen(false);
-                    setHash("");
-                  }}
-                  className="group/overview mb-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-[var(--ink)] transition-colors"
-                  style={{ background: "var(--lime)" }}
-                >
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-[13.5px] font-semibold">Hiring platform overview</span>
-                    <span className="text-[11.5px] font-medium text-[var(--ink)]/70">See how EvaluLabs screens candidates</span>
-                  </span>
-                  <span aria-hidden className="text-base transition-transform group-hover/overview:translate-x-0.5">→</span>
-                </Link>
-                {HIRE_SECTIONS.map(renderHireLink)}
-                <div className="mx-2 my-1.5 h-px" style={{ background: "var(--border-mid)" }} />
-                {HIRE_ACTIONS.map(renderHireLink)}
+                For employers
+                <FiChevronDown
+                  size={15}
+                  aria-hidden
+                  className={`transition-transform duration-150 ${hireOpen ? "rotate-180" : ""}`}
+                />
+              </Link>
+
+              <div
+                role="menu"
+                className={`invisible absolute left-1/2 top-full z-50 w-[288px] -translate-x-1/2 pt-3 opacity-0 transition-[opacity,visibility,transform] duration-150 motion-reduce:transition-none ${
+                  hireOpen ? "!visible translate-y-0 opacity-100" : "translate-y-1.5"
+                }`}
+              >
+                <div className="rounded-[24px] border-2 border-[var(--ink)] bg-[var(--page)] p-2 shadow-[6px_6px_0_var(--ink)]">
+                  <Link
+                    href={ENTERPRISE_HREF}
+                    role="menuitem"
+                    onClick={() => {
+                      setHireOpen(false);
+                      setHash("");
+                    }}
+                    className="group/overview mb-1.5 flex items-center justify-between gap-3 rounded-2xl border-2 border-[var(--ink)] bg-[var(--lime)] px-3.5 py-3 text-[var(--ink)]"
+                  >
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-[14px] font-bold">Hiring platform overview</span>
+                      <span className="text-[12.5px] font-medium text-[var(--ink-dim)]">See how EvaluLabs screens candidates</span>
+                    </span>
+                    <FiArrowRight size={18} aria-hidden className="shrink-0 transition-transform group-hover/overview:translate-x-0.5" />
+                  </Link>
+                  {HIRE_SECTIONS.map(renderHireLink)}
+                  <div className="mx-2 my-1.5 h-0.5 rounded-full bg-[var(--ink)]/10" />
+                  {HIRE_ACTIONS.map(renderHireLink)}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
-          <button
-            type="button"
-            className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] hover:bg-black/[0.06] order-last lg:hidden"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            aria-expanded={mobileOpen}
-            onClick={() => setMobileOpen((open: boolean) => !open)}
-          >
-            <span className="sr-only">{mobileOpen ? "Close menu" : "Open menu"}</span>
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
-              {mobileOpen ? (
-                <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              ) : (
-                <path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              )}
-            </svg>
-          </button>
-          {!loading && !user && pathname !== "/login" && (
-            <button
-              onClick={() => router.push(`/login?next=${encodeURIComponent(afterAuth)}`)}
-              className="hidden sm:block rounded-full px-2.5 py-2 text-sm font-medium text-[var(--ink)] transition-opacity hover:opacity-70 sm:px-3.5 sm:py-2.5 sm:text-[14.5px]"
-            >
-              Sign in
-            </button>
-          )}
-          {loading ? (
-            <button
-              disabled
-              className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] opacity-70 sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
-            >
-              Loading…
-            </button>
-          ) : user ? (
-            <button
-              onClick={() => router.push(afterAuth)}
-              className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
-            >
-              Dashboard
-            </button>
-          ) : isEnterpriseSection ? (
-            <button
-              onClick={() => router.push("/contact")}
-              className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
-            >
-              Talk to sales
-            </button>
-          ) : (
-            <button
-              onClick={() => router.push("/register")}
-              className="flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 py-2 text-[13px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] sm:gap-2 sm:px-5 sm:py-[11px] sm:text-sm"
-            >
-              Get started
-            </button>
-          )}
-        </div>
-      </nav>
-
-      {mobileOpen && (
-        <div
-          className="max-h-[calc(100dvh-70px)] overflow-y-auto border-t px-4 py-3 lg:hidden"
-          style={{ background: "var(--page)", borderColor: "var(--border)" }}
-        >
-          <div className="flex flex-col gap-1 pb-2">
-            {!loading && !user && <Link className="rounded-xl px-3 py-2.5 text-sm sm:hidden" href={`/login?next=${encodeURIComponent(afterAuth)}`}>Sign in</Link>}
-            {LINKS.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`rounded-xl px-3 py-2.5 text-sm font-medium ${
-                  pathname === link.href ? "bg-[var(--ink)] text-[var(--page)]" : "text-[var(--ink-dim)]"
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               type="button"
-              aria-expanded={mobileHireOpen}
-              onClick={() => setMobileHireOpen((open: boolean) => !open)}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
-                hireActive ? "bg-[var(--lime)] text-[var(--ink)]" : "text-[var(--olive)]"
-              }`}
+              className="order-last grid h-10 w-10 place-items-center rounded-full border-2 border-[var(--ink)] text-[var(--ink)] transition-colors hover:bg-[var(--lime)] lg:hidden"
+              aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen((open: boolean) => !open)}
             >
-              For employers
-              <span className={`text-[10px] transition-transform ${mobileHireOpen ? "rotate-180" : ""}`} aria-hidden>
-                ▾
-              </span>
+              {mobileOpen ? <FiX size={18} aria-hidden /> : <FiMenu size={18} aria-hidden />}
             </button>
-            {mobileHireOpen && (
-              <div className="ml-2 flex flex-col gap-1 border-l pl-3" style={{ borderColor: "var(--border-mid)" }}>
-                {[{ href: ENTERPRISE_HREF, title: "Hiring platform overview", sub: "See how EvaluLabs screens candidates" }, ...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
-                  const itemActive = isItemActive(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      onClick={() => setMobileOpen(false)}
-                      href={item.href}
-                      className={`rounded-xl px-3 py-2.5 ${
-                        item.href === ENTERPRISE_HREF ? "bg-[var(--lime)]" : itemActive ? "bg-[var(--lime)]/40" : ""
-                      }`}
-                    >
-                      <span className="block text-sm font-semibold text-[var(--ink)]">{item.title}</span>
-                      <span className="mt-0.5 block text-xs text-[var(--olive)]">{item.sub}</span>
-                    </Link>
-                  );
-                })}
-              </div>
+            {!loading && !user && pathname !== "/login" && (
+              <button
+                onClick={() => router.push(`/login?next=${encodeURIComponent(afterAuth)}`)}
+                className="hidden rounded-full px-3.5 py-2 text-[14.5px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--lime)]/60 sm:block"
+              >
+                Sign in
+              </button>
             )}
+            {loading ? (
+              <button disabled className={cta}>
+                Loading…
+              </button>
+            ) : user ? (
+              <button onClick={() => router.push(afterAuth)} className={cta}>
+                Dashboard
+              </button>
+            ) : isEnterpriseSection ? (
+              <button onClick={() => router.push("/contact")} className={cta}>
+                Talk to sales
+              </button>
+            ) : (
+              <button onClick={() => router.push("/register")} className={cta}>
+                Get started
+              </button>
+            )}
+          </div>
+        </nav>
+      </div>
+
+      {mobileOpen && (
+        <div className="site-width pointer-events-auto lg:hidden">
+          <div className="max-h-[calc(100dvh-90px)] overflow-y-auto rounded-[24px] border-2 border-[var(--ink)] bg-[var(--page)] p-2.5 shadow-[6px_6px_0_var(--ink)]">
+            <div className="flex flex-col gap-1">
+              {!loading && !user && (
+                <Link className="rounded-2xl px-3.5 py-3 text-[15px] font-semibold text-[var(--ink)] sm:hidden" href={`/login?next=${encodeURIComponent(afterAuth)}`}>
+                  Sign in
+                </Link>
+              )}
+              {LINKS.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={pathname === link.href ? "page" : undefined}
+                  className={`rounded-2xl px-3.5 py-3 text-[15px] font-semibold ${
+                    pathname === link.href ? "bg-[var(--ink)] text-[var(--lime)]" : "text-[var(--ink)] hover:bg-[var(--lime)]/60"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              ))}
+              <button
+                type="button"
+                aria-expanded={mobileHireOpen}
+                onClick={() => setMobileHireOpen((open: boolean) => !open)}
+                className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left text-[15px] font-semibold text-[var(--ink)] ${
+                  hireActive ? "bg-[var(--sky)]" : "hover:bg-[var(--sky)]/60"
+                }`}
+              >
+                For employers
+                <FiChevronDown size={16} aria-hidden className={`transition-transform ${mobileHireOpen ? "rotate-180" : ""}`} />
+              </button>
+              {mobileHireOpen && (
+                <div className="ml-3 flex flex-col gap-1 border-l-2 border-[var(--ink)]/15 pl-3">
+                  {[{ href: ENTERPRISE_HREF, title: "Hiring platform overview", sub: "See how EvaluLabs screens candidates" }, ...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
+                    const itemActive = isItemActive(item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        href={item.href}
+                        className={`rounded-2xl px-3.5 py-2.5 ${
+                          item.href === ENTERPRISE_HREF ? "bg-[var(--lime)]" : itemActive ? "bg-[var(--sky)]" : ""
+                        }`}
+                      >
+                        <span className="block text-sm font-bold text-[var(--ink)]">{item.title}</span>
+                        <span className="mt-0.5 block text-[12.5px] text-[var(--ink-dim)]">{item.sub}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

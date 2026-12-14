@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import StructuredData from "@/components/StructuredData";
 import { HOME_FAQS } from "./home-faqs";
-import HomeClient from "./HomeClient";
+import HomeLanding from "./HomeLanding";
 import { faqSchema, pageMetadata, videoSchema } from "@/lib/seo";
 
 const TITLE = "EvaluLabs | Free Candidate Portal: Live Jobs, ATS Check & AI Mock Interviews";
@@ -45,7 +45,7 @@ export default function Page() {
           }),
         ]}
       />
-      <HomeClient />
+      <HomeLanding />
     </>
   );
 }

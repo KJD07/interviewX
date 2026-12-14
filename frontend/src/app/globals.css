@@ -46,6 +46,15 @@
   --warn: #925819;
   --indigo: var(--olive);
   --indigo-glow: var(--accent-glow);
+  /* Playful accents for the marketing pages (landing, nav, FAQ, footer). Ink text on all of them. */
+  --coral: oklch(75% 0.15 38);
+  --sky: oklch(84% 0.09 228);
+  --sun: oklch(90% 0.14 95);
+  --mint: oklch(87% 0.11 168);
+  --peach: oklch(87% 0.08 60);
+  --night: oklch(22% 0.04 176);
+  --night-2: oklch(30% 0.05 174);
+  --night-dim: oklch(80% 0.03 150);
 }
 
 * {

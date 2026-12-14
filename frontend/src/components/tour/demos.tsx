@@ -1,9 +1,9 @@
 "use client";
 // Animated demo scenes for product-tour steps whose real page is empty for a
-// new user (no interviews, no ATS results, no candidates yet). Same approach
-// as the home page's ProductPreview: small framer-motion mock-ups built from
-// the app's own tokens, with a fake cursor showing what to click. Every scene
-// is labelled "Example" and uses made-up data.
+// new user (no interviews, no ATS results, no candidates yet): small
+// framer-motion mock-ups built from the app's own tokens, with a fake
+// cursor showing what to click. Every scene is labelled "Example" and uses
+// made-up data.
 //
 // Loaded with next/dynamic from TourOverlay, so none of this ships until a
 // tour step actually shows a demo. Respects prefers-reduced-motion by showing

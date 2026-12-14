@@ -1,0 +1,61 @@
+[
+ {
+  "shape": "product-led sign up, 3D hero scene",
+  "theme": "brand (custom by request)",
+  "axes": "dark-panel/geometric-sans/chromatic-multi",
+  "hero": "Stage, inset dark panel, 3D card stack",
+  "nav": "kept",
+  "footer": "kept",
+  "imagery": "product built in 7 data-slots",
+  "photos": [],
+  "entry": "rise + depth fly-in",
+  "fingerprint": "home-v2-3d",
+  "sections": [
+   "hero",
+   "company strips",
+   "six moves",
+   "figures",
+   "interviews",
+   "faq",
+   "close"
+  ],
+  "signature": "3D stack of portal cards tilting with the pointer, job board re-ranks by role",
+  "waived": [
+   "84",
+   "59",
+   "77"
+  ],
+  "prompt": "rewrite /home, more colour, animation, 3D",
+  "date": "2026-12-14",
+  "mode": "build"
+ },
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "page",
+  "shape": "product-led sign up",
+  "theme": "brand",
+  "axes": "light/geometric-sans/chromatic-green",
+  "hero": "Stage",
+  "nav": "kept",
+  "footer": "kept",
+  "imagery": "product samples built in 7 slots",
+  "photos": [],
+  "entry": "none",
+  "fingerprint": "stage/switcher/figures-band/bento/faq/close-band",
+  "sections": [
+   "hero board",
+   "switcher",
+   "figures band",
+   "bento",
+   "faq",
+   "close band"
+  ],
+  "signature": "sample job board re-ranking for the picked role",
+  "waived": [
+   "84"
+  ],
+  "prompt": "EvaluLabs candidate portal landing page, playful",
+  "date": "2026-12-14"
+ }
+]
