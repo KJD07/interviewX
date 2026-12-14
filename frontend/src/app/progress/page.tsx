@@ -477,6 +477,9 @@ function DetailedView({
                 page={companySearch.page}
                 totalPages={companySearch.totalPages}
                 onChange={companySearch.setPage}
+                pageSize={companySearch.pageSize}
+                onPageSizeChange={companySearch.setPageSize}
+                totalItems={companySearch.matchCount}
               />
             )}
           </Card>

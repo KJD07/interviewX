@@ -466,6 +466,14 @@ a, button {
   background: linear-gradient(#f3f7ed 5%, transparent 55%),
     url("/brand/trail.webp") 77% bottom / cover;
 }
+/* Short laptop screens: tighten the login/register side panel so its
+   landscape still shows within one screen. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .auth-panel .auth-panel-text { padding-top: 28px; }
+  .auth-panel .auth-panel-text h1 { margin-top: 12px; font-size: 44px; }
+  .auth-panel .auth-panel-text p { margin-top: 10px; font-size: 15px; line-height: 1.5; }
+  .auth-panel .auth-panel-cards { margin-top: 16px; margin-bottom: -40px; }
+}
 .auth-card {
   background: var(--surface);
   border: 1px solid var(--border);

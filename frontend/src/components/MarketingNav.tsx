@@ -49,6 +49,17 @@ export default function MarketingNav() {
   const [mobileHireOpen, setMobileHireOpen] = useState(false);
   const [hash, setHash] = useState("");
   const hireRef = useRef<HTMLDivElement>(null);
+  // Hover intent: a short delay before opening (so passing over the label or
+  // reaching for it doesn't pop the menu) and before closing (so the gap to the
+  // menu doesn't close it).
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleHire = (open: boolean) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHireOpen(open), open ? 200 : 150);
+  };
+  useEffect(() => () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -171,11 +182,19 @@ export default function MarketingNav() {
           <div
             ref={hireRef}
             className="group relative"
-            onMouseEnter={() => setHireOpen(true)}
-            onMouseLeave={() => setHireOpen(false)}
+            onMouseEnter={() => scheduleHire(true)}
+            onMouseLeave={() => scheduleHire(false)}
+            onFocus={() => setHireOpen(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHireOpen(false);
+            }}
           >
             <Link
               href={ENTERPRISE_HREF}
+              onClick={() => {
+                if (hoverTimer.current) clearTimeout(hoverTimer.current);
+                setHireOpen(false);
+              }}
               aria-haspopup="menu"
               aria-expanded={hireOpen}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 xl:px-4 py-[9px] text-sm font-semibold ${
@@ -186,7 +205,7 @@ export default function MarketingNav() {
             >
               For employers
               <span
-                className={`text-[10px] leading-none transition-transform duration-150 ${hireOpen ? "rotate-180" : "group-hover:rotate-180"}`}
+                className={`text-[10px] leading-none transition-transform duration-150 ${hireOpen ? "rotate-180" : ""}`}
                 aria-hidden
               >
                 ▾
@@ -195,7 +214,7 @@ export default function MarketingNav() {
 
             <div
               role="menu"
-              className={`invisible absolute left-1/2 top-full z-50 w-[268px] -translate-x-1/2 pt-2.5 opacity-0 transition-[opacity,visibility,transform] duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 ${
+              className={`invisible absolute left-1/2 top-full z-50 w-[268px] -translate-x-1/2 pt-2.5 opacity-0 transition-[opacity,visibility,transform] duration-150 ${
                 hireOpen ? "!visible translate-y-0 opacity-100" : "translate-y-1.5"
               }`}
             >
@@ -203,6 +222,22 @@ export default function MarketingNav() {
                 className="overflow-hidden rounded-[18px] border p-1.5 shadow-[0_12px_28px_rgba(12,12,11,0.10)]"
                 style={{ background: "var(--page)", borderColor: "var(--border-mid)" }}
               >
+                <Link
+                  href={ENTERPRISE_HREF}
+                  role="menuitem"
+                  onClick={() => {
+                    setHireOpen(false);
+                    setHash("");
+                  }}
+                  className="group/overview mb-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-[var(--ink)] transition-colors"
+                  style={{ background: "var(--lime)" }}
+                >
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[13.5px] font-semibold">Hiring platform overview</span>
+                    <span className="text-[11.5px] font-medium text-[var(--ink)]/70">See how EvaluLabs screens candidates</span>
+                  </span>
+                  <span aria-hidden className="text-base transition-transform group-hover/overview:translate-x-0.5">→</span>
+                </Link>
                 {HIRE_SECTIONS.map(renderHireLink)}
                 <div className="mx-2 my-1.5 h-px" style={{ background: "var(--border-mid)" }} />
                 {HIRE_ACTIONS.map(renderHireLink)}
@@ -301,14 +336,16 @@ export default function MarketingNav() {
             </button>
             {mobileHireOpen && (
               <div className="ml-2 flex flex-col gap-1 border-l pl-3" style={{ borderColor: "var(--border-mid)" }}>
-                {[{ href: ENTERPRISE_HREF, title: "For employers", sub: "Explore the hiring platform" }, ...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
+                {[{ href: ENTERPRISE_HREF, title: "Hiring platform overview", sub: "See how EvaluLabs screens candidates" }, ...HIRE_SECTIONS, ...HIRE_ACTIONS].map((item) => {
                   const itemActive = isItemActive(item.href);
                   return (
                     <Link
                       key={item.href}
                       onClick={() => setMobileOpen(false)}
                       href={item.href}
-                      className={`rounded-xl px-3 py-2.5 ${itemActive ? "bg-[var(--lime)]/40" : ""}`}
+                      className={`rounded-xl px-3 py-2.5 ${
+                        item.href === ENTERPRISE_HREF ? "bg-[var(--lime)]" : itemActive ? "bg-[var(--lime)]/40" : ""
+                      }`}
                     >
                       <span className="block text-sm font-semibold text-[var(--ink)]">{item.title}</span>
                       <span className="mt-0.5 block text-xs text-[var(--olive)]">{item.sub}</span>

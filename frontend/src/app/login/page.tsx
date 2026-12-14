@@ -80,30 +80,30 @@ function LoginContent() {
       subtitle="Practice against verified questions, or screen candidates with your own bank. Same interviewer. Same scores."
       points={LOGIN_POINTS}
       extra={
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid grid-cols-2 gap-3">
           <Link
             href="/"
-            className="card-hover flex flex-col rounded-[20px] bg-[var(--ink)] p-5 text-[var(--page)]"
+            className="card-hover flex flex-col rounded-[18px] border border-white/15 bg-[color-mix(in_srgb,var(--ink)_86%,transparent)] p-4 text-[var(--page)] shadow-[0_10px_34px_rgba(23,42,32,0.14)] backdrop-blur-xl"
           >
             <span className="font-mono text-[10px] tracking-[0.16em] text-[var(--lime)]">
               EVALULABS
             </span>
-            <span className="font-display mt-3 text-[18px] font-semibold tracking-[-0.02em]">
+            <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
               Mock interviews
             </span>
-            <span className="mt-1.5 text-[13px] leading-relaxed text-[#A3A29A]">
+            <span className="mt-1 hidden text-[13px] leading-snug text-[#C9C8BF] sm:block">
               Verified company questions, voice mode, and a readiness score that climbs.
             </span>
           </Link>
           <Link
             href="/contact"
-            className="card-hover flex flex-col rounded-[20px] bg-[var(--lime)] p-5 text-[var(--ink)]"
+            className="card-hover flex flex-col rounded-[18px] border border-white/50 bg-[color-mix(in_srgb,var(--lime)_82%,transparent)] p-4 text-[var(--ink)] shadow-[0_10px_34px_rgba(23,42,32,0.12)] backdrop-blur-xl"
           >
             <span className="font-mono text-[10px] tracking-[0.16em]">HIRE WITH US</span>
-            <span className="font-display mt-3 text-[18px] font-semibold tracking-[-0.02em]">
+            <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
               Talk to sales
             </span>
-            <span className="mt-1.5 text-[13px] leading-relaxed text-[#3C4118]">
+            <span className="mt-1 hidden text-[13px] leading-snug text-[#3C4118] sm:block">
               Hiring teams and colleges don&apos;t self-serve. We stand up the workspace with you.
             </span>
           </Link>

@@ -26,13 +26,28 @@ export default function AuthPageShell({
       <MarketingNav />
 
       <section className="grid min-h-screen items-stretch bg-white pt-[70px] lg:grid-cols-[1fr_1.1fr] lg:pt-20">
-        <div className="order-2 flex min-w-0 flex-col lg:order-1">
-          <div className="flex-1 bg-[#f3f7ed] px-[9%] pt-10 lg:pt-16">
+        {/* One screen tall: text and cards on top, the landscape fills the
+            rest. On desktop it stays pinned while a long form scrolls. */}
+        <div className="auth-panel order-2 flex min-h-[calc(100svh-70px)] min-w-0 flex-col bg-[#f3f7ed] lg:sticky lg:top-20 lg:order-1 lg:h-[calc(100svh-80px)] lg:min-h-[560px] lg:self-start lg:overflow-hidden">
+          <div className="auth-panel-text shrink-0 px-[7%] pt-8 sm:px-[9%] sm:pt-10 lg:pt-12">
             <span className="font-label">{eyebrow}</span>
-            <h1 className="font-display mt-5 max-w-xl text-4xl font-bold leading-[1.04] lg:text-[54px]">{title}</h1>
-            <p className="mt-4 max-w-lg text-[17px] leading-relaxed text-[var(--ink-dim)]">{subtitle}</p>
+            <h1 className="font-display mt-4 max-w-xl text-[32px] font-bold leading-[1.04] sm:mt-5 sm:text-4xl lg:text-[54px]">{title}</h1>
+            <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-[var(--ink-dim)] sm:mt-4 sm:text-[17px]">{subtitle}</p>
           </div>
-          <div aria-hidden className="auth-landscape h-56 lg:h-[40vh]" />
+          {/* Highlights and links on frosted glass (like the site header),
+              partly over the landscape so they're in view next to the form. */}
+          <div className="auth-panel-cards relative z-10 mx-[7%] mt-5 -mb-12 sm:mx-[9%] sm:mt-6 sm:-mb-16">
+            <div className="grid grid-cols-3 rounded-[20px] border border-white/70 bg-white/55 shadow-[0_10px_34px_rgba(23,42,32,0.10)] backdrop-blur-xl">
+              {points.map((item, i) => (
+                <div key={item.label} className={`px-3 py-3 sm:px-5 sm:py-4 ${i > 0 ? "border-l border-white/80" : ""}`}>
+                  <div className="font-label !text-[10px] sm:!text-[11px]">{item.label}</div>
+                  <div className="mt-1 text-[13px] font-bold leading-snug sm:text-[15px]">{item.value}</div>
+                </div>
+              ))}
+            </div>
+            {extra}
+          </div>
+          <div aria-hidden className="auth-landscape min-h-56 flex-1 lg:min-h-[140px]" />
         </div>
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -42,18 +57,6 @@ export default function AuthPageShell({
           {children}
         </motion.div>
       </section>
-
-      <div className="mx-auto max-w-4xl px-5 pt-10">
-        <div className="ui-card grid gap-5 p-6 sm:grid-cols-3">
-          {points.map((item) => (
-            <div key={item.label}>
-              <div className="font-label">{item.label}</div>
-              <div className="mt-1 text-base font-bold">{item.value}</div>
-            </div>
-          ))}
-        </div>
-        {extra}
-      </div>
 
       <div className="mt-16">
         <MarketingFooter />

@@ -186,17 +186,17 @@ export default function RegisterPage() {
       extra={
         <Link
           href="/contact"
-          className="card-hover mt-4 flex flex-col rounded-[20px] bg-[var(--lime)] p-5 text-[var(--ink)]"
+          className="mt-3 card-hover flex flex-col rounded-[18px] border border-white/50 bg-[color-mix(in_srgb,var(--lime)_82%,transparent)] p-4 text-[var(--ink)] shadow-[0_10px_34px_rgba(23,42,32,0.12)] backdrop-blur-xl"
         >
           <span className="font-mono text-[10px] tracking-[0.16em]">HIRING TEAMS · COLLEGES</span>
-          <span className="font-display mt-3 text-[18px] font-semibold tracking-[-0.02em]">
+          <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
             Don&apos;t register here to hire.
           </span>
-          <span className="mt-1.5 text-[13px] leading-relaxed text-[#3C4118]">
+          <span className="mt-1 hidden text-[13px] leading-snug text-[#3C4118] sm:block">
             Enterprise workspaces are set up with our team. Talk to sales and we&apos;ll stand up
             your question bank, invites and scored reports.
           </span>
-          <span className="mt-3 text-sm font-semibold">Talk to sales →</span>
+          <span className="mt-2 text-sm font-semibold">Talk to sales →</span>
         </Link>
       }
     >

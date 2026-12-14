@@ -304,6 +304,9 @@ export default function SkillsPage() {
                             page={skillSearch.page}
                             totalPages={skillSearch.totalPages}
                             onChange={skillSearch.setPage}
+                            pageSize={skillSearch.pageSize}
+                            onPageSizeChange={skillSearch.setPageSize}
+                            totalItems={skillSearch.matchCount}
                           />
                         )}
                       </>

@@ -12,7 +12,7 @@ import PaginationControls from "@/components/PaginationControls";
 import RealInterviewReportsCard from "@/components/RealInterviewReportsCard";
 import RealInterviewReportModal from "@/components/RealInterviewReportModal";
 import LineChart from "@/components/LineChart";
-import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
+import { PAGE_SIZE_OPTIONS, useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton, SkeletonTable } from "@/components/Skeleton";
 import {
   PageContainer, PageHeader, Card, StatTile, EmptyState, Notice, Segmented, SearchField,
@@ -515,12 +515,15 @@ export default function DashboardPage() {
                 </>
               )}
 
-              {!sessionSearch.isSearching && sessionSearch.totalPages > 1 && (
-                <div className="pb-5 border-t" style={{ borderColor: "var(--border)" }}>
+              {!sessionSearch.isSearching && sessionSearch.matchCount > PAGE_SIZE_OPTIONS[0] && (
+                <div className="pb-5 px-6 border-t" style={{ borderColor: "var(--border)" }}>
                   <PaginationControls
                     page={sessionSearch.page}
                     totalPages={sessionSearch.totalPages}
                     onChange={sessionSearch.setPage}
+                    pageSize={sessionSearch.pageSize}
+                    onPageSizeChange={sessionSearch.setPageSize}
+                    totalItems={sessionSearch.matchCount}
                   />
                 </div>
               )}
