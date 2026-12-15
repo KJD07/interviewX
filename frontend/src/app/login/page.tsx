@@ -4,24 +4,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
+import { getRedirectPath, nextQuery } from "@/lib/redirect";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import AuthPageShell, {
   authInputClass,
   authInputStyle,
   authLabelClass,
 } from "@/components/AuthPageShell";
-
-function getRedirectPath(next: string | null) {
-  // Same-origin paths only. Resolving through URL() also rejects "/\\evil.com"
-  // and "/<tab>/evil.com", which browsers normalise to another site.
-  if (!next || !next.startsWith("/") || typeof window === "undefined") return "/dashboard";
-  try {
-    const url = new URL(next, window.location.origin);
-    return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "/dashboard";
-  } catch {
-    return "/dashboard";
-  }
-}
 
 const LOGIN_POINTS = [
   { label: "Interview", value: "Panel-grade pressure" },
@@ -57,7 +46,7 @@ function LoginContent() {
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "EMAIL_NOT_VERIFIED") {
-          router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+          router.push(`/verify-email?email=${encodeURIComponent(email)}${nextQuery(searchParams.get("next")).replace("?", "&")}`);
           return;
         }
         setError(err.detail);
@@ -198,7 +187,7 @@ function LoginContent() {
 
       <p className="mt-6 text-center text-sm text-[var(--ink-faint)]">
         No account?{" "}
-        <Link href="/register" className="font-semibold text-[var(--olive)] hover:underline">
+        <Link href={`/register${nextQuery(searchParams.get("next"))}`} className="font-semibold text-[var(--olive)] hover:underline">
           Create one
         </Link>
         <span className="mt-2 block text-[13px]">

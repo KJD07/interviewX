@@ -6,7 +6,7 @@ import type { TourDef } from "./types";
 // centred card with the same text, so no step can get the tour stuck.
 export const candidateTour: TourDef = {
   key: "candidate",
-  version: 1,
+  version: 2,
   title: "New here? Take a quick tour",
   intro: "See what each tab does: mock interviews, typed practice, live jobs, progress and your profile.",
   paths: ["/dashboard", "/companies", "/skills", "/practice", "/jobs", "/progress", "/profile"],
@@ -96,6 +96,15 @@ export const candidateTour: TourDef = {
       placement: "left",
       title: "Save, share and apply",
       body: "Save a job for later, share it, or Apply to open the posting with a copy-ready apply kit and add it to your tracker. Details & ATS opens the full posting and the resume check.",
+    },
+    {
+      id: "portal-apply",
+      route: "/jobs",
+      target: "jobs-portal-apply",
+      placement: "bottom",
+      since: 2,
+      title: "Apply on EvaluLabs",
+      body: "Jobs marked Apply on EvaluLabs were posted here by the company. Apply fills the form from your profile, so you only answer the company's own questions. They can invite you to an interview, but never see your email or phone.",
     },
     {
       id: "ats-check",

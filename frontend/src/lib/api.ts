@@ -1018,6 +1018,112 @@ export interface OrgQuestionUploadResult {
 
 export type InviteDecision = "" | "selected" | "rejected";
 
+export type OpeningStatus = "draft" | "live" | "archived";
+export type OpeningQuestionType = "short" | "long" | "yes_no" | "choice" | "number";
+export type ApplicantStatus = "new" | "shortlisted" | "rejected" | "invited";
+export type OpeningWorkMode = "" | "remote" | "hybrid" | "onsite";
+export type EmploymentType = "full_time" | "part_time" | "internship" | "contract";
+
+export interface OpeningQuestion {
+  id: string;
+  type: OpeningQuestionType;
+  label: string;
+  required: boolean;
+  options?: string[];
+}
+
+export interface OpeningInput {
+  title: string;
+  location: string;
+  work_mode: OpeningWorkMode;
+  employment_type: EmploymentType;
+  exp_min: number | null;
+  exp_max: number | null;
+  description: string;
+  skills: string[];
+  questions: OpeningQuestion[];
+}
+
+export interface PublicOpening extends OpeningInput {
+  id: number;
+  organization: string;
+  published_at: string | null;
+}
+
+export interface OrgOpening extends PublicOpening {
+  status: OpeningStatus;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Days until auto-archive (live) or deletion (archived); null for drafts. */
+  days_left: number | null;
+  applicant_count: number | null;
+  counts: ({ total: number } & Partial<Record<ApplicantStatus, number>>) | null;
+}
+
+export interface OrgOpeningList {
+  results: OrgOpening[];
+  status_counts: Record<OpeningStatus, number>;
+  purge_days: number;
+  max_live_days: number;
+}
+
+/** What a recruiter sees of an applicant: never their email or phone. */
+export interface ApplicantCard {
+  id: number;
+  name: string;
+  headline: string;
+  location: string;
+  experience_years: number | null;
+  current_role: string;
+  match_score: number | null;
+  matched_skills: string[];
+  status: ApplicantStatus;
+  invited: boolean;
+  applied_at: string;
+}
+
+export interface ApplicantPage {
+  results: ApplicantCard[];
+  count: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ApplicantDetail extends ApplicantCard {
+  profile: Partial<ApplicantProfile>;
+  answers: { id: string; label: string; type: OpeningQuestionType; value: string | number }[];
+  resume_filename: string;
+  /** The resume's text, with emails and phone numbers hidden. No resume file is ever served. */
+  resume_text: string;
+  opening: { id: number; title: string };
+}
+
+/** The profile copy an application is made of (prefilled from /profile). */
+export interface ApplicantProfile {
+  full_name: string;
+  headline: string;
+  email: string;
+  phone: string;
+  location: string;
+  summary: string;
+  total_experience_years: number | null;
+  skills: string[];
+  experience: { title?: string; company?: string; start?: string; end?: string; description?: string }[];
+  education: { degree?: string; institution?: string; start?: string; end?: string }[];
+  linkedin_url: string;
+  github_url: string;
+  portfolio_url: string;
+}
+
+export interface OpeningApplyInfo {
+  opening: PublicOpening;
+  profile: ApplicantProfile;
+  /** File name of the resume on the candidate's profile, or "". */
+  profile_resume: string;
+  applied_at: string | null;
+}
+
 export interface OrgCandidateInvite {
   id: number;
   candidate_email: string;
@@ -1079,6 +1185,30 @@ export interface TalentSearchResult {
 
 export const organizations = {
   dashboard: () => request<OrgDashboard>("/api/enterprise/dashboard/"),
+
+  // The organization's own job postings and their applicants.
+  openings: {
+    list: (status?: OpeningStatus) =>
+      request<OrgOpeningList>(`/api/enterprise/openings/${status ? `?status=${status}` : ""}`),
+    get: (id: number) => request<OrgOpening>(`/api/enterprise/openings/${id}/`),
+    create: (body: OpeningInput) =>
+      request<OrgOpening>("/api/enterprise/openings/", { method: "POST", body: JSON.stringify(body) }),
+    update: (id: number, body: Partial<OpeningInput>) =>
+      request<OrgOpening>(`/api/enterprise/openings/${id}/`, { method: "PATCH", body: JSON.stringify(body) }),
+    remove: (id: number) => request<void>(`/api/enterprise/openings/${id}/`, { method: "DELETE" }),
+    setStatus: (id: number, status: OpeningStatus) =>
+      request<OrgOpening>(`/api/enterprise/openings/${id}/status/`, { method: "POST", body: JSON.stringify({ status }) }),
+    applications: (id: number, params: { status?: ApplicantStatus | ""; q?: string; sort?: "match" | "recent"; page?: number } = {}) => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, String(value)); });
+      return request<ApplicantPage>(`/api/enterprise/openings/${id}/applications/?${query}`);
+    },
+    application: (appId: number) => request<ApplicantDetail>(`/api/enterprise/openings/applications/${appId}/`),
+    setApplicationStatus: (appId: number, status: "new" | "shortlisted" | "rejected") =>
+      request<ApplicantCard>(`/api/enterprise/openings/applications/${appId}/`, {
+        method: "PATCH", body: JSON.stringify({ status }),
+      }),
+  },
   topicInsights: () => request<OrgTopicInsights>("/api/enterprise/topic-insights/"),
 
   retryAssessment: (inviteId: number) =>
@@ -1141,6 +1271,14 @@ export const organizations = {
       request<OrgCandidateInvite>("/api/enterprise/invites/", {
         method: "POST",
         body: JSON.stringify({ round, candidate_email, expires_at }),
+      }),
+
+    // Invite job-opening applicants; the server uses their account emails and
+    // returns counts only (recruiters never see applicants' contact details).
+    fromApplications: (round: number, application_ids: number[], expires_at: string) =>
+      request<{ created_count: number; skipped_count: number }>("/api/enterprise/invites/from-applications/", {
+        method: "POST",
+        body: JSON.stringify({ round, application_ids, expires_at }),
       }),
 
     createBulk: (round: number, candidate_emails: string[], expires_at: string) =>
@@ -1338,6 +1476,8 @@ export interface Job {
   application_status: ApplicationStatus | null;
   match: number | null; // 0-100 vs the candidate profile; null without a profile
   description?: string;
+  /** Set for an organization's own posting on EvaluLabs: apply at /openings/<id>/apply. */
+  opening_id?: number | null;
 }
 
 export interface JobFilters {
@@ -1568,6 +1708,13 @@ function jobQuery(f: JobFilters): string {
   if (f.sort) p.set("sort", f.sort);
   return p.toString();
 }
+
+// Organizations' job postings, for candidates.
+export const jobOpenings = {
+  get: (id: number) => request<PublicOpening>(`/api/openings/${id}/`, {}, true, false),
+  applyInfo: (id: number) => request<OpeningApplyInfo>(`/api/openings/${id}/apply/`),
+  apply: (id: number, form: FormData) => postForm<{ applied_at: string }>(`/api/openings/${id}/apply/`, form),
+};
 
 export const careers = {
   jobs: (filters: JobFilters = {}) => request<JobListResponse>(`/api/careers/jobs/?${jobQuery(filters)}`),

@@ -16,6 +16,7 @@ import {
   mergeInvite, questionTally, useInviteDetails, type InviteDetailEntry,
   DecisionBadge, DecisionBar,
 } from "./InterviewReport";
+import InviteApplicantsCard from "./openings/InviteApplicants";
 import { answeredScore, scoreTone, topicSummary } from "@/lib/questionVerdict";
 import { trackEvent } from "@/lib/posthog";
 import { useTourReady } from "@/context/TourContext";
@@ -1651,6 +1652,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
 
               {view === "candidate" && (
                 <div className="space-y-6">
+                  <InviteApplicantsCard dashboard={dashboard} />
                   <InviteForm dashboard={dashboard} onInvited={load} />
                   <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
                     {invitesSent} round invite(s) sent so far.{" "}

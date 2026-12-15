@@ -728,6 +728,54 @@ function TalentDemo() {
   );
 }
 
+// Job openings: a live posting with applicants (match %, Shortlisted), then
+// "Invite 1 to interview". Same labels as /enterprise/openings and its applicants page.
+const OPENINGS_PHASES = [1800, 1000, 3600];
+function EnterpriseOpeningsDemo() {
+  const { phase, still } = usePhases(OPENINGS_PHASES, 2);
+  const applicants: [string, string, number, string][] = [
+    ["Kavya M.", "Backend engineer · 6 yrs", 80, "Shortlisted"],
+    ["Arjun R.", "Full-stack developer · 4 yrs", 58, "New"],
+  ];
+  return (
+    <Frame path="/enterprise/openings">
+      <div className="px-3.5 pt-3 text-[11px]" style={{ color: "var(--ink)" }}>
+        <div className="flex items-center justify-between rounded-[9px] px-2.5 py-2" style={{ border: "1px solid var(--border-mid)" }}>
+          <div>
+            <p className="font-semibold">Senior Backend Engineer</p>
+            <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>Bengaluru · Hybrid · Full-time · 4–8 yrs</p>
+            <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>2 applicants · 3 questions</p>
+          </div>
+          <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--page)" }}>Applicants</span>
+        </div>
+        {phase >= 1 && (
+          <motion.ul {...fade} className="mt-2 space-y-1.5">
+            {applicants.map(([name, role, match, status], i) => (
+              <li key={name} className="flex items-center gap-2 rounded-[9px] px-2.5 py-1.5" style={{ border: "1px solid var(--border)" }}>
+                <span className="inline-block h-3 w-3 rounded-[3px]" style={{ border: "1px solid var(--ink-dim)", background: i === 0 && phase === 2 ? "var(--ink)" : "transparent" }} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{name}</p>
+                  <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>{role}</p>
+                </div>
+                <span className="font-semibold tabular-nums">{match}%</span>
+                <span className="rounded-full px-2 py-0.5 text-[9.5px] font-semibold"
+                  style={status === "Shortlisted" ? { background: "var(--success-bg)", color: "#2F6B48" } : { background: "var(--surface-2)", color: "var(--ink-dim)" }}>{status}</span>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+        {phase === 2 && (
+          <motion.div {...fade} className="mt-2 flex items-center gap-2">
+            <span className="rounded-full px-2.5 py-1 text-[10px]" style={{ border: "1px solid var(--border-mid)" }}>Backend Engineer — Technical Screen</span>
+            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--page)" }}>Invite 1 to interview</span>
+          </motion.div>
+        )}
+      </div>
+      {!still && <Cursor x={phase >= 1 ? "12%" : "85%"} y={phase >= 1 ? "48%" : "22%"} clicking={phase === 1} />}
+    </Frame>
+  );
+}
+
 const DEMOS: Record<DemoKey, () => ReactElement> = {
   voice: VoiceDemo,
   results: ResultsDemo,
@@ -737,6 +785,7 @@ const DEMOS: Record<DemoKey, () => ReactElement> = {
   "ent-report": EnterpriseReportDemo,
   "ent-topics": EnterpriseTopicsDemo,
   talent: TalentDemo,
+  "ent-openings": EnterpriseOpeningsDemo,
 };
 
 export default function TourDemo({ name }: { name: DemoKey }) {

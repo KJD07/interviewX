@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
+import { nextFromLocation, nextQuery } from "@/lib/redirect";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import AuthPageShell, {
   authInputClass,
@@ -86,8 +87,12 @@ export default function RegisterPage() {
     ]
   );
 
+  // Where to go after signing up (e.g. back to a job opening's apply page).
+  const [next, setNext] = useState("/");
+  useEffect(() => setNext(nextFromLocation("/")), []);
+
   useEffect(() => {
-    if (user) router.replace("/");
+    if (user) router.replace(nextFromLocation("/"));
   }, [user, router]);
 
   const handleGoogleStart = useCallback(() => setSubmitting(true), []);
@@ -125,7 +130,7 @@ export default function RegisterPage() {
       setSubmitting(true);
       try {
         const result = await register(email, username, password, password2);
-        router.push(`/verify-email?email=${encodeURIComponent(result.email)}`);
+        router.push(`/verify-email?email=${encodeURIComponent(result.email)}${nextQuery(next === "/" ? null : next).replace("?", "&")}`);
       } catch (err) {
         if (err instanceof ApiError) {
           const body = err.body;
@@ -159,6 +164,7 @@ export default function RegisterPage() {
       }
     },
     [
+      next,
       email,
       username,
       password,
@@ -206,7 +212,7 @@ export default function RegisterPage() {
       </h2>
 
       <div className="mt-6">
-        <GoogleSignInButton onError={handleGoogleError} onStart={handleGoogleStart} />
+        <GoogleSignInButton redirectPath={next} onError={handleGoogleError} onStart={handleGoogleStart} />
       </div>
 
       <div className="my-6 flex items-center gap-3">

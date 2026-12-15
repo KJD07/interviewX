@@ -5,10 +5,10 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 6,
+  version: 7,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
-  paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
+  paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/openings", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
   needsReady: true,
   steps: [
     {
@@ -77,6 +77,43 @@ export const enterpriseTour: TourDef = {
       placement: "left",
       title: "Upload questions",
       body: "Download the template, fill in your roles, rounds and questions, and upload it. New rounds can be used in invites straight away.",
+    },
+    {
+      id: "openings",
+      route: "/enterprise/openings",
+      target: "ent-openings",
+      placement: "top",
+      demo: "ent-openings",
+      since: 7,
+      title: "Post job openings",
+      body: "Post a job on EvaluLabs and choose Go live: it gets a public page and shows in candidates' Live jobs. Applicants apply with their profile, so you see their experience, skills, a match % and resume without asking for them again. Live postings archive after 60 days; archived ones are deleted with their applicants after 15 days.",
+    },
+    {
+      id: "opening-questions",
+      route: "/enterprise/openings",
+      target: "ent-opening-new",
+      placement: "bottom",
+      since: 7,
+      title: "Ask your own questions",
+      body: "In + New opening, add questions a profile doesn't answer, like notice period: short or long text, yes/no, single choice or a number, each optional or required.",
+    },
+    {
+      id: "applicants",
+      route: "/enterprise/openings",
+      target: "ent-openings",
+      placement: "top",
+      since: 7,
+      title: "Review applicants",
+      body: "Open Applicants on a posting to see everyone who applied, best match first. Open one to read their answers and resume, then Shortlist or Reject. Their email and phone stay private: tick applicants and invite them to an AI interview instead.",
+    },
+    {
+      id: "invite-applicants",
+      route: "/enterprise/candidate",
+      target: "ent-invite-applicants",
+      placement: "bottom",
+      since: 7,
+      title: "Invite applicants",
+      body: "Pick a job opening, tick its shortlisted applicants, choose a round and send. No emails to type: each invite goes to the address on the applicant's EvaluLabs account.",
     },
     {
       id: "invite",

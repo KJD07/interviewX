@@ -33,6 +33,7 @@ urlpatterns = [
     path("api/subscriptions/", include("apps.subscriptions.urls")),
     path("api/reviews/", include("apps.reviews.urls")),
     path("api/enterprise/", include("apps.enterprise.urls")),
+    path("api/openings/", include("apps.enterprise.opening_urls")),
     path("api/support/", include("apps.support.urls")),
 ]
 

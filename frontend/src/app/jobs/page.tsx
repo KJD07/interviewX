@@ -600,6 +600,11 @@ function JobCard({
               {job.work_mode && <Badge>{MODE_LABEL[job.work_mode]}</Badge>}
               {job.exp_min !== null && <Badge>{expLabel(job.exp_min, job.exp_max)}</Badge>}
               {job.application_status && <Badge strong>Applied ✓</Badge>}
+              {job.opening_id != null && (
+                <span data-tour="jobs-portal-apply" title="Posted on EvaluLabs: apply here with your profile">
+                  <Badge strong>Apply on EvaluLabs</Badge>
+                </span>
+              )}
               {job.skills.slice(0, 5).map((s) => (
                 <span key={s} className="tag tag-outline">{s}</span>
               ))}
@@ -621,9 +626,16 @@ function JobCard({
           <button onClick={onToggle} className="btn btn-secondary btn-sm" aria-expanded={open}>
             {open ? "Hide details" : "Details & ATS"}
           </button>
-          <button onClick={() => setKitOpen(true)} className="btn btn-primary btn-sm">
-            {job.application_status ? "Open posting ↗" : "Apply ↗"}
-          </button>
+          {job.opening_id != null ? (
+            // The organization posted it here: apply on EvaluLabs with the candidate's profile.
+            <Link href={`/openings/${job.opening_id}/apply`} className="btn btn-primary btn-sm">
+              {job.application_status ? "View application" : "Apply"}
+            </Link>
+          ) : (
+            <button onClick={() => setKitOpen(true)} className="btn btn-primary btn-sm">
+              {job.application_status ? "Open posting ↗" : "Apply ↗"}
+            </button>
+          )}
         </div>
       </div>
       {kitOpen && <ApplyKit job={job} profile={profile} onOpenForm={apply} onClose={closeKit} />}

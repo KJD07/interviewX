@@ -14,6 +14,8 @@ command then adds a small question bank and ten candidate invites in every
 stage: pending, live, being scored, assessment failed, finished (with scores,
 feedback, a question-by-question report and a duration) and expired. Two
 finished candidates start out Selected and one Rejected, for the shortlist CSV.
+It also adds job openings: one live posting with three applicants, and one
+archived 16 days ago (the next retention run deletes it).
 
 Re-running is safe: the demo candidates (emails @demo.evalulabs.test) and
 their interviews are deleted and recreated; your own invites are untouched,
@@ -34,7 +36,11 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.companies.models import InterviewQuestion, Role, Round
 from apps.enterprise.imports import get_or_create_org_company
-from apps.enterprise.models import Organization, OrganizationMember, OrgCandidateInvite
+from apps.careers.models import CandidateProfile
+from apps.enterprise import openings
+from apps.enterprise.models import (
+    JobOpening, JobOpeningApplication, Organization, OrganizationMember, OrgCandidateInvite,
+)
 from apps.interviews.models import InterviewSession
 from core.read_cache import invalidate_enterprise_dashboard_cache
 
@@ -122,6 +128,37 @@ INVITES = [
 DEMO_DECISIONS = {"aarav.sharma": "selected", "priya.nair": "selected", "rohan.verma": "rejected"}
 
 
+DEMO_QUESTIONS = [
+    {"id": "notice", "type": "number", "label": "Notice period (days)", "required": True},
+    {"id": "relocate", "type": "yes_no", "label": "Can you work from Bengaluru three days a week?", "required": True},
+    {"id": "why", "type": "long", "label": "Why do you want this role?", "required": False},
+]
+DEMO_OPENINGS = [
+    {
+        "title": "Senior Backend Engineer", "location": "Bengaluru", "work_mode": "hybrid",
+        "employment_type": "full_time", "exp_min": 4, "exp_max": 8, "skills": ["Python", "Django", "PostgreSQL"],
+        "description": ("Own our payments APIs end to end. You'll design Django services on PostgreSQL and Redis, "
+                        "run them on AWS, and mentor two engineers.\n\nYou have 4+ years building Python "
+                        "backends, solid SQL, and have shipped REST APIs that handle real traffic."),
+        "questions": DEMO_QUESTIONS, "state": "live",
+        "applicants": [
+            ("Kavya Menon", "Backend engineer, payments", 6, ["Python", "Django", "PostgreSQL", "AWS", "Redis"],
+             {"notice": 30, "relocate": "yes", "why": "I've built payment APIs for 4 years and want to own one."},
+             "shortlisted"),
+            ("Arjun Rao", "Full-stack developer", 4, ["Python", "Flask", "React", "MySQL"],
+             {"notice": 60, "relocate": "yes"}, "new"),
+            ("Meera Joshi", "Data engineer", 3, ["Python", "Spark", "Airflow"],
+             {"notice": 90, "relocate": "no"}, "new"),
+        ],
+    },
+    {
+        "title": "Frontend Engineer (React)", "location": "Remote, India", "work_mode": "remote",
+        "employment_type": "full_time", "exp_min": 2, "exp_max": 5, "skills": ["React", "TypeScript"],
+        "description": "Build our recruiter dashboard in React and TypeScript.", "questions": [], "state": "archived",
+    },
+]
+
+
 class Command(BaseCommand):
     help = "Local only: seed a demo enterprise organization, question bank and candidate invites."
 
@@ -137,6 +174,7 @@ class Command(BaseCommand):
             user, organization = self._admin_and_org(email, password)
             rounds = self._question_bank(organization)
             created = self._invites(organization, rounds, user)
+            self._openings(organization, user)
             organization.candidates_used = (
                 OrgCandidateInvite.objects.filter(organization=organization)
                 .values("candidate_email").distinct().count()
@@ -204,6 +242,34 @@ class Command(BaseCommand):
                     ])
                 rounds[(role_title, round_title)] = round_obj
         return rounds
+
+    def _openings(self, organization, admin):
+        JobOpening.objects.filter(organization=organization, title__in=[o["title"] for o in DEMO_OPENINGS]).delete()
+        now = timezone.now()
+        for spec in DEMO_OPENINGS:
+            fields = {k: v for k, v in spec.items() if k not in ("state", "applicants")}
+            opening = JobOpening.objects.create(organization=organization, created_by=admin, **fields)
+            openings.set_status(opening, JobOpening.Status.LIVE)
+            if spec["state"] == "archived":
+                openings.set_status(opening, JobOpening.Status.ARCHIVED)
+                JobOpening.objects.filter(pk=opening.pk).update(archived_at=now - timedelta(days=16))
+            for name, headline, years, skills, answers, app_status in spec.get("applicants", []):
+                handle = name.lower().replace(" ", ".")
+                user = User.objects.create_user(
+                    username=f"{handle}.applicant", email=f"{handle}.applicant@{DEMO_DOMAIN}",
+                    password=None, is_email_verified=True)
+                resume = (f"{name}\n{handle}@example.com | +91 90000 00000\n{headline}\n{years} years of experience.\nSkills: {', '.join(skills)}\n"
+                          "Experience\nBuilt and ran production services end to end, owned on-call and design reviews.")
+                CandidateProfile.objects.create(
+                    user=user, full_name=name, headline=headline, phone="+91 90000 00000", location="Bengaluru",
+                    total_experience_years=years, skills=skills, resume_text=resume, resume_filename=f"{handle}.txt")
+                snapshot = openings.profile_snapshot(CandidateProfile.objects.get(user=user), user, {})
+                score, matched = openings.score_application(opening, resume, skills)
+                app = JobOpeningApplication(
+                    opening=opening, user=user, profile=snapshot, answers=answers,
+                    resume_text=openings.redact_contacts(resume),
+                    resume_filename=f"{handle}.txt", match_score=score, matched_skills=matched, status=app_status)
+                app.save()
 
     def _invites(self, organization, rounds, admin):
         OrgCandidateInvite.objects.filter(
