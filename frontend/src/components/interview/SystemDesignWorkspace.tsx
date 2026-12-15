@@ -29,7 +29,7 @@ export default function SystemDesignWorkspace({
   return (
     <div
       className="rounded-2xl overflow-hidden fade-up"
-      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
+      style={{ border: "2px solid var(--ink)", background: "var(--surface)" }}
     >
       <div
         className="px-4 py-2 text-xs font-semibold"
@@ -57,7 +57,7 @@ export default function SystemDesignWorkspace({
           onClick={() => onSubmit(text)}
           disabled={submitting || busy || !text.trim()}
           className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity disabled:opacity-40"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+          style={{ background: "var(--ink)", color: "var(--c-lime)" }}
         >
           {submitting ? "Submitting…" : "Submit design"}
         </button>

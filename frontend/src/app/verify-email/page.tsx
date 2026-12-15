@@ -85,7 +85,7 @@ function VerifyEmailForm() {
           <div>
             <label
               htmlFor="email"
-              className="block text-xs font-medium mb-1.5 tracking-wider uppercase"
+              className="block text-xs font-bold mb-1.5"
               style={{ color: "var(--ink-dim)" }}
             >
               Email
@@ -106,7 +106,7 @@ function VerifyEmailForm() {
           <div>
             <label
               htmlFor="code"
-              className="block text-xs font-medium mb-1.5 tracking-wider uppercase"
+              className="block text-xs font-bold mb-1.5"
               style={{ color: "var(--ink-dim)" }}
             >
               Verification code
@@ -131,8 +131,8 @@ function VerifyEmailForm() {
             <p
               className="text-sm rounded px-3 py-2"
               style={{
-                background: "rgba(239,68,68,0.1)",
-                border: "1px solid rgba(239,68,68,0.3)",
+                background: "var(--t-coral)",
+                border: "2px solid var(--danger)",
                 color: "var(--danger)",
               }}
             >
@@ -156,8 +156,7 @@ function VerifyEmailForm() {
           <button
             type="submit"
             disabled={submitting || code.length !== 6}
-            className="w-full rounded-xl py-3 text-sm font-semibold transition-opacity disabled:opacity-50"
-            style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            className="btn btn-primary w-full"
           >
             {submitting ? "Verifying…" : "Verify email"}
           </button>

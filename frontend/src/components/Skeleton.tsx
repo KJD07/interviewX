@@ -44,7 +44,7 @@ export function SkeletonTable({ rows = 5 }: { rows?: number }) {
   return (
     <div className="ui-card overflow-hidden">
       <div
-        className="grid font-mono text-[10px] uppercase tracking-[0.14em] px-5 py-3"
+        className="grid text-[11.5px] px-5 py-3 font-bold"
         style={{
           gridTemplateColumns: "1fr 130px 70px 70px 80px 110px",
           columnGap: "24px",

@@ -160,7 +160,7 @@ function InlineChildrenSection({ inline, groups, parentId }: {
 
   return <div className="mb-5 rounded border p-3" style={{ borderColor: "var(--border)", background: "var(--surface)" }}>
     <div className="flex items-center justify-between mb-2">
-      <span className="text-xs font-semibold uppercase tracking-wider" style={labelStyle}>{inline.label}</span>
+      <span className="text-xs font-bold" style={labelStyle}>{inline.label}</span>
       {childModel.can_add && <button type="button" onClick={startAdd} className="text-xs font-medium hover:underline" style={{ color: "var(--accent)" }}>+ Add</button>}
     </div>
     {rows === null && <p className="text-xs" style={labelStyle}>Loading...</p>}

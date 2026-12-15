@@ -31,11 +31,11 @@ export default function InterviewInstructionsModal({
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-4 py-8"
-      style={{ background: "rgba(6, 10, 20, 0.7)" }}
+      style={{ background: "var(--color-scrim)" }}
     >
       <div
-        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl fade-up shadow-[0_20px_60px_rgba(15,23,42,0.35)]"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] fade-up shadow-[8px_8px_0_var(--c-lime)]"
+        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
       >
         <div
           className="pointer-events-none absolute -top-24 -right-16 h-56 w-56 rounded-full blur-[90px]"
@@ -75,7 +75,7 @@ export default function InterviewInstructionsModal({
               onClick={onCancel}
               disabled={confirming}
               className="flex-1 py-3 rounded-full text-sm font-semibold transition-colors disabled:opacity-40"
-              style={{ background: "var(--page)", color: "var(--ink)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--page)", color: "var(--ink)", border: "2px solid var(--ink)" }}
             >
               Cancel
             </button>
@@ -83,7 +83,7 @@ export default function InterviewInstructionsModal({
               onClick={onConfirm}
               disabled={confirming}
               className="flex-1 py-3 rounded-full text-sm font-semibold transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              style={{ background: "var(--ink)", color: "var(--c-lime)" }}
             >
               {confirming ? "Starting…" : "I'm ready — start interview"}
             </button>

@@ -220,7 +220,7 @@ export default function ApplyPage() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <PageContainer className="max-w-3xl">
             <PageHeader eyebrow="Careers" title="Apply" />
             <ApplyContent />

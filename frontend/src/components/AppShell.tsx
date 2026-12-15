@@ -34,7 +34,7 @@ export default function AppShell({
   }
 
   return (
-    <div className="flex min-h-screen" style={{ background: "var(--page)" }}>
+    <div className="app-canvas flex min-h-screen">
       <Sidebar
         enterprise={enterprise}
         partner={partner}
@@ -43,7 +43,7 @@ export default function AppShell({
       />
 
       <div className="flex-1 min-w-0">
-        <header className="flex min-h-16 items-center justify-between gap-3 border-b border-[var(--border)] bg-white px-4 py-3 md:px-[4%]">
+        <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b-2 border-[var(--ink)] bg-[var(--color-paper)] px-4 py-3 md:px-[4%]">
           <div className="flex min-w-0 items-center gap-3">
             <button onClick={() => setMobileOpen(true)} className="p-2 md:hidden" aria-label="Open menu" aria-expanded={mobileOpen || sidebarFocus}>
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
@@ -51,7 +51,10 @@ export default function AppShell({
               </svg>
             </button>
             <Link href="/" className="font-bold tracking-tight md:hidden">EvaluLabs</Link>
-            <span className="hidden font-bold md:inline">{partner ? "Partner workspace" : enterprise ? "Hiring workspace" : "Candidate portal"}</span>
+            <span className="hidden md:inline-flex items-center gap-2 rounded-full border-2 border-[var(--ink)] px-3.5 py-1 text-sm font-bold" style={{ background: partner ? "var(--c-peach)" : enterprise ? "var(--c-sky)" : "var(--c-lime)" }}>
+              <span className="h-2 w-2 rounded-full bg-[var(--ink)] el-pulse" aria-hidden />
+              {partner ? "Partner workspace" : enterprise ? "Hiring workspace" : "Candidate portal"}
+            </span>
           </div>
           {/* The signed-in user is shown once, at the bottom of the sidebar. */}
         </header>

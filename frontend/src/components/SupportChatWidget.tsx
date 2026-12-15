@@ -117,7 +117,7 @@ export default function SupportChatWidget() {
                   className="max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap"
                   style={
                     msg.role === "user"
-                      ? { background: "var(--accent)", color: "var(--accent-ink)" }
+                      ? { background: "var(--ink)", color: "var(--color-paper)" }
                       : {
                           background: "var(--surface)",
                           color: "var(--ink)",
@@ -157,10 +157,10 @@ export default function SupportChatWidget() {
                 }}
                 rows={2}
                 placeholder="Ask about plans, features, enterprise…"
-                className="flex-1 resize-none rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2"
+                className="flex-1 resize-none rounded-[14px] border-2 px-3 py-2 text-sm outline-none focus:ring-2"
                 style={{
-                  borderColor: "var(--border-mid)",
-                  background: "var(--surface-alt)",
+                  borderColor: "var(--ink)",
+                  background: "var(--surface)",
                   color: "var(--ink)",
                 }}
                 disabled={sending}
@@ -170,7 +170,7 @@ export default function SupportChatWidget() {
                 onClick={send}
                 disabled={sending || !input.trim()}
                 className="rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-40"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Send
               </button>

@@ -15,7 +15,7 @@ import LineChart from "@/components/LineChart";
 import { PAGE_SIZE_OPTIONS, useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton, SkeletonTable } from "@/components/Skeleton";
 import {
-  PageContainer, PageHeader, Card, StatTile, EmptyState, Notice, Segmented, SearchField,
+  PageContainer, PageHeader, Card, StatTile, EmptyState, Notice, Segmented, SearchField, HeroPanel, Sticker,
   IconSpark, IconChat, IconBriefcase, IconDoc, IconArrowRight, scoreColor,
 } from "@/components/ui";
 
@@ -40,7 +40,7 @@ function ScorePill({ value, variant = "default" }: { value: number | undefined; 
   if (value === undefined) return <span style={{ color: "var(--ink-faint)" }}>—</span>;
   return (
     <span
-      className="font-mono tabular-nums"
+      className="tabular-nums font-bold"
       style={{ color: scoreColor(value), fontWeight: variant === "overall" ? 700 : 500, fontSize: variant === "overall" ? 15 : 14 }}
     >
       {value}<span className="text-[11px] font-normal" style={{ color: "var(--ink-faint)" }}>/10</span>
@@ -66,19 +66,21 @@ function ActionTile({
   body,
   onClick,
   badge,
+  tone,
 }: {
   icon: React.ReactNode;
   title: string;
   body: string;
   onClick: () => void;
   badge?: string;
+  tone: string;
 }) {
   return (
     <button onClick={onClick} className="ui-card card-hover group h-full p-4 sm:p-5 text-left flex flex-col gap-3 sm:gap-4">
       <div className="flex items-center justify-between gap-3">
         <span
-          className="w-10 h-10 rounded-[12px] flex items-center justify-center"
-          style={{ background: "var(--surface-2)", color: "var(--ink)" }}
+          className="w-11 h-11 rounded-full flex items-center justify-center border-2 transition-transform duration-300 group-hover:-rotate-6"
+          style={{ background: tone, color: "var(--ink)", borderColor: "var(--ink)" }}
         >
           {icon}
         </span>
@@ -93,8 +95,8 @@ function ActionTile({
         </p>
       </div>
       <span
-        className="hidden sm:flex items-center gap-1.5 text-[13px] font-semibold transition-transform duration-300 group-hover:translate-x-0.5"
-        style={{ color: "var(--ink)" }}
+        className="hidden sm:flex items-center gap-1.5 self-start text-[13px] font-bold underline decoration-[3px] underline-offset-4 transition-transform duration-300 group-hover:translate-x-0.5"
+        style={{ color: "var(--ink)", textDecorationColor: tone }}
       >
         Open <IconArrowRight />
       </span>
@@ -187,23 +189,26 @@ export default function DashboardPage() {
 
   const quickActions = (
     <section className="mb-6" data-tour="dashboard-actions">
-      <div className="font-label mb-3">Quick actions</div>
+      <h2 className="font-display mb-4 text-[22px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>Quick actions</h2>
       <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasInsights ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <ActionTile
           icon={<IconSpark />}
           title="Mock interview"
+          tone="var(--c-lime)"
           body="Pick a company, role and round for a full AI interview."
           onClick={() => router.push("/companies")}
         />
         <ActionTile
           icon={<IconChat />}
           title="Typed practice"
+          tone="var(--c-sky)"
           body="Answer one question at a time and get an instant score."
           onClick={() => router.push("/practice")}
         />
         <ActionTile
           icon={<IconBriefcase />}
           title="Live jobs"
+          tone="var(--c-coral)"
           body="Fresh openings from company career pages, ranked for you."
           onClick={() => router.push("/jobs")}
         />
@@ -212,6 +217,7 @@ export default function DashboardPage() {
           <ActionTile
             icon={<IconDoc />}
             title="Report an interview"
+            tone="var(--c-sun)"
             body="Share what a real interview asked — approved reports earn 5 free interviews."
             badge="+5 interviews"
             onClick={() => setShowReportModal(true)}
@@ -237,7 +243,7 @@ export default function DashboardPage() {
   return (
     <ProtectedRoute>
       <AppShell>
-      <div className="min-h-screen" style={{ background: "var(--page)" }}>
+      <div className="min-h-screen">
 
         {/* Nav — only shown for free plan; paid plans use the sidebar instead */}
         {!isPro && (
@@ -249,7 +255,7 @@ export default function DashboardPage() {
               EvaluLabs
             </span>
             <div className="flex items-center gap-4">
-              <span className="tag uppercase tracking-wider">
+              <span className="tag font-bold">
                 {platformFree ? (user?.ats_unlimited ? ATS_UNLIMITED_LABEL : "Free") : plan.label}
               </span>
               <span className="text-sm" style={{ color: "var(--ink-dim)" }}>
@@ -295,43 +301,57 @@ export default function DashboardPage() {
 
           {loadingSessions && <Skeleton className="mb-6 h-56 !rounded-[18px]" />}
           {!loadingSessions && !fetchError && (
-            <section className="trail-banner mb-6 rounded-[20px] p-6 sm:p-8">
-              <div className="max-w-md sm:max-w-[52%]">
-                <p className="font-label">{ongoing ? "Continue practising" : "Interview practice"}</p>
-                <h2 className="font-display mt-2 break-words text-3xl font-bold leading-tight sm:text-4xl">
-                  {ongoing ? ongoing.role_title || "Mock interview" : "Prepare for your next round"}
-                </h2>
-                <p className="mt-2 break-words">
-                  {ongoing ? [ongoing.company_name, formatDate(ongoing.started_at)].filter(Boolean).join(" · ") : "Choose a company, role and interview round."}
-                </p>
-                <button className="btn btn-primary mt-5" disabled={!ongoing && limitReached}
+            <HeroPanel
+              className="mb-9"
+              eyebrow={ongoing ? "Continue practising" : "Interview practice"}
+              title={ongoing ? ongoing.role_title || "Mock interview" : "Prepare for"}
+              highlight={ongoing ? undefined : "your next round."}
+              body={ongoing ? [ongoing.company_name, formatDate(ongoing.started_at)].filter(Boolean).join(" · ") : "Choose a company, role and interview round, then answer by voice or text."}
+              action={
+                <button className="btn btn-lime" disabled={!ongoing && limitReached}
                   onClick={() => ongoing ? openSession(ongoing) : router.push("/companies")}>
-                  {ongoing ? "Resume interview" : "Browse companies"}
+                  {ongoing ? "Resume interview" : "Browse companies"} <IconArrowRight />
                 </button>
-              </div>
-            </section>
+              }
+              aside={
+                <>
+                  <div className="ui-card el-float absolute right-6 top-0 w-[250px] px-5 py-4" style={{ rotate: "3deg", background: "var(--c-sky)" }}>
+                    <p className="text-sm font-bold" style={{ color: "var(--ink)" }}>Scored on</p>
+                    <ul className="mt-2 grid gap-1.5 text-sm" style={{ color: "var(--ink)" }}>
+                      {["Communication", "Technical depth", "Problem solving"].map((x) => (
+                        <li key={x} className="flex items-center justify-between gap-3 border-t pt-1.5" style={{ borderColor: "var(--color-ink-wash)" }}>
+                          {x} <b className="rounded-full px-2 text-xs" style={{ background: "var(--color-paper)" }}>0–10</b>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Sticker tone="lime" tilt={-8} className="absolute bottom-2 left-4">Voice or text</Sticker>
+                  <Sticker tone="sun" tilt={5} className="absolute bottom-0 right-2">Real questions</Sticker>
+                </>
+              }
+            />
           )}
 
           {hasInsights && !loadingSessions && !fetchError && sessions.length > 0 && (
             <>
               <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                <StatTile label="Interviews" value={completedSessions.length} hint={`${sessions.length} started`} />
-                <StatTile label="Best score" value={bestOverall ?? "—"} suffix={bestOverall !== undefined ? "/10" : undefined} />
-                <StatTile label="Communication" value={avgComm ?? "—"} suffix={avgComm !== undefined ? "/10" : undefined} hint="Average" />
-                <StatTile label="Technical" value={avgTech ?? "—"} suffix={avgTech !== undefined ? "/10" : undefined} hint="Average" />
+                <StatTile tone="lime" label="Interviews" value={completedSessions.length} hint={`${sessions.length} started`} />
+                <StatTile tone="sky" label="Best score" value={bestOverall ?? "—"} suffix={bestOverall !== undefined ? "/10" : undefined} />
+                <StatTile tone="sun" label="Communication" value={avgComm ?? "—"} suffix={avgComm !== undefined ? "/10" : undefined} hint="Average" />
+                <StatTile tone="mint" label="Technical" value={avgTech ?? "—"} suffix={avgTech !== undefined ? "/10" : undefined} hint="Average" />
               </div>
               <button onClick={() => router.push("/progress")}
-                className="ui-card mb-6 flex w-full flex-wrap items-center justify-between gap-5 p-5 text-left hover:border-[var(--olive)]">
+                className="ui-card card-hover mb-6 flex w-full flex-wrap items-center justify-between gap-5 p-5 text-left">
                 <span>
                   <span className="block text-sm text-[var(--ink-dim)]">Average overall score</span>
-                  <strong className="text-3xl tabular-nums">{avgOverall ?? "—"}<small className="text-base"> / 10</small></strong>
+                  <strong className="ui-figure text-[44px] tabular-nums">{avgOverall ?? "—"}<small className="font-display not-italic text-base font-bold"> / 10</small></strong>
                 </span>
                 {overallTrend.length > 1 && (
                   <span className="min-w-[100px] max-w-md flex-1">
                     <LineChart data={overallTrend} color="var(--success)" fill="var(--success-bg)" height={56} endDot />
                   </span>
                 )}
-                <span className="text-sm font-bold text-[var(--olive)]">View full progress</span>
+                <span className="text-sm font-bold underline decoration-[3px] underline-offset-4" style={{ textDecorationColor: "var(--c-lime)" }}>View full progress</span>
               </button>
             </>
           )}
@@ -345,7 +365,7 @@ export default function DashboardPage() {
             ) : fetchError ? null : lastCompleted ? (
               <Card className="text-center !py-10">
                 <div className="font-label mb-3">Your last score</div>
-                <div className="font-display text-[56px] font-bold leading-none tabular-nums mb-2" style={{ color: "var(--ink)" }}>
+                <div className="ui-figure text-[72px] tabular-nums mb-2" style={{ color: "var(--ink)" }}>
                   {lastCompleted.scores?.overall ?? "—"}
                   <span className="text-xl font-medium" style={{ color: "var(--ink-faint)" }}>/10</span>
                 </div>
@@ -381,14 +401,14 @@ export default function DashboardPage() {
           ) : (
             <Card padded={false} className="overflow-hidden mb-6">
               <div
-                className="px-5 sm:px-6 pt-5 pb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b"
-                style={{ borderColor: "var(--border)" }}
+                className="px-5 sm:px-6 pt-5 pb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b-2"
+                style={{ borderColor: "var(--ink)" }}
               >
                 <div className="flex items-baseline gap-2.5">
-                  <h2 className="font-display text-[19px] font-bold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
+                  <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
                     Sessions
                   </h2>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                  <span className="rounded-full px-2.5 py-0.5 text-[12px] font-bold tabular-nums" style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}>
                     {sessionSearch.matchCount} {sessionSearch.matchCount === 1 ? "session" : "sessions"}
                   </span>
                 </div>
@@ -445,8 +465,8 @@ export default function DashboardPage() {
                             { label: "Tech", value: s.scores?.technical },
                             { label: "Overall", value: s.scores?.overall, overall: true },
                           ].map((x) => (
-                            <div key={x.label} className="rounded-xl px-3 py-2" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
-                              <p className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>
+                            <div key={x.label} className="rounded-xl px-3 py-2" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
+                              <p className="text-[11px] font-bold" style={{ color: "var(--ink-faint)" }}>
                                 {x.label}
                               </p>
                               <div className="mt-1">
@@ -462,13 +482,12 @@ export default function DashboardPage() {
                   {/* Desktop: table */}
                   <div className="hidden sm:block overflow-x-auto">
                     <div
-                      className="grid font-mono text-[10px] uppercase tracking-[0.14em] px-6 py-3"
+                      className="grid text-[12.5px] font-bold px-6 py-3"
                       style={{
                         gridTemplateColumns: "minmax(220px,1fr) 130px 70px 70px 80px 110px",
                         columnGap: "24px",
-                        background: "var(--surface-alt)",
-                        color: "var(--ink-faint)",
-                        borderBottom: "1px solid var(--border)",
+                        background: "var(--ink)",
+                        color: "var(--c-lime)",
                         minWidth: "820px",
                       }}
                     >

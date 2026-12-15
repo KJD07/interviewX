@@ -12,7 +12,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, sum
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+    <h3 className="text-xs font-bold mb-2" style={{ color: "var(--ink-faint)" }}>
       {children}
     </h3>
   );
@@ -223,7 +223,7 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
                       <span
                         key={i}
                         className="text-xs px-2.5 py-1 rounded-full"
-                        style={{ background: "var(--surface-2)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
+                        style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)", color: "var(--ink-dim)" }}
                         title={topic.note}
                       >
                         {topic.name} · {topic.score}/10

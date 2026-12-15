@@ -49,7 +49,7 @@ export default function CodeWorkspace({
   return (
     <div
       className="rounded-2xl overflow-hidden fade-up"
-      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
+      style={{ border: "2px solid var(--ink)", background: "var(--surface)" }}
     >
       <div
         className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold"
@@ -99,7 +99,7 @@ export default function CodeWorkspace({
           onClick={() => onSubmit(code)}
           disabled={submitting || busy || !code.trim()}
           className="px-4 py-2 rounded-xl text-sm font-semibold transition-opacity disabled:opacity-40"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+          style={{ background: "var(--ink)", color: "var(--c-lime)" }}
         >
           {submitting ? "Submitting…" : "Submit code"}
         </button>

@@ -109,7 +109,7 @@ export default function InviteStartPage() {
           {step === "load_error" && (
             <div
               className="rounded-[20px] p-6 shadow-lg fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <p className="text-sm" style={{ color: "var(--danger)" }}>
                 {error}
@@ -120,9 +120,9 @@ export default function InviteStartPage() {
           {step === "details" && details && (
             <div
               className="rounded-xl p-5 sm:p-6 text-left fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
-              <p className="text-xs font-semibold uppercase tracking-wide text-center mb-1" style={{ color: "var(--accent)" }}>
+              <p className="text-xs font-bold text-center mb-1" style={{ color: "var(--accent)" }}>
                 Interview invitation
               </p>
               <h2 className="font-display text-2xl font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
@@ -169,7 +169,7 @@ export default function InviteStartPage() {
                   <button
                     onClick={() => setStep("ready")}
                     className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
-                    style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                    style={{ background: "var(--ink)", color: "var(--c-lime)" }}
                   >
                     Continue
                   </button>
@@ -188,7 +188,7 @@ export default function InviteStartPage() {
                   <button
                     onClick={() => router.replace(`/interview/${details.session_id}`)}
                     className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
-                    style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                    style={{ background: "var(--ink)", color: "var(--c-lime)" }}
                   >
                     Resume interview
                   </button>
@@ -206,7 +206,7 @@ export default function InviteStartPage() {
           {step === "ready" && (
             <div
               className="rounded-xl p-5 sm:p-6 text-left fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <h2 className="font-display text-2xl font-bold mb-1 text-center" style={{ color: "var(--ink)" }}>
                 Before you begin
@@ -243,7 +243,7 @@ export default function InviteStartPage() {
               <button
                 onClick={beginInterview}
                 className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Grant access & continue
               </button>
@@ -271,7 +271,7 @@ export default function InviteStartPage() {
           {step === "error" && (
             <div
               className="rounded-[20px] p-6 shadow-lg fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <p className="text-sm mb-4" style={{ color: "var(--danger)" }}>
                 {error}
@@ -279,7 +279,7 @@ export default function InviteStartPage() {
               <button
                 onClick={beginInterview}
                 className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Try again
               </button>

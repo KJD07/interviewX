@@ -32,7 +32,7 @@ function displayName(value: string) {
 function MetricCard({ title, value, detail }: { title: string; value: string | number; detail?: string }) {
   return (
     <div className="rounded-2xl p-4 sm:p-5 min-w-0" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-      <p className="text-xs uppercase tracking-wider truncate" style={{ color: "var(--ink-faint)" }}>{title}</p>
+      <p className="text-xs truncate font-bold" style={{ color: "var(--ink-faint)" }}>{title}</p>
       <p className="mt-2 font-display text-xl sm:text-3xl font-semibold tabular-nums break-words" style={{ color: "var(--ink)" }}>{value}</p>
       {detail && <p className="mt-1 text-xs" style={{ color: "var(--ink-dim)" }}>{detail}</p>}
     </div>

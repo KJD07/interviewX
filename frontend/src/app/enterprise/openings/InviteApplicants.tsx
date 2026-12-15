@@ -49,13 +49,13 @@ export function SendApplicantInvites({ ids, rounds, onSent }: {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
       <select aria-label="Interview round" value={round} onChange={(e) => setRound(Number(e.target.value))}
-        className="max-w-[260px] rounded-full border px-3 py-1.5" style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}>
+        className="max-w-[260px] rounded-full border-2 px-3 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)" }}>
         {rounds.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
       </select>
       <label className="flex items-center gap-1.5">
         Expires in
         <input type="number" min={1} max={60} value={days} onChange={(e) => setDays(Math.max(1, Math.min(60, Number(e.target.value) || 7)))}
-          className="w-16 rounded-lg border px-2 py-1.5" style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }} />
+          className="w-16 rounded-[14px] border-2 px-2 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)" }} />
         days
       </label>
       <button type="button" disabled={state.busy || !ids.length} onClick={send}
@@ -116,11 +116,11 @@ export default function InviteApplicantsCard({ dashboard }: { dashboard: OrgDash
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
             <select aria-label="Job opening" value={openingId} onChange={(e) => setOpeningId(Number(e.target.value))}
-              className="max-w-[320px] rounded-full border px-3 py-1.5" style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}>
+              className="max-w-[320px] rounded-full border-2 px-3 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
               {openings.map((o) => <option key={o.id} value={o.id}>{o.title} ({o.applicant_count})</option>)}
             </select>
             <select aria-label="Which applicants" value={filter} onChange={(e) => setFilter(e.target.value as "shortlisted" | "new")}
-              className="rounded-full border px-3 py-1.5" style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}>
+              className="rounded-full border-2 px-3 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
               <option value="shortlisted">Shortlisted</option>
               <option value="new">New (not reviewed)</option>
             </select>

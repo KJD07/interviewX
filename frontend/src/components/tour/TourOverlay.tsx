@@ -190,7 +190,7 @@ export default function TourOverlay() {
       {!showCard && (
         <div
           className="absolute left-1/2 bottom-6 -translate-x-1/2 flex items-center gap-3 rounded-full pl-4 pr-2 py-2 text-[13px] shadow-lg"
-          style={{ background: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
+          style={{ background: "var(--surface)", border: "2px solid var(--ink)", color: "var(--ink-dim)" }}
         >
           <span>Loading the next step…</span>
           <button onClick={skip} className="btn btn-ghost btn-sm">
@@ -220,11 +220,11 @@ export default function TourOverlay() {
           aria-modal="true"
           aria-labelledby="tour-step-title"
           aria-describedby="tour-step-body"
-          className="absolute rounded-[16px] p-5 shadow-[0_18px_50px_rgba(20,19,15,0.28)] motion-safe:transition-[top,left] motion-safe:duration-200 motion-safe:ease-out"
-          style={{ top: pos.top, left: pos.left, width: cardW, background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+          className="absolute rounded-[22px] p-5 shadow-[6px_6px_0_var(--c-lime)] motion-safe:transition-[top,left] motion-safe:duration-200 motion-safe:ease-out"
+          style={{ top: pos.top, left: pos.left, width: cardW, background: "var(--surface)", border: "2px solid var(--ink)" }}
         >
           <div className="flex items-center justify-between gap-3 mb-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>
+            <span className="text-[11.5px] font-bold" style={{ color: "var(--ink-faint)" }}>
               {active.mode === "new" ? "What's new · " : active.mode === "page" ? "This page · " : ""}
               {active.index + 1} of {total}
             </span>
@@ -243,7 +243,7 @@ export default function TourOverlay() {
           )}
           <h2
             id="tour-step-title"
-            className="font-display text-[18px] font-bold tracking-[-0.02em] leading-snug"
+            className="font-display text-[21px] font-bold tracking-[-0.03em] leading-tight"
             style={{ color: "var(--ink)" }}
           >
             {step.title}

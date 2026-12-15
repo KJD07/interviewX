@@ -17,10 +17,10 @@ export function MicProblemCard({ problem, onRetry }: { problem: MicProblem; onRe
   return (
     <div
       className="rounded-xl p-3 text-left text-xs"
-      style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)" }}
+      style={{ background: "var(--t-coral)", border: "2px solid var(--danger)" }}
       role="alert"
     >
-      <p className="font-semibold uppercase tracking-wider mb-1" style={{ color: ours ? "var(--danger)" : "var(--ink-dim)" }}>
+      <p className="font-bold mb-1" style={{ color: ours ? "var(--danger)" : "var(--ink-dim)" }}>
         {MIC_SOURCE_LABEL[problem.source]}
       </p>
       <p className="font-medium mb-1.5" style={{ color: "var(--ink)" }}>{problem.title}</p>
@@ -119,7 +119,7 @@ export default function MicCheck() {
         <button
           onClick={run}
           className="w-full py-2.5 rounded-full text-sm font-semibold"
-          style={{ background: "var(--surface-2)", color: "var(--ink)", border: "1px solid var(--border)" }}
+          style={{ background: "var(--color-paper-2)", color: "var(--ink)", border: "2px solid var(--ink)" }}
         >
           🎙 Test your microphone
         </button>

@@ -32,15 +32,15 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-7">
       <div className="min-w-0" data-tour={tour}>
-        {eyebrow && <div className="font-label mb-2.5">{eyebrow}</div>}
+        {eyebrow && <div className="ui-eyebrow mb-3.5">{eyebrow}</div>}
         <h1
-          className="font-display text-[30px] sm:text-[36px] font-bold leading-[1.05] break-words"
-          style={{ color: "var(--ink)", letterSpacing: "-0.035em" }}
+          className="font-display text-[34px] sm:text-[46px] font-bold leading-[1] break-words"
+          style={{ color: "var(--ink)", letterSpacing: "-0.045em", textWrap: "balance" }}
         >
           {title}
         </h1>
         {subtitle && (
-          <div className="mt-2 text-sm sm:text-[15px] max-w-2xl" style={{ color: "var(--ink-dim)" }}>
+          <div className="mt-3 text-[15px] sm:text-[17px] leading-snug max-w-2xl" style={{ color: "var(--color-ink-2)" }}>
             {subtitle}
           </div>
         )}
@@ -86,11 +86,11 @@ export function CardHeader({
   return (
     <div className={`flex flex-wrap items-center justify-between gap-3 mb-4 ${className}`}>
       <div className="flex items-baseline gap-2.5 min-w-0">
-        <h2 className="font-display text-[19px] font-bold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
+        <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
           {title}
         </h2>
         {meta && (
-          <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+          <span className="rounded-full px-2.5 py-0.5 text-[12px] font-bold tabular-nums" style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}>
             {meta}
           </span>
         )}
@@ -99,6 +99,18 @@ export function CardHeader({
     </div>
   );
 }
+
+const TILE_TONES = {
+  default: "var(--surface)",
+  lime: "var(--c-lime)",
+  sky: "var(--c-sky)",
+  coral: "var(--c-coral)",
+  sun: "var(--c-sun)",
+  mint: "var(--c-mint)",
+  peach: "var(--c-peach)",
+} as const;
+
+export type Tone = keyof typeof TILE_TONES;
 
 export function StatTile({
   label,
@@ -111,34 +123,27 @@ export function StatTile({
   value: React.ReactNode;
   suffix?: string;
   hint?: React.ReactNode;
-  tone?: "default" | "lime";
+  tone?: Tone;
 }) {
-  const lime = tone === "lime";
   return (
     <div
-      className="ui-card h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between gap-3 min-h-[112px]"
-      style={lime ? { background: "var(--lime)", borderColor: "transparent" } : undefined}
+      className="ui-card h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[124px]"
+      style={{ background: TILE_TONES[tone] }}
     >
-      <span
-        className="text-sm font-medium"
-        style={{ color: lime ? "#3C4118" : "var(--ink-faint)" }}
-      >
+      <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>
         {label}
       </span>
       <div>
-        <span
-          className="font-display text-[28px] sm:text-[32px] font-bold leading-none tracking-[-0.035em] tabular-nums"
-          style={{ color: "var(--ink)" }}
-        >
+        <span className="ui-figure text-[40px] sm:text-[48px] tabular-nums" style={{ color: "var(--ink)" }}>
           {value}
           {suffix && (
-            <span className="text-[16px] font-medium" style={{ color: lime ? "#5A6123" : "var(--ink-faint)" }}>
+            <span className="font-display not-italic text-[16px] font-bold ml-0.5" style={{ color: "var(--color-ink-2)" }}>
               {suffix}
             </span>
           )}
         </span>
         {hint && (
-          <p className="text-xs mt-1.5" style={{ color: lime ? "#3C4118" : "var(--ink-dim)" }}>
+          <p className="text-xs mt-2" style={{ color: "var(--color-ink-2)" }}>
             {hint}
           </p>
         )}
@@ -164,13 +169,13 @@ export function EmptyState({
     <div className={`ui-card text-center flex flex-col items-center ${compact ? "px-6 py-8" : "px-6 py-12"}`}>
       {icon && (
         <span
-          className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-4"
-          style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
+          className="w-12 h-12 rounded-full flex items-center justify-center mb-4"
+          style={{ background: "var(--c-lime)", color: "var(--ink)", border: "2px solid var(--ink)", rotate: "-6deg" }}
         >
           {icon}
         </span>
       )}
-      <p className="font-display text-[18px] font-bold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
+      <p className="font-display text-[22px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
         {title}
       </p>
       {body && (
@@ -184,10 +189,10 @@ export function EmptyState({
 }
 
 const NOTICE_TONES = {
-  error: { bg: "rgba(179,64,42,0.07)", border: "rgba(179,64,42,0.22)", title: "var(--danger)" },
-  warn: { bg: "rgba(180,115,30,0.08)", border: "rgba(180,115,30,0.25)", title: "#7A5A12" },
-  success: { bg: "var(--success-bg)", border: "rgba(63,143,94,0.25)", title: "#2F6B48" },
-  info: { bg: "var(--surface)", border: "var(--border-mid)", title: "var(--ink)" },
+  error: { bg: "var(--t-coral)", border: "var(--danger)", title: "var(--danger)" },
+  warn: { bg: "var(--t-sun)", border: "var(--ink)", title: "var(--ink)" },
+  success: { bg: "var(--t-lime)", border: "var(--ink)", title: "var(--ink)" },
+  info: { bg: "var(--surface)", border: "var(--ink)", title: "var(--ink)" },
 } as const;
 
 export function Notice({
@@ -207,12 +212,12 @@ export function Notice({
   return (
     <div
       role={tone === "error" ? "alert" : undefined}
-      className={`rounded-[14px] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${className}`}
-      style={{ background: t.bg, border: `1px solid ${t.border}` }}
+      className={`rounded-[16px] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${className}`}
+      style={{ background: t.bg, border: `2px solid ${t.border}` }}
     >
       <div className="text-sm min-w-0">
         {title && (
-          <p className="font-semibold" style={{ color: t.title }}>
+          <p className="font-bold" style={{ color: t.title }}>
             {title}
           </p>
         )}
@@ -261,7 +266,7 @@ export function scoreColor(v: number, outOf = 10) {
 // Horizontal meter for a score, used for topic/company/ATS scores.
 export function ScoreBar({ value, outOf = 10, height = 6 }: { value: number; outOf?: number; height?: number }) {
   return (
-    <span className="relative block w-full rounded-full overflow-hidden" style={{ height, background: "var(--surface-2)" }}>
+    <span className="relative block w-full rounded-full overflow-hidden" style={{ height, background: "var(--color-ink-wash)" }}>
       <span
         className="absolute inset-y-0 left-0 rounded-full"
         style={{ width: `${Math.max(0, Math.min(1, value / outOf)) * 100}%`, background: scoreColor(value, outOf) }}
@@ -338,8 +343,8 @@ export function SearchField({
   tour?: string;
 }) {
   return (
-    <label className={`ui-search flex items-center gap-2.5 rounded-full px-4 h-11 ${className}`} data-tour={tour}>
-      <span style={{ color: "var(--ink-faint)" }}>
+    <label className={`ui-search flex items-center gap-2.5 rounded-full px-4 h-12 ${className}`} data-tour={tour}>
+      <span style={{ color: "var(--ink)" }}>
         <IconSearch />
       </span>
       <input
@@ -352,4 +357,86 @@ export function SearchField({
       />
     </label>
   );
+}
+
+// The home page's night panel: dark, dot-gridded, with a lime second line.
+// Used as the hero on signed-in landing pages (candidate and hiring dashboards).
+export function HeroPanel({
+  eyebrow,
+  title,
+  highlight,
+  body,
+  action,
+  aside,
+  className = "",
+  tour,
+}: {
+  eyebrow?: React.ReactNode;
+  title: React.ReactNode;
+  /** Optional second line, set in lime. */
+  highlight?: React.ReactNode;
+  body?: React.ReactNode;
+  action?: React.ReactNode;
+  /** Decorative stickers / mini cards on the right (hidden on small screens). */
+  aside?: React.ReactNode;
+  className?: string;
+  tour?: string;
+}) {
+  return (
+    <section
+      data-tour={tour}
+      className={`relative overflow-hidden rounded-[28px] border-2 px-6 py-8 sm:px-10 sm:py-10 ${className}`}
+      style={{
+        borderColor: "var(--ink)",
+        background: "radial-gradient(circle at 1px 1px, var(--color-dots) 1px, transparent 0) 0 0 / 28px 28px, var(--color-night)",
+        color: "var(--color-night-ink)",
+        boxShadow: "8px 8px 0 var(--c-lime)",
+      }}
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-24 -top-28 h-[340px] w-[340px] rounded-full border-2 border-dashed"
+        style={{ borderColor: "var(--color-orbit)" }}
+      />
+      <span aria-hidden className="pointer-events-none absolute right-[210px] top-6 h-4 w-4 rounded-full" style={{ background: "var(--c-coral)" }} />
+      <div className="relative grid items-center gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          {eyebrow && (
+            <span className="inline-flex items-center gap-2 rounded-full border-2 px-3 py-1 text-xs font-bold" style={{ borderColor: "var(--color-night-dim)", color: "var(--color-night-ink)" }}>
+              <span className="h-1.5 w-1.5 rounded-full el-pulse" style={{ background: "var(--c-lime)" }} aria-hidden />
+              {eyebrow}
+            </span>
+          )}
+          <h2 className="font-display mt-4 break-words text-[32px] font-bold leading-[1] sm:text-[44px]" style={{ letterSpacing: "-0.045em", textWrap: "balance" }}>
+            {title}
+            {highlight && <span className="block" style={{ color: "var(--c-lime)" }}>{highlight}</span>}
+          </h2>
+          {body && <p className="mt-3 max-w-[44ch] text-[15px] sm:text-[17px] leading-snug" style={{ color: "var(--color-night-dim)" }}>{body}</p>}
+          {action && <div className="mt-6 flex flex-wrap gap-3">{action}</div>}
+        </div>
+        {aside && <div className="relative hidden min-h-[180px] lg:block" aria-hidden>{aside}</div>}
+      </div>
+    </section>
+  );
+}
+
+// Tilted label in a tone, as on the home page's 3D hero.
+export function Sticker({ children, tone = "lime", tilt = -6, className = "", style }: { children: React.ReactNode; tone?: Exclude<Tone, "default">; tilt?: number; className?: string; style?: React.CSSProperties }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-4 py-2 text-sm font-bold ${className}`}
+      style={{ borderColor: "var(--ink)", background: TILE_TONES[tone], color: "var(--ink)", rotate: `${tilt}deg`, boxShadow: "var(--shadow-lift)", ...style }}
+    >
+      {children}
+    </span>
+  );
+}
+
+const TONE_CYCLE = ["var(--c-lime)", "var(--c-sky)", "var(--c-coral)", "var(--c-sun)", "var(--c-mint)", "var(--c-peach)"];
+
+/** A stable home-page tone for a name (company avatars, initials). */
+export function toneFor(name: string) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return TONE_CYCLE[h % TONE_CYCLE.length];
 }

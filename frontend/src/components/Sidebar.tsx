@@ -34,41 +34,48 @@ function PlanCard({
 }) {
   const pct = limit && limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   return (
-    <div className="rounded-[12px] px-3.5 py-3" style={{ background: "var(--hero-bg)" }}>
+    <div
+      className="rounded-[18px] px-4 py-3.5 border-2"
+      style={{
+        borderColor: "var(--ink)",
+        background: "radial-gradient(circle at 1px 1px, var(--color-dots) 1px, transparent 0) 0 0 / 18px 18px, var(--color-night)",
+        boxShadow: "4px 4px 0 var(--c-lime)",
+      }}
+    >
       <div className="flex items-center justify-between mb-1">
-        <span className="font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "#c1d6ca" }}>
+        <span className="text-[11px] font-bold" style={{ color: "var(--color-night-dim)" }}>
           Plan
         </span>
         {!enterprise && !partner && (
           <Link
             href="/pricing"
-            className="font-mono text-[10px] underline transition-opacity hover:opacity-70"
-            style={{ color: "var(--lime)" }}
+            className="text-[11px] font-bold underline underline-offset-2 transition-opacity hover:opacity-70"
+            style={{ color: "var(--c-lime)" }}
           >
             {linkLabel}
           </Link>
         )}
       </div>
       <div
-        className="font-display text-[16px] font-bold tracking-[-0.02em] mb-2 truncate"
-        style={{ color: "var(--hero-text)" }}
+        className="font-display text-[18px] font-bold tracking-[-0.02em] mb-2 truncate"
+        style={{ color: "var(--c-lime)" }}
       >
         {planLabel}
         {bonus > 0 && <span className="text-[13px] font-medium" style={{ color: "#c1d6ca" }}> +{bonus}</span>}
       </div>
       {partner ? (
-        <div className="font-mono text-[10px] uppercase" style={{ color: "#c1d6ca" }}>
+        <div className="text-[11.5px] font-bold" style={{ color: "var(--color-night-dim)" }}>
           20% referral commission
         </div>
       ) : (
         <>
-          <div className="relative h-1 rounded-sm" style={{ background: "rgba(255,255,255,0.14)" }}>
+          <div className="relative h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.14)" }}>
             <span
-              className="absolute inset-y-0 left-0 rounded-sm"
-              style={{ width: `${pct}%`, background: "var(--lime)" }}
+              className="absolute inset-y-0 left-0 rounded-full"
+              style={{ width: `${pct}%`, background: "var(--c-lime)" }}
             />
           </div>
-          <div className="font-mono text-[11px] mt-1.5 uppercase" style={{ color: "#c1d6ca" }}>
+          <div className="text-[11.5px] font-bold mt-1.5 tabular-nums" style={{ color: "var(--color-night-dim)" }}>
             {enterprise
               ? limit == null
                 ? "candidate quota"
@@ -109,6 +116,9 @@ function loadOrgQuota(userId: number, force = false): Promise<OrgQuota | null> {
   orgQuotaRequest = { userId, promise };
   return promise;
 }
+
+// Each nav item owns one of the home page's tones, in order, like its six moves.
+const NAV_TONES = ["var(--c-lime)", "var(--c-sky)", "var(--c-coral)", "var(--c-sun)", "var(--c-mint)", "var(--c-peach)"];
 
 type SidebarProps = {
   enterprise?: boolean;
@@ -213,25 +223,33 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
   };
 
   const navList = (onNavigate?: () => void) => (
-    <nav data-tour="nav" className="sidebar-scroll flex flex-col gap-0.5 overflow-y-auto min-h-0 flex-1 -mr-1 pr-1">
-      {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+    <nav data-tour="nav" className="sidebar-scroll flex flex-col gap-1 overflow-y-auto min-h-0 flex-1 -mx-1 px-1 pb-2 pr-2">
+      {NAV_ITEMS.map(({ href, label, icon: Icon }, i) => {
         const active = isActive(href);
+        const tone = NAV_TONES[i % NAV_TONES.length];
         return (
           <Link
             key={href}
             href={href}
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
-            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-[10px] text-[14.5px] shrink-0 transition-colors duration-200 ease-out ${
-              active ? "" : "hover:bg-[var(--page)]"
+            className={`sidebar-link w-full flex items-center gap-3 pl-2 pr-3.5 py-2 rounded-full text-[14.5px] font-bold shrink-0 border-2 ${
+              active ? "" : "border-transparent"
             }`}
             style={{
-              background: active ? "var(--success-bg)" : undefined,
-              color: active ? "var(--olive)" : "var(--ink-dim)",
-              fontWeight: active ? 600 : 500,
+              background: active ? tone : undefined,
+              borderColor: active ? "var(--ink)" : undefined,
+              boxShadow: active ? "3px 3px 0 var(--ink)" : undefined,
+              color: "var(--ink)",
             }}
           >
-            <Icon size={19} aria-hidden />
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2"
+              style={{ borderColor: "var(--ink)", background: active ? "var(--surface)" : tone }}
+              aria-hidden
+            >
+              <Icon size={15} />
+            </span>
             {label}
           </Link>
         );
@@ -240,14 +258,14 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
   );
 
   const footer = (
-    <div className="shrink-0 pt-3 mt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
+    <div className="shrink-0 pt-4 mt-2 border-t-2 space-y-3" style={{ borderColor: "var(--ink)" }}>
       <PlanCard planLabel={planLabel} linkLabel={planLinkLabel} enterprise={enterprise} partner={partner} used={used} limit={limit} bonus={bonus} />
 
       <div className="relative flex items-center justify-between px-1">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-            style={{ background: "var(--ink)", color: "var(--page)" }}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 border-2"
+            style={{ background: "var(--c-sky)", color: "var(--ink)", borderColor: "var(--ink)" }}
           >
             {initial}
           </span>
@@ -275,8 +293,8 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
     <>
       {/* Desktop sidebar */}
       <aside
-        className="hidden md:flex w-[240px] shrink-0 h-screen sticky top-0 flex-col px-4 py-7 border-r"
-        style={{ background: "var(--surface)", borderColor: "var(--border-mid)" }}
+        className="hidden md:flex w-[248px] shrink-0 h-screen sticky top-0 flex-col px-4 py-6 border-r-2"
+        style={{ background: "var(--color-paper)", borderColor: "var(--ink)" }}
       >
         <Link
           href="/"
@@ -286,10 +304,7 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
           <Image src={icon} alt="EvaluLabs" width={33} height={33} className="rounded-md" priority />
           EvaluLabs
         </Link>
-        <div className="mb-5 flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-3 text-sm font-bold">
-          <GridIcon size={17} aria-hidden />
-          {partner ? "Partner" : enterprise ? "Hiring" : "Candidate"} workspace
-        </div>
+
 
         {navList()}
         {footer}
@@ -307,9 +322,9 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
           className={`relative w-[18rem] max-w-[85vw] h-[100dvh] max-h-[100dvh] overflow-hidden shadow-[8px_0_28px_rgba(28,26,22,0.12)] transition-transform duration-300 ease-out ${
             mobileOpen ? "translate-x-0" : "-translate-x-full"
           }`}
-          style={{ background: 'var(--surface)' }}
+          style={{ background: 'var(--color-paper)' }}
         >
-            <div className="flex flex-col h-full px-4 py-5 border-r" style={{ borderColor: 'var(--border-mid)' }}>
+            <div className="flex flex-col h-full px-4 py-5 border-r-2" style={{ borderColor: 'var(--ink)' }}>
               <Link href="/" className="font-display flex items-center gap-2.5 text-[22px] font-bold tracking-tight px-1.5 mb-6 shrink-0" style={{ color: 'var(--ink)' }}>
                 <Image src={icon} alt="EvaluLabs" width={24} height={24} className="rounded-md" priority />
                 EvaluLabs

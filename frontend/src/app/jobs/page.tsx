@@ -196,7 +196,7 @@ function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePro
   };
 
   return (
-    <div className="rounded-[14px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+    <div className="rounded-[18px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--t-sky)", border: "2px solid var(--ink)" }}>
       <div className="font-label">ATS resume check</div>
       {hasProfileResume && !useOther ? (
         <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
@@ -252,11 +252,11 @@ function CheckPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePro
         <div className="space-y-3 pt-1">
           <div className="ui-card p-4">
             <div className="flex items-baseline justify-between gap-3 mb-2.5">
-              <span className="font-display text-[34px] font-bold leading-none tracking-[-0.035em] tabular-nums" style={{ color: "var(--ink)" }}>
+              <span className="ui-figure text-[48px] tabular-nums" style={{ color: "var(--ink)" }}>
                 {result.ats_score}
-                <span className="text-[16px] font-medium" style={{ color: "var(--ink-faint)" }}>/100</span>
+                <span className="font-display not-italic text-[16px] font-bold" style={{ color: "var(--color-ink-2)" }}>/100</span>
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>ATS score</span>
+              <span className="text-[11.5px] font-bold" style={{ color: "var(--ink-faint)" }}>ATS score</span>
             </div>
             <ScoreBar value={result.ats_score} outOf={100} />
             {result.ai_fit !== undefined && (
@@ -321,7 +321,7 @@ function TailorPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePr
 
   if (!profile?.has_latex_resume) {
     return (
-      <div className="rounded-[14px] p-4 sm:p-5 space-y-2" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+      <div className="rounded-[18px] p-4 sm:p-5 space-y-2" style={{ background: "var(--t-sky)", border: "2px solid var(--ink)" }}>
         <div className="font-label">Match this JD</div>
         <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
           Get a copy of your resume tailored to this posting, ready to download as a PDF. Add your resume&apos;s LaTeX source
@@ -372,7 +372,7 @@ function TailorPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePr
   const pending = confirmed.some((s) => !applied.has(s)) || (!!result && addSummary !== ranWithSummary);
 
   return (
-    <div className="rounded-[14px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+    <div className="rounded-[18px] p-4 sm:p-5 space-y-3.5" style={{ background: "var(--t-sky)", border: "2px solid var(--ink)" }}>
       <div className="font-label">Match this JD</div>
       <p className="text-[13px]" style={{ color: "var(--ink-dim)" }}>
         Tailors a copy of <strong style={{ color: "var(--ink)" }}>{profile.resume_latex_filename || "your LaTeX resume"}</strong> to
@@ -403,7 +403,7 @@ function TailorPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePr
                 {result.after.ats_score}
                 <span className="text-[14px] font-medium" style={{ color: "var(--ink-faint)" }}>/100</span>
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: gain > 0 ? "var(--success)" : "var(--ink-faint)" }}>
+              <span className="text-[11.5px] font-bold" style={{ color: gain > 0 ? "var(--success)" : "var(--ink-faint)" }}>
                 {gain > 0 ? `+${gain} ATS` : "ATS score"}
               </span>
             </div>
@@ -578,7 +578,7 @@ function JobCard({
   };
 
   return (
-    <li className="ui-card p-4 sm:p-6" style={open ? { borderColor: "var(--olive)" } : undefined}>
+    <li className="ui-card p-4 sm:p-6" style={open ? { boxShadow: "7px 7px 0 var(--c-lime), 7px 7px 0 2px var(--ink)" } : undefined}>
       <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
         <div className="flex gap-3.5 min-w-0">
           <CompanyLogo company={job.company} url={job.url} size={44} />
@@ -586,7 +586,7 @@ function JobCard({
             <button
               onClick={onToggle}
               aria-expanded={open}
-              className="text-left font-display text-[19px] font-bold leading-snug tracking-[-0.015em] hover:underline"
+              className="text-left font-display text-[20px] font-bold leading-snug tracking-[-0.025em] hover:underline decoration-[3px] underline-offset-4 decoration-[var(--c-lime)]"
               style={{ color: "var(--ink)" }}
             >
               {job.title}
@@ -643,8 +643,8 @@ function JobCard({
       {onSeeAll && job.stack_more > 0 && (
         <button
           onClick={() => onSeeAll(job)}
-          className="mt-4 pt-3 border-t w-full text-left text-[13px] font-semibold hover:underline"
-          style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+          className="mt-4 pt-3 border-t-2 border-dashed w-full text-left text-[13px] font-bold hover:underline"
+          style={{ borderColor: "var(--border-mid)", color: "var(--ink)" }}
         >
           +{job.stack_more} more {job.stack_more === 1 ? "opening" : "openings"} for this role (other locations) →
         </button>
@@ -753,7 +753,7 @@ export default function JobsPage() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <PageContainer>
             <PageHeader
               eyebrow="Careers"
@@ -806,12 +806,17 @@ export default function JobsPage() {
 
             {!meta.hasProfile && (
               <div
-                className="mb-4 rounded-[18px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
+                className="mb-6 rounded-[22px] border-2 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                style={{
+                  borderColor: "var(--ink)",
+                  background: "radial-gradient(circle at 1px 1px, var(--color-dots) 1px, transparent 0) 0 0 / 24px 24px, var(--color-night)",
+                  color: "var(--color-night-ink)",
+                  boxShadow: "6px 6px 0 var(--c-lime)",
+                }}
               >
                 <div>
-                  <p className="font-display text-[17px] font-bold tracking-[-0.02em]">Get jobs ranked for you</p>
-                  <p className="text-sm mt-0.5" style={{ color: "#A3A29A" }}>
+                  <p className="font-display text-[22px] font-bold tracking-[-0.03em]">Get jobs <span style={{ color: "var(--c-lime)" }}>ranked for you</span></p>
+                  <p className="text-sm mt-1" style={{ color: "var(--color-night-dim)" }}>
                     Upload your resume once and we&apos;ll rank every job by how well it matches you.
                   </p>
                 </div>
@@ -827,7 +832,7 @@ export default function JobsPage() {
                 <TagInput values={filters.location ?? []} onChange={(v) => set({ location: v })} placeholder="Locations (e.g. Bengaluru)" className="w-full sm:w-80" />
               </div>
 
-              <div className="mt-5 pt-5 border-t space-y-3.5" style={{ borderColor: "var(--border)" }}>
+              <div className="mt-5 pt-5 border-t-2 border-dashed space-y-3.5" style={{ borderColor: "var(--border-mid)" }}>
                 <FilterRow label="Region">
                   {REGIONS.map((r) => (
                     <Toggle key={r.id || "all"} on={(filters.region ?? "") === r.id} onClick={() => set({ region: r.id })}>
@@ -847,12 +852,12 @@ export default function JobsPage() {
                   <ExperienceRange min={expMin} max={expMax} onCommit={setExperience} />
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <label className="flex items-center gap-2">
+                  <label className="flex min-w-0 max-w-full items-center gap-2">
                     <span className="font-label sm:w-24">Posted</span>
                     <select
                       value={filters.posted ?? ""}
                       onChange={(e) => set({ posted: e.target.value as JobFilters["posted"] })}
-                      className="ui-input !h-8 !w-auto !rounded-full !px-3 !text-[13px]"
+                      className="ui-input !h-8 !w-auto min-w-0 max-w-full !rounded-full !px-3 !text-[13px]"
                     >
                       {POSTED.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                     </select>
@@ -860,12 +865,12 @@ export default function JobsPage() {
                   <Toggle on={!!filters.best_match && meta.hasProfile} onClick={() => meta.hasProfile && set({ best_match: !filters.best_match, sort: filters.best_match ? "recent" : "match" })}>
                     Best match{meta.hasProfile ? "" : " (needs profile)"}
                   </Toggle>
-                  <label className="flex items-center gap-2">
+                  <label className="flex min-w-0 max-w-full items-center gap-2">
                     <span className="font-label">Sort</span>
                     <select
                       value={meta.sort}
                       onChange={(e) => set({ sort: e.target.value as JobFilters["sort"] })}
-                      className="ui-input !h-8 !w-auto !rounded-full !px-3 !text-[13px]"
+                      className="ui-input !h-8 !w-auto min-w-0 max-w-full !rounded-full !px-3 !text-[13px]"
                     >
                       <option value="recent">Most recent</option>
                       <option value="match" disabled={!meta.hasProfile}>Highest match %{meta.hasProfile ? "" : " (needs profile)"}</option>
@@ -889,11 +894,11 @@ export default function JobsPage() {
             </Card>
 
             <div className="flex items-baseline justify-between gap-3 mb-3">
-              <h2 className="font-display text-[19px] font-bold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
+              <h2 className="font-display text-[24px] font-bold tracking-[-0.035em]" style={{ color: "var(--ink)" }}>
                 {filters.best_match && meta.hasProfile ? "Best matches" : "Latest openings"}
               </h2>
               {!loading && (
-                <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                <span className="rounded-full border-2 px-3 py-0.5 text-[12px] font-bold tabular-nums" style={{ borderColor: "var(--ink)", background: "var(--c-sun)", color: "var(--ink)" }}>
                   {count.toLocaleString()} {filters.best_match && meta.hasProfile ? "matching jobs" : "jobs"}
                 </span>
               )}

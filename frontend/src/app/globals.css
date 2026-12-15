@@ -23,25 +23,25 @@
 
 /* All plans share the same palette. Plan access stays in the application. */
 :root {
-  --page: #f5f8f5;
+  --page: oklch(97.6% 0.006 150);
   --surface: #fff;
-  --surface-alt: #f8fbf8;
-  --surface-2: #eaf1ec;
-  --border: #dce5de;
-  --border-mid: #cfdbd3;
-  --ink: #112f28;
+  --surface-alt: oklch(96.5% 0.03 120);
+  --surface-2: oklch(95% 0.012 152);
+  --border: oklch(88% 0.017 157);
+  --border-mid: oklch(82% 0.02 160);
+  --ink: oklch(28% 0.038 176);
   --ink-dim: #50665d;
   --ink-faint: #5e7169;
   --danger: #ad3929;
   --success: #19704e;
-  --success-bg: #e4f5e9;
+  --success-bg: oklch(96% 0.06 120);
   --accent: var(--ink);
   --accent-dim: #265743;
   --accent-glow: rgba(19, 101, 73, 0.14);
   --accent-ink: #fff;
   --hero-bg: var(--ink);
   --hero-text: #f8fcf9;
-  --lime: #d9f86e;
+  --lime: oklch(93% 0.167 120);
   --olive: #136549;
   --warn: #925819;
   --indigo: var(--olive);
@@ -55,6 +55,35 @@
   --night: oklch(22% 0.04 176);
   --night-2: oklch(30% 0.05 174);
   --night-dim: oklch(80% 0.03 150);
+}
+
+/* Home page design tokens (shared with landing.css and the signed-in app). */
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 4.6vw + 1rem, 5.5rem);
+  --text-section: clamp(2.25rem, 3vw + 1rem, 4rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  --color-paper: oklch(97.6% 0.006 150); --color-paper-2: oklch(95% 0.012 152); --color-paper-3: oklch(91.5% 0.016 152);
+  --color-ink: oklch(28% 0.038 176); --color-ink-2: oklch(36% 0.045 172); --color-muted: oklch(49% 0.03 168);
+  --color-rule: oklch(88% 0.017 157);
+  --color-accent: oklch(93% 0.167 120); --color-accent-ink: oklch(28% 0.038 176); --color-focus: oklch(47% 0.13 160);
+  --color-night: oklch(22% 0.04 176); --color-night-2: oklch(30% 0.05 174); --color-night-ink: oklch(96% 0.02 130); --color-night-dim: oklch(80% 0.03 150);
+  --color-scrim: oklch(22% 0.04 176 / 0.65); --color-ink-wash: oklch(28% 0.038 176 / 0.14); --color-dots: oklch(96% 0.02 130 / 0.09); --color-orbit: oklch(93% 0.167 120 / 0.35); --color-lift: oklch(15% 0.04 176 / 0.55);
+
+  --c-lime: oklch(93% 0.167 120); --c-coral: oklch(75% 0.15 38); --c-sky: oklch(84% 0.09 228); --c-sun: oklch(90% 0.14 95); --c-mint: oklch(87% 0.11 168); --c-peach: oklch(87% 0.08 60);
+  --t-lime: oklch(96% 0.06 120); --t-coral: oklch(95% 0.035 38); --t-sky: oklch(96% 0.025 228); --t-sun: oklch(97% 0.045 95); --t-mint: oklch(96% 0.035 168); --t-peach: oklch(96% 0.03 60);
+
+  --font-display: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-outlier: "Fraunces", Georgia, serif;
+  --radius-panel: 40px; --radius-card: 24px; --radius-inner: 14px; --radius-chip: 10px; --radius-pill: 999px; --rule-hair: 1px; --edge: 2px;
+  --shadow-btn: 4px 4px 0 var(--c-coral); --shadow-lift: 0 30px 60px -20px var(--color-lift);
+  --nav-h: 80px;
+  --tracking-display: -0.04em; --display-weight: 700;
 }
 
 * {
@@ -90,12 +119,24 @@ body {
   color: var(--olive);
 }
 
+/* Small section label: bold sentence case with a lime dot, as on the home page. */
 .font-label {
-  font-size: 0.75rem;
-  letter-spacing: 0.1em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
   font-weight: 700;
-  text-transform: uppercase;
-  color: var(--olive);
+  color: var(--ink);
+}
+.font-label::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: var(--c-lime);
 }
 
 :focus-visible {
@@ -136,7 +177,7 @@ body {
 /* Input focus ring in indigo */
 input:focus {
   outline: none;
-  border-color: var(--indigo) !important;
+  border-color: var(--ink) !important;
   box-shadow: 0 0 0 3px var(--indigo-glow);
 }
 
@@ -181,7 +222,7 @@ a, button {
 
 /* Dashboard session rows — themed hover/zebra, no hardcoded dark-slate colors */
 .dash-row:hover {
-  background: var(--surface-alt) !important;
+  background: var(--t-lime) !important;
 }
 
 /* Company/role list rows — hairline rows in one card. Hover warms the row
@@ -200,10 +241,10 @@ a, button {
 }
 
 .company-row:hover {
-  background: var(--surface-alt) !important;
+  background: var(--t-lime) !important;
 }
 .company-row:hover .company-avatar {
-  border-color: var(--border-mid) !important;
+  border-color: var(--ink) !important;
 }
 .company-row:not(:disabled):hover .company-chevron {
   color: var(--ink) !important;
@@ -220,9 +261,9 @@ a, button {
     filter 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .card-hover:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 16px 38px rgba(12, 12, 11, 0.1);
-  border-color: var(--border-mid);
+  transform: translate(-2px, -2px);
+  box-shadow: 7px 7px 0 var(--ink);
+  border-color: var(--ink);
 }
 
 /* Reduced-motion overrides for the two blocks above. They have to sit at the
@@ -253,18 +294,38 @@ a, button {
   scrollbar-color: var(--border-mid) transparent;
 }
 
-/* ── Candidate app UI kit ──
-   One card, button, chip, tag and field style shared by every page inside
-   the candidate shell (dashboard, companies, skills, practice, jobs,
-   progress, profile), so surfaces line up instead of each page inventing
-   its own radius/border/padding. React wrappers live in components/ui.tsx. */
+/* ── App UI kit ──
+   One card, button, chip, tag and field style shared by every signed-in page
+   (candidate, enterprise and partner), drawn in the home page's language:
+   2px ink outlines, hard offset shadows, pill controls and the lime / coral /
+   sky / sun / mint / peach tones from the landing tokens. React wrappers
+   live in components/ui.tsx. */
 @layer components {
   .ui-card {
     background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 17px;
-    box-shadow: 0 1px 2px rgba(12, 12, 11, 0.03);
+    border: var(--edge) solid var(--color-ink);
+    border-radius: 22px;
+    box-shadow: 5px 5px 0 var(--color-ink);
   }
+  /* Quieter card for lists nested inside another card. */
+  .ui-card-flat {
+    background: var(--surface);
+    border: var(--edge) solid var(--color-ink);
+    border-radius: 16px;
+  }
+  /* Tone fills for cards, tiles and stickers. */
+  .tone-lime { background: var(--c-lime) !important; }
+  .tone-sky { background: var(--c-sky) !important; }
+  .tone-coral { background: var(--c-coral) !important; }
+  .tone-sun { background: var(--c-sun) !important; }
+  .tone-mint { background: var(--c-mint) !important; }
+  .tone-peach { background: var(--c-peach) !important; }
+  .tint-lime { background: var(--t-lime) !important; }
+  .tint-sky { background: var(--t-sky) !important; }
+  .tint-coral { background: var(--t-coral) !important; }
+  .tint-sun { background: var(--t-sun) !important; }
+  .tint-mint { background: var(--t-mint) !important; }
+  .tint-peach { background: var(--t-peach) !important; }
 
   .btn {
     display: inline-flex;
@@ -272,43 +333,55 @@ a, button {
     justify-content: center;
     gap: 0.45rem;
     min-height: 44px;
-    padding: 10px 18px;
-    border-radius: 12px;
-    border: 1px solid transparent;
+    padding: 10px 20px;
+    border-radius: 999px;
+    border: var(--edge) solid transparent;
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 700;
     line-height: 1.3;
     text-align: center;
+    white-space: nowrap;
   }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
-  .btn-primary { background: var(--accent); color: var(--accent-ink); }
-  .btn-primary:not(:disabled):hover { background: var(--accent-dim); }
-  .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-mid); }
-  .btn-secondary:not(:disabled):hover { background: var(--surface-alt); border-color: var(--ink-faint); }
+  .btn-primary,
+  .btn-lime {
+    background: var(--c-lime);
+    color: var(--color-ink);
+    border-color: var(--color-ink);
+    box-shadow: 3px 3px 0 var(--color-ink);
+  }
+  .btn-lime { box-shadow: 4px 4px 0 var(--c-coral); }
+  .btn-primary:not(:disabled):hover,
+  .btn-lime:not(:disabled):hover { transform: translate(-1px, -1px) rotate(-0.6deg); }
+  .btn-primary:not(:disabled):active,
+  .btn-lime:not(:disabled):active { transform: translate(3px, 3px); box-shadow: none; }
+  .btn-secondary { background: var(--surface); color: var(--color-ink); border-color: var(--color-ink); }
+  .btn-secondary:not(:disabled):hover { background: var(--t-lime); }
+  .btn-secondary:not(:disabled):active { transform: translateY(1px); }
+  .btn-ink { background: var(--color-ink); color: var(--c-lime); border-color: var(--color-ink); box-shadow: 3px 3px 0 var(--c-lime); }
+  .btn-ink:not(:disabled):hover { transform: translate(-1px, -1px); }
   .btn-ghost { background: transparent; color: var(--ink-dim); }
-  .btn-ghost:not(:disabled):hover { background: var(--surface-2); color: var(--ink); }
+  .btn-ghost:not(:disabled):hover { background: var(--color-paper-2); color: var(--color-ink); }
   .btn-danger { background: transparent; color: var(--danger); }
-  .btn-danger:not(:disabled):hover { background: rgba(179, 64, 42, 0.08); }
-  .btn-lime { background: var(--lime); color: var(--ink); }
-  .btn-lime:not(:disabled):hover { filter: brightness(0.95); }
+  .btn-danger:not(:disabled):hover { background: var(--t-coral); border-color: var(--danger); }
 
   /* Filter / toggle chip. Pressed state comes from aria-pressed. */
   .chip {
     display: inline-flex;
     align-items: center;
-    height: 32px;
-    padding: 0 14px;
-    border-radius: 11px;
-    border: 1px solid var(--border-mid);
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: var(--edge) solid var(--color-rule);
     background: var(--surface);
-    color: var(--ink-dim);
+    color: var(--color-ink);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     white-space: nowrap;
   }
-  .chip:hover { color: var(--ink); border-color: var(--ink-faint); }
-  .chip[aria-pressed="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); font-weight: 600; }
+  .chip:hover { border-color: var(--color-ink); transform: translateY(-1px); }
+  .chip[aria-pressed="true"] { background: var(--color-ink); color: var(--c-lime); border-color: var(--color-ink); }
 
   /* Small read-only label (status, level, keyword). */
   .tag {
@@ -318,65 +391,98 @@ a, button {
     height: 24px;
     padding: 0 10px;
     border-radius: 9999px;
-    background: var(--surface-2);
-    color: var(--ink-dim);
+    background: var(--color-paper-2);
+    color: var(--color-ink);
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 700;
     white-space: nowrap;
   }
-  .tag-success { background: var(--success-bg); color: #2F6B48; }
-  .tag-danger { background: rgba(179, 64, 42, 0.1); color: var(--danger); }
-  .tag-warn { background: rgba(180, 115, 30, 0.14); color: #7A5A12; }
-  .tag-outline { background: transparent; border: 1px solid var(--border-mid); color: var(--ink-faint); }
+  .tag-success { background: var(--c-lime); color: var(--color-ink); }
+  .tag-danger { background: var(--c-coral); color: var(--color-ink); }
+  .tag-warn { background: var(--c-sun); color: var(--color-ink); }
+  .tag-outline { background: transparent; border: 1.5px solid var(--color-ink); color: var(--color-ink); }
 
   .ui-input {
     width: 100%;
-    height: 44px;
-    padding: 0 14px;
-    border-radius: 12px;
-    border: 1px solid var(--border-mid);
+    height: 46px;
+    padding: 0 16px;
+    border-radius: 14px;
+    border: var(--edge) solid var(--color-rule);
     background: var(--surface);
-    color: var(--ink);
+    color: var(--color-ink);
     font-size: 14px;
+    transition: border-color var(--dur-short) var(--ease-out);
   }
-  textarea.ui-input { height: auto; padding: 10px 14px; line-height: 1.55; }
+  .ui-input:hover { border-color: var(--color-muted); }
+  textarea.ui-input { height: auto; padding: 12px 16px; line-height: 1.55; }
   .ui-input::placeholder { color: var(--ink-faint); }
-  .ui-input:disabled { background: var(--surface-alt); color: var(--ink-faint); }
+  .ui-input:disabled { background: var(--color-paper-2); color: var(--ink-faint); }
+  input.ui-input:focus,
   textarea.ui-input:focus,
   select.ui-input:focus {
     outline: none;
-    border-color: var(--indigo);
-    box-shadow: 0 0 0 3px var(--indigo-glow);
+    border-color: var(--color-ink) !important;
+    box-shadow: 3px 3px 0 var(--c-lime);
   }
 
   /* Segmented control: a pill track holding mutually exclusive options. */
   .segmented {
     display: inline-flex;
-    gap: 2px;
-    padding: 3px;
+    gap: 4px;
+    padding: 4px;
     border-radius: 9999px;
     background: var(--surface);
-    border: 1px solid var(--border-mid);
+    border: var(--edge) solid var(--color-ink);
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
   }
   .segmented > button {
     height: 36px;
-    padding: 0 14px;
-    border-radius: 9px;
+    padding: 0 16px;
+    border-radius: 999px;
     font-size: 13px;
-    font-weight: 500;
-    color: var(--ink-dim);
+    font-weight: 700;
+    color: var(--color-ink);
     white-space: nowrap;
   }
-  .segmented > button:hover { color: var(--ink); }
-  .segmented > button[aria-pressed="true"] { background: var(--success-bg); color: var(--olive); font-weight: 600; }
+  .segmented > button:hover { background: var(--color-paper-2); }
+  .segmented > button[aria-pressed="true"] { background: var(--color-ink); color: var(--c-lime); }
 
   /* Pill search field: the ring sits on the wrapper, not the bare input. */
-  .ui-search { border-radius: 12px; background: var(--surface); border: 1px solid var(--border-mid); }
-  .ui-search:focus-within { border-color: var(--indigo); box-shadow: 0 0 0 3px var(--indigo-glow); }
+  .ui-search { border-radius: 999px; background: var(--surface); border: var(--edge) solid var(--color-ink); }
+  .ui-search:focus-within { border-color: var(--color-ink); box-shadow: 3px 3px 0 var(--c-lime); }
   .ui-search input:focus { box-shadow: none; }
+
+  /* Eyebrow sticker above page titles. */
+  .ui-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border: var(--edge) solid var(--color-ink);
+    border-radius: 999px;
+    background: var(--c-lime);
+    color: var(--color-ink);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    rotate: -2deg;
+  }
+  /* Big italic figure, as on the home page's numbers band. */
+  .ui-figure {
+    font-family: var(--font-outlier);
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+  }
+  /* Signed-in page canvas: paper with the home page's faint dot grid. */
+  .app-canvas {
+    background:
+      radial-gradient(circle at 1px 1px, oklch(28% 0.038 176 / 0.08) 1px, transparent 0) 0 0 / 26px 26px,
+      var(--color-paper);
+  }
 }
 
 /* Dual-thumb range (jobs page experience filter): two native range inputs
@@ -472,8 +578,9 @@ a, button {
   background: #edf5e5 url("/brand/trail.webp") center 62% / cover no-repeat;
 }
 .auth-landscape {
-  background: linear-gradient(#f3f7ed 5%, transparent 55%),
-    url("/brand/trail.webp") 77% bottom / cover;
+  background:
+    radial-gradient(circle at 1px 1px, oklch(28% 0.038 176 / 0.08) 1px, transparent 0) 0 0 / 26px 26px,
+    var(--color-paper);
 }
 /* Short laptop screens: tighten the login/register side panel so its
    landscape still shows within one screen. */
@@ -481,14 +588,14 @@ a, button {
   .auth-panel .auth-panel-text { padding-top: 28px; }
   .auth-panel .auth-panel-text h1 { margin-top: 12px; font-size: 44px; }
   .auth-panel .auth-panel-text p { margin-top: 10px; font-size: 15px; line-height: 1.5; }
-  .auth-panel .auth-panel-cards { margin-top: 16px; margin-bottom: -40px; }
+  .auth-panel .auth-panel-cards { margin-top: 16px; }
 }
 .auth-card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 20px;
+  border: 2px solid var(--ink);
+  border-radius: 28px;
   padding: clamp(20px, 4vw, 36px);
-  box-shadow: 0 12px 42px #112f2812;
+  box-shadow: 8px 8px 0 var(--c-lime), 8px 8px 0 2px var(--ink);
 }
 @media (max-width: 1100px) {
   .site-width { width: 90%; }
@@ -534,3 +641,18 @@ select:not([multiple]):not([size]) {
 select:not([multiple]):not([size]):disabled {
   opacity: 0.6;
 }
+
+/* Sidebar links: the home page's tab pill, nudged on hover. */
+.sidebar-link {
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out),
+    transform var(--dur-short) var(--ease-out);
+}
+.sidebar-link:not([aria-current]):hover { transform: translateX(4px); background: var(--color-paper-2); }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-link { transition: none; }
+  .sidebar-link:not([aria-current]):hover { transform: none; }
+  .btn-primary:not(:disabled):hover, .btn-lime:not(:disabled):hover, .btn-ink:not(:disabled):hover,
+  .chip:hover { transform: none; }
+}
+/* Auth panel title: emphasis words read lime, like the home hero's second line. */
+.auth-title em { color: var(--c-lime); }

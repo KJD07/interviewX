@@ -47,15 +47,15 @@ function useTyped(text: string, on: boolean, instant: boolean, cps = 32) {
 
 function Frame({ path, children }: { path: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-[12px] overflow-hidden select-none" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }} aria-hidden>
-      <div className="flex items-center gap-1.5 px-3 py-2" style={{ borderBottom: "1px solid var(--border)", background: "var(--surface-2)" }}>
-        <span className="h-2 w-2 rounded-full bg-[#E5A2A2]" />
-        <span className="h-2 w-2 rounded-full bg-[#E8CE9B]" />
-        <span className="h-2 w-2 rounded-full bg-[#A9CDB1]" />
+    <div className="rounded-[16px] overflow-hidden select-none" style={{ border: "2px solid var(--ink)", background: "var(--surface)", boxShadow: "4px 4px 0 var(--c-lime)" }} aria-hidden>
+      <div className="flex items-center gap-1.5 px-3 py-2" style={{ borderBottom: "2px solid var(--ink)", background: "var(--color-paper-2)" }}>
+        <span className="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--ink)] bg-[var(--c-coral)]" />
+        <span className="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--ink)] bg-[var(--c-sun)]" />
+        <span className="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--ink)] bg-[var(--c-mint)]" />
         <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium truncate" style={{ background: "rgba(255,255,255,0.7)", color: "var(--ink-faint)" }}>
           {path}
         </span>
-        <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.14em] rounded-full px-2 py-0.5" style={{ background: "var(--lime)", color: "var(--ink)" }}>
+        <span className="ml-auto text-[11px] rounded-full px-2 py-0.5 font-bold" style={{ background: "var(--lime)", color: "var(--ink)" }}>
           Example
         </span>
       </div>
@@ -150,12 +150,12 @@ function VoiceDemo() {
   return (
     <Frame path="/interview/live">
       <div className="flex items-center justify-between gap-2 px-3 pt-2.5">
-        <span className="font-mono text-[9.5px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>Behavioral round · 42:10</span>
+        <span className="text-[11px] font-bold" style={{ color: "var(--ink-faint)" }}>Behavioral round · 42:10</span>
         <div className="flex gap-1.5">
           <span className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}>
             <SpeakerIcon /> {phase === 0 ? "Speaking…" : "AI voice on"}
           </span>
-          <span className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+          <span className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--c-lime)" }}>
             <MicIcon color="var(--accent-ink)" size={10} /> Answering by voice
           </span>
         </div>
@@ -303,7 +303,7 @@ function ProgressDemo() {
     <Frame path="/progress">
       <div className="grid grid-cols-[1.15fr_1fr] gap-3 p-3.5 h-full">
         <div className="rounded-[12px] p-3 flex flex-col" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)" }}>
-          <span className="font-mono text-[8px] uppercase tracking-[0.06em] whitespace-nowrap" style={{ color: "var(--olive)" }}>Overall readiness · last 3 avg</span>
+          <span className="text-[8px] whitespace-nowrap font-bold" style={{ color: "var(--olive)" }}>Overall readiness · last 3 avg</span>
           <span className="font-display text-[28px] font-bold leading-none mt-1.5 tabular-nums">
             {last3}<span className="text-[12px] font-medium" style={{ color: "var(--ink-faint)" }}>/10</span>
           </span>
@@ -340,23 +340,23 @@ function ProgressDemo() {
               transition={{ delay: 1.5, duration: 0.2 }}
             />
           </svg>
-          <div className="flex justify-between font-mono text-[8px] uppercase mt-1" style={{ color: "var(--ink-dim)" }}>
+          <div className="flex justify-between text-[8px] mt-1 font-bold" style={{ color: "var(--ink-dim)" }}>
             <span>Session 01</span><span>Session {String(TREND.length).padStart(2, "0")}</span>
           </div>
         </div>
         <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
           <div className="text-[11px] font-semibold mb-0.5" style={{ color: "var(--ink)" }}>What to practise next</div>
-          <div className="font-mono text-[8.5px] uppercase tracking-[0.12em] mb-2.5" style={{ color: "var(--ink-faint)" }}>Weakest first</div>
+          <div className="text-[8.5px] mb-2.5 font-bold" style={{ color: "var(--ink-faint)" }}>Weakest first</div>
           <div className="space-y-1.5">
             {topics.map(([t, v, level, n], i) => (
               <div key={t}>
                 <div className="flex justify-between text-[10.5px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
                   <span>
-                    {t} <span className="font-mono text-[8px] uppercase" style={{ color: "var(--ink-faint)" }}>{level}</span>
+                    {t} <span className="text-[8px] font-bold" style={{ color: "var(--ink-faint)" }}>{level}</span>
                   </span>
                   <span className="tabular-nums">
                     <span className="font-semibold" style={{ color: "var(--ink)" }}>{v}</span>{" "}
-                    <span className="font-mono text-[9px]" style={{ color: "var(--ink-faint)" }}>{n}×</span>
+                    <span className="text-[9px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>{n}×</span>
                   </span>
                 </div>
                 <Bar value={v} show={phase === 0} delay={0.4 + i * 0.15} />
@@ -406,7 +406,7 @@ function AtsCheckDemo() {
               <span className="font-display text-[28px] font-bold leading-none tabular-nums" style={{ color: "var(--ink)" }}>
                 62<span className="text-[12px] font-medium" style={{ color: "var(--ink-faint)" }}>/100</span>
               </span>
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.12em]" style={{ color: "var(--ink-faint)" }}>ATS score</span>
+              <span className="text-[8.5px] font-bold" style={{ color: "var(--ink-faint)" }}>ATS score</span>
             </div>
             <Bar value={62} outOf={100} show />
             {parts.map(([l, v, weight], i) => (
@@ -460,7 +460,7 @@ function AtsImproveDemo() {
           </ul>
         </div>
         <div className="rounded-[10px] p-3 flex flex-col" style={{ border: "1px solid var(--border)" }}>
-          <div className="font-mono text-[8.5px] uppercase tracking-[0.12em]" style={{ color: "var(--ink-faint)" }}>Match this JD</div>
+          <div className="text-[8.5px] font-bold" style={{ color: "var(--ink-faint)" }}>Match this JD</div>
           <span className="mt-1.5 self-start rounded-full px-3 py-1.5 text-[10.5px] font-semibold" style={{ background: "var(--ink)", color: "var(--page)" }}>
             {phase === 2 ? "Tailoring…" : done ? "Run again" : "Match this JD"}
           </span>
@@ -544,7 +544,7 @@ function EnterpriseReportDemo() {
               <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium" style={STATUS[row.status]}>{row.status}</span>
               <span className="text-[10.5px] tabular-nums" style={{ color: "var(--ink-dim)" }}>{row.score}</span>
               {row.live ? (
-                <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+                <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--c-lime)" }}>
                   Watch live
                 </span>
               ) : (
@@ -647,13 +647,13 @@ function EnterpriseTopicsDemo() {
           {rounds.map((r, ri) => (
             <div key={r.title} className="rounded-[10px] p-2" style={{ border: "1px solid var(--border)" }}>
               <div className="text-[10.5px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>{r.title}</div>
-              <div className="font-mono text-[8.5px] mb-1.5" style={{ color: "var(--ink-faint)" }}>{r.count} candidates graded</div>
+              <div className="text-[8.5px] mb-1.5 font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>{r.count} candidates graded</div>
               <div className="space-y-1.5">
                 {r.topics.map(([t, avg, weak, n], i) => (
                   <div key={t}>
                     <div className="flex justify-between text-[9.5px]" style={{ color: "var(--ink-dim)" }}>
                       <span>{t}</span>
-                      <span className="font-mono"><span style={{ color: "var(--ink-faint)" }}>{weak} of {n} weak</span> <span className="font-semibold" style={{ color: "var(--ink)" }}>{avg}</span></span>
+                      <span className="font-bold tabular-nums"><span style={{ color: "var(--ink-faint)" }}>{weak} of {n} weak</span> <span className="font-semibold" style={{ color: "var(--ink)" }}>{avg}</span></span>
                     </div>
                     <Bar value={avg} show={phase === 0} delay={0.3 + (ri * 3 + i) * 0.12} height={3} />
                   </div>
@@ -686,7 +686,7 @@ function TalentDemo() {
           {typed}
           {phase === 0 && <span className="inline-block w-[1px] h-3 align-middle ml-0.5" style={{ background: "var(--ink)" }} />}
         </div>
-        <span className="mt-2 inline-block rounded-full px-3 py-1.5 text-[10.5px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+        <span className="mt-2 inline-block rounded-full px-3 py-1.5 text-[10.5px] font-semibold" style={{ background: "var(--ink)", color: "var(--c-lime)" }}>
           {phase === 1 ? "Finding candidates…" : "Find top candidates"}
         </span>
         {phase < 2 && (
@@ -709,11 +709,11 @@ function TalentDemo() {
                   style={score >= 75 ? { background: "var(--success-bg)", color: "#2F6B48" } : { background: "rgba(180,115,30,0.12)", color: "var(--warn)" }}
                 >
                   <span className="font-display text-[13px] font-bold leading-none tabular-nums">{score}</span>
-                  <span className="font-mono text-[7px] uppercase tracking-[0.1em]">fit</span>
+                  <span className="text-[7px] font-bold">fit</span>
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-semibold truncate" style={{ color: "var(--ink)" }}>
-                    <span className="font-mono text-[9px] font-normal" style={{ color: "var(--ink-faint)" }}>#{i + 1}</span> {name}{" "}
+                    <span className="text-[9px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>#{i + 1}</span> {name}{" "}
                     <span className="font-normal" style={{ color: "var(--ink-dim)" }}>{role}</span>
                   </div>
                   <div className="flex gap-1 mt-0.5">{skills.map((s) => <Pill key={s} tone="plain">{s}</Pill>)}</div>

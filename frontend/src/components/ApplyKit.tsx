@@ -242,14 +242,14 @@ export default function ApplyKit({
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-4 py-8"
-      style={{ background: "rgba(6, 10, 20, 0.7)" }}
+      style={{ background: "var(--color-scrim)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
-        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl fade-up px-5 sm:px-6 pt-6 pb-6 shadow-[0_20px_60px_rgba(15,23,42,0.35)]"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[28px] fade-up px-5 sm:px-6 pt-6 pb-6 shadow-[8px_8px_0_var(--c-lime)]"
+        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
       >
         <button
           type="button"

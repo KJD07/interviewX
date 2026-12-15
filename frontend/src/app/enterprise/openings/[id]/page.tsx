@@ -123,7 +123,7 @@ function ApplicantPanel({ appId, onClose, onChanged }: { appId: number; onClose:
               </div>
               {detail.answers.length > 0 && (
                 <section>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Answers</h3>
+                  <h3 className="text-xs font-bold" style={{ color: "var(--ink-faint)" }}>Answers</h3>
                   <dl className="mt-2 space-y-3">
                     {detail.answers.map((a) => (
                       <div key={a.id}>
@@ -136,7 +136,7 @@ function ApplicantPanel({ appId, onClose, onChanged }: { appId: number; onClose:
               )}
               {(p?.skills?.length ?? 0) > 0 && (
                 <section>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Skills</h3>
+                  <h3 className="text-xs font-bold" style={{ color: "var(--ink-faint)" }}>Skills</h3>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {p!.skills!.map((s) => (
                       <span key={s} className="rounded-full px-2.5 py-0.5 text-xs" style={{
@@ -149,7 +149,7 @@ function ApplicantPanel({ appId, onClose, onChanged }: { appId: number; onClose:
               )}
               {(p?.experience?.length ?? 0) > 0 && (
                 <section>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Experience</h3>
+                  <h3 className="text-xs font-bold" style={{ color: "var(--ink-faint)" }}>Experience</h3>
                   <ul className="mt-2 space-y-1.5 text-sm" style={{ color: "var(--ink)" }}>
                     {p!.experience!.slice(0, 6).map((e, i) => (
                       <li key={i}><b>{e.title}</b>{e.company ? ` · ${e.company}` : ""} <span style={{ color: "var(--ink-faint)" }}>{[e.start, e.end].filter(Boolean).join(" – ")}</span></li>
@@ -165,12 +165,12 @@ function ApplicantPanel({ appId, onClose, onChanged }: { appId: number; onClose:
                 </section>
               )}
               <section>
-                <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Resume</h3>
+                <h3 className="text-xs font-bold" style={{ color: "var(--ink-faint)" }}>Resume</h3>
                 {!detail.resume_text.trim() ? (
                   <p className="mt-2 text-sm" style={{ color: "var(--ink-faint)" }}>No resume attached.</p>
                 ) : (
                   <pre className="mt-2 max-h-[70vh] overflow-y-auto whitespace-pre-wrap rounded-xl p-4 font-sans text-[13px] leading-relaxed"
-                    style={{ border: "1px solid var(--border)", background: "var(--surface)", color: "var(--ink)" }}>{detail.resume_text}</pre>
+                    style={{ border: "2px solid var(--ink)", background: "var(--surface)", color: "var(--ink)" }}>{detail.resume_text}</pre>
                 )}
                 <p className="mt-2 text-xs" style={{ color: "var(--ink-faint)" }}>
                   Shown as text with emails and phone numbers hidden. Invite this applicant to an interview to take them further.
@@ -229,7 +229,7 @@ function ApplicantsContent() {
     <>
       <Link href="/enterprise/openings" className="text-sm underline" style={{ color: "var(--ink-dim)" }}>← Job openings</Link>
       <header className="mb-5 mt-2">
-        <h1 className="font-display text-[28px] font-bold leading-tight" style={{ color: "var(--ink)" }}>{opening?.title ?? "…"}</h1>
+        <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em] mt-2" style={{ color: "var(--ink)" }}>{opening?.title ?? "…"}</h1>
         {opening && (
           <p className="mt-1 text-sm" style={{ color: "var(--ink-dim)" }}>
             {[...openingFacts(opening), opening.status === "live" ? "Live" : opening.status === "draft" ? "Draft" : `Archived · deletes in ${opening.days_left} days`].join(" · ")}
@@ -251,9 +251,9 @@ function ApplicantsContent() {
           </div>
           <input aria-label="Search applicants" value={query} onChange={(e) => { setQuery(e.target.value); setPageNo(1); }}
             placeholder="Search by name or headline…" className="min-w-[200px] flex-1 rounded-full px-4 py-2 text-sm outline-none"
-            style={{ background: "var(--surface-alt)", border: "1px solid var(--border-mid)", color: "var(--ink)" }} />
+            style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)", color: "var(--ink)" }} />
           <select aria-label="Sort applicants" value={sort} onChange={(e) => setSort(e.target.value as "match" | "recent")}
-            className="rounded-full border px-3 py-2 text-sm" style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}>
+            className="rounded-full border-2 px-3 py-2 text-sm" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
             <option value="match">Best match first</option>
             <option value="recent">Newest first</option>
           </select>
@@ -267,7 +267,7 @@ function ApplicantsContent() {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm" style={{ color: "var(--ink)" }}>
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>
+                <tr className="text-left text-xs font-bold" style={{ color: "var(--ink-faint)" }}>
                   <th className="w-8 py-2">
                     <input type="checkbox" aria-label="Select all on this page" disabled={!invitable.length}
                       checked={invitable.length > 0 && invitable.every((a) => picked.has(a.id))}
@@ -327,7 +327,7 @@ export default function EnterpriseOpeningApplicantsPage() {
   return (
     <ProtectedRoute>
       <AppShell enterprise>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <main className="mx-auto max-w-[1200px] px-4 pb-16 pt-8 sm:px-10 fade-up">
             <ApplicantsContent />
           </main>

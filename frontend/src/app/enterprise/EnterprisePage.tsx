@@ -19,6 +19,7 @@ import {
 import InviteApplicantsCard from "./openings/InviteApplicants";
 import { answeredScore, scoreTone, topicSummary } from "@/lib/questionVerdict";
 import { trackEvent } from "@/lib/posthog";
+import { StatTile } from "@/components/ui";
 import { useTourReady } from "@/context/TourContext";
 
 function Card({ title, subtitle, action, children, tour }: {
@@ -33,14 +34,13 @@ function Card({ title, subtitle, action, children, tour }: {
     <div
       data-tour={tour}
       className="ui-card overflow-hidden"
-      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
     >
       <div
         className="flex flex-wrap items-start justify-between gap-4 px-4 sm:px-[22px] py-[18px]"
-        style={{ borderBottom: "1px solid var(--border)" }}
+        style={{ borderBottom: "2px solid var(--ink)" }}
       >
         <div>
-          <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>{title}</h2>
+          <h2 className="font-display text-[22px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>{title}</h2>
           {subtitle && <p className="text-xs mt-0.5" style={{ color: "var(--ink-dim)" }}>{subtitle}</p>}
         </div>
         {action}
@@ -78,16 +78,16 @@ function InviteSparkline({ values }: { values: number[] }) {
   return (
     <section className="ui-card flex min-w-0 flex-col justify-between gap-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-xl font-bold">Invites per week</h3>
+        <h3 className="font-display text-[22px] font-bold tracking-[-0.03em]">Invites per week</h3>
         <span className="tag tag-success">{total} in {series.length} weeks</span>
       </div>
       <svg viewBox={`0 0 300 ${chartHeight}`} className="block max-h-44 w-full" role="img"
         aria-label={`Invitations, oldest to newest: ${series.join(", ")}`}>
         {[4,36,68,100].map(y => <path key={y} d={`M4 ${y} H296`} stroke="var(--border)" strokeDasharray="3 3" />)}
-        <path d={area} fill="var(--success-bg)" fillOpacity=".72" />
-        <polyline points={line} fill="none" stroke="var(--success)" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d={area} fill="var(--t-lime)" />
+        <polyline points={line} fill="none" stroke="var(--ink)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
         {pts.map(({x,y}, i) => (
-          <circle key={i} cx={x} cy={y} r="2.7" fill="white" stroke="var(--success)" strokeWidth="1.4">
+          <circle key={i} cx={x} cy={y} r="3.4" fill="var(--c-lime)" stroke="var(--ink)" strokeWidth="1.6">
             <title>{`${series[i]} invites`}</title>
           </circle>
         ))}
@@ -104,9 +104,9 @@ function RecentActivity({ items }: { items: OrgActivityItem[] }) {
   return (
     <section className="ui-card min-w-0 p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="font-display text-xl font-bold">Recent activity</h3>
+        <h3 className="font-display text-[22px] font-bold tracking-[-0.03em]">Recent activity</h3>
         {items.length > 3 && (
-          <button className="text-sm font-bold text-[var(--olive)]" aria-expanded={expanded}
+          <button className="text-sm font-bold underline decoration-[3px] underline-offset-4 decoration-[var(--c-lime)] hover:decoration-[var(--ink)]" aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>
             {expanded ? "Show less" : "View all"}
           </button>
@@ -146,10 +146,9 @@ function TopicInsightsCard() {
   return (
     <div
       data-tour="ent-topics"
-      className="rounded-[16px] px-[22px] py-5 mt-3.5"
-      style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}
+      className="ui-card px-[22px] py-5 mt-6"
     >
-      <h3 className="font-display text-lg font-bold tracking-[-0.025em] text-[var(--ink)]">
+      <h3 className="font-display text-[22px] font-bold tracking-[-0.03em] text-[var(--ink)]">
         Where candidates struggle
       </h3>
       <p className="text-xs mt-1 mb-3" style={{ color: "var(--ink-dim)" }}>
@@ -166,22 +165,22 @@ function TopicInsightsCard() {
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {rounds.map((r) => (
-            <div key={r.round_id} className="rounded-[12px] p-3.5" style={{ border: "1px solid var(--border)" }}>
+          {rounds.map((r, i) => (
+            <div key={r.round_id} className="rounded-[16px] border-2 p-4" style={{ borderColor: "var(--ink)", background: ["var(--t-lime)", "var(--t-sky)", "var(--t-sun)", "var(--t-mint)"][i % 4] }}>
               <p className="text-sm font-semibold text-[var(--ink)]">
                 {r.role} — {r.round}
               </p>
-              <p className="font-mono text-[11px] mb-2" style={{ color: "var(--ink-faint)" }}>
+              <p className="text-[11px] mb-2 font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                 {r.candidates} candidate{r.candidates === 1 ? "" : "s"} graded
               </p>
               <div className="grid gap-1.5">
                 {r.topics.map((t) => (
                   <div key={t.name} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm">
                     <span className="truncate text-[var(--ink)]" title={t.name}>{t.name}</span>
-                    <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                    <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                       {t.weak} of {t.candidates} weak
                     </span>
-                    <span className="font-mono text-[13px] font-bold tabular-nums" style={{ color: topicTone(t.average) }}>
+                    <span className="text-[13px] font-bold tabular-nums" style={{ color: topicTone(t.average) }}>
                       {t.average}
                     </span>
                   </div>
@@ -191,22 +190,6 @@ function TopicInsightsCard() {
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-// One cell of the hairline stat strip — the 1px gaps come from the strip's
-// background showing through, so cells stay borderless.
-function StatCard({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
-  return (
-    <div className="flex h-full flex-col-reverse justify-end gap-2 px-4 py-5 lg:px-[22px]" style={{ background: "var(--surface)" }}>
-      <p
-        className="font-display text-[26px] sm:text-[32px] font-bold leading-none tracking-[-0.035em] tabular-nums"
-        style={{ color: tone ?? "var(--ink)" }}
-      >
-        {value}
-      </p>
-      <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{label}</p>
     </div>
   );
 }
@@ -256,11 +239,20 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
   };
 
   return (
-    <div className="rounded-[16px] p-[22px]" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }} data-tour="ent-upload">
-      <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--lime)" }}>
+    <div
+      className="rounded-[22px] border-2 p-[22px]"
+      style={{
+        borderColor: "var(--ink)",
+        background: "radial-gradient(circle at 1px 1px, var(--color-dots) 1px, transparent 0) 0 0 / 24px 24px, var(--color-night)",
+        color: "var(--color-night-ink)",
+        boxShadow: "5px 5px 0 var(--c-lime)",
+      }}
+      data-tour="ent-upload"
+    >
+      <div className="text-[11.5px] mb-3.5 font-bold" style={{ color: "var(--lime)" }}>
         Upload question bank
       </div>
-      <p className="text-sm leading-[1.55] mb-2" style={{ color: "#d0ded4" }}>
+      <p className="text-sm leading-[1.55] mb-2" style={{ color: "var(--color-night-dim)" }}>
         .csv, .xlsx or .json with these columns:
       </p>
       <div
@@ -309,7 +301,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
         </button>
       </div>
       <div
-        className="font-mono text-[11px] mt-3 truncate"
+        className="text-[11px] mt-3 truncate font-bold tabular-nums"
         style={{ color: "#c1d6ca" }}
       >
         {file ? file.name : "No file chosen"}
@@ -326,13 +318,13 @@ function RoundQuestions({ questions }: { questions: OrgQuestion[] }) {
   return (
     <ol className="space-y-2 px-4 pb-4">
       {questions.map((question, index) => (
-        <li key={question.id} className="rounded-lg p-3" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+        <li key={question.id} className="rounded-lg p-3" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
           <div className="flex items-start gap-2">
-            <span className="font-mono text-xs tabular-nums pt-0.5" style={{ color: "var(--ink-faint)" }}>{index + 1}.</span>
+            <span className="text-xs tabular-nums pt-0.5 font-bold" style={{ color: "var(--ink-faint)" }}>{index + 1}.</span>
             <div className="min-w-0 flex-1">
               <p className="whitespace-pre-line break-words" style={{ color: "var(--ink)" }}>{question.question_text}</p>
               <span
-                className="mt-1.5 inline-block font-mono text-[10px] uppercase tracking-[0.1em] px-2 py-0.5 rounded-full"
+                className="mt-1.5 inline-block text-[11.5px] px-2 py-0.5 rounded-full font-bold"
                 style={{ border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
               >
                 {question.question_type.replace(/_/g, " ")}
@@ -347,7 +339,7 @@ function RoundQuestions({ questions }: { questions: OrgQuestion[] }) {
                     <p className="mt-1.5 whitespace-pre-line break-words text-sm" style={{ color: "var(--ink-dim)" }}>{question.ideal_answer}</p>
                   )}
                   {question.starter_code && (
-                    <pre className="mt-1.5 overflow-x-auto rounded-md p-2 text-xs" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+                    <pre className="mt-1.5 overflow-x-auto rounded-md p-2 text-xs" style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}>
                       {question.starter_code}
                     </pre>
                   )}
@@ -386,13 +378,13 @@ function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
             const roleQuestionCount = role.rounds.reduce((s, r) => s + r.questions.length, 0);
             const isOpen = openRole === role.id;
             return (
-              <div key={role.id} className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+              <div key={role.id} className="rounded-[16px] overflow-hidden" style={{ border: "2px solid var(--ink)" }}>
                 <button
                   onClick={() => setOpenRole(isOpen ? null : role.id)}
                   className="w-full flex items-start sm:items-center justify-between gap-3 px-4 py-3 text-left transition-colors"
-                  style={{ background: "var(--surface-2)" }}
+                  style={{ background: isOpen ? "var(--c-lime)" : "var(--t-lime)" }}
                 >
-                  <span className="text-sm font-medium min-w-0 break-words" style={{ color: "var(--ink)" }}>{role.title}</span>
+                  <span className="text-sm font-bold min-w-0 break-words" style={{ color: "var(--ink)" }}>{role.title}</span>
                   <span className="flex items-center gap-2 shrink-0">
                     <span className="text-xs text-right" style={{ color: "var(--ink-faint)" }}>
                       {role.rounds.length} round(s) · {roleQuestionCount} question(s)
@@ -416,9 +408,9 @@ function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
                             onClick={() => setOpenRound(roundOpen ? null : round.id)}
                             aria-expanded={roundOpen}
                             disabled={round.questions.length === 0}
-                            className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left disabled:cursor-default"
+                            className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-left disabled:cursor-default"
                           >
-                            <span style={{ color: "var(--ink)" }}>
+                            <span className="min-w-0" style={{ color: "var(--ink)" }}>
                               {round.title}
                               <span className="ml-1.5 text-xs" style={{ color: "var(--ink-faint)" }}>
                                 {round.round_type}
@@ -518,8 +510,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           value={roundId}
           onChange={(e) => setRoundId(e.target.value ? Number(e.target.value) : "")}
           disabled={rounds.length === 0}
-          className="text-sm px-3 py-2 rounded-lg border disabled:opacity-40 w-full sm:w-auto"
-          style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+          className="text-sm px-3 py-2 rounded-[14px] border-2 disabled:opacity-40 w-full sm:w-auto"
+          style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
         >
           <option value="">Select round…</option>
           {rounds.map((r) => (
@@ -533,8 +525,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           placeholder="candidate@email.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="text-sm px-3 py-2 rounded-lg border flex-1 min-w-0 w-full sm:min-w-[200px]"
-          style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+          className="text-sm px-3 py-2 rounded-[14px] border-2 flex-1 min-w-0 w-full sm:min-w-[200px]"
+          style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
         />
       <div className="flex items-center gap-2 w-full sm:w-auto">
         <input
@@ -542,8 +534,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           min={1}
           value={expiresInDays}
           onChange={(e) => setExpiresInDays(Number(e.target.value) || 1)}
-          className="text-sm px-3 py-2 rounded-lg border w-full sm:w-24"
-          style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+          className="text-sm px-3 py-2 rounded-[14px] border-2 w-full sm:w-24"
+          style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
           title="Expires in (days)"
         />
         <span className="text-sm whitespace-nowrap" style={{ color: "var(--ink-dim)" }}>day(s)</span>
@@ -552,7 +544,7 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           onClick={handleInvite}
           disabled={!roundId || !email || busy}
           className="px-4 py-2 rounded-full text-sm font-semibold disabled:opacity-40 transition-opacity"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+          style={{ background: "var(--ink)", color: "var(--c-lime)" }}
         >
           {busy ? "Sending…" : "Send invite"}
         </button>
@@ -570,8 +562,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           value={roundId}
           onChange={(e) => setRoundId(e.target.value ? Number(e.target.value) : "")}
           disabled={rounds.length === 0}
-          className="text-sm px-3 py-2 rounded-lg border disabled:opacity-40 w-full sm:w-auto"
-          style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+          className="text-sm px-3 py-2 rounded-[14px] border-2 disabled:opacity-40 w-full sm:w-auto"
+          style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
         >
           <option value="">Select round…</option>
           {rounds.map((r) => (
@@ -585,8 +577,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
           value={bulkEmails}
           onChange={(e) => setBulkEmails(e.target.value)}
           rows={5}
-          className="text-sm px-3 py-2 rounded-lg border w-full resize-y"
-          style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+          className="text-sm px-3 py-2 rounded-[14px] border-2 w-full resize-y"
+          style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
         />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -595,8 +587,8 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
               min={1}
               value={expiresInDays}
               onChange={(e) => setExpiresInDays(Number(e.target.value) || 1)}
-              className="text-sm px-3 py-2 rounded-lg border w-full sm:w-24"
-              style={{ borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" }}
+              className="text-sm px-3 py-2 rounded-[14px] border-2 w-full sm:w-24"
+              style={{ borderColor: "var(--ink)", color: "var(--ink)", background: "var(--surface)" }}
               title="Expires in (days)"
             />
             <span className="text-sm whitespace-nowrap" style={{ color: "var(--ink-dim)" }}>day(s)</span>
@@ -605,7 +597,7 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
             onClick={handleBulkInvite}
             disabled={!roundId || bulkCount === 0 || bulkBusy}
             className="px-4 py-2 rounded-full text-sm font-semibold disabled:opacity-40 transition-opacity"
-            style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            style={{ background: "var(--ink)", color: "var(--c-lime)" }}
           >
             {bulkBusy ? "Sending…" : `Send ${bulkCount > 0 ? bulkCount : ""} invite${bulkCount === 1 ? "" : "s"}`}
           </button>
@@ -653,10 +645,10 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
 
   return (
     <div className="px-4 pb-5 pt-1">
-      <div className="rounded-xl p-4 space-y-4" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+      <div className="rounded-xl p-4 space-y-4" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
         {invite.candidate_status === "finished" && (
           <dl>
-            <dt className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
+            <dt className="text-xs font-bold mb-1" style={{ color: "var(--ink-faint)" }}>
               Reason for ending the interview
             </dt>
             <dd className="text-sm" style={{ color: "var(--ink)" }}>{invite.end_reason ?? "Not recorded"}</dd>
@@ -684,7 +676,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
 
         {invite.feedback && (
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+            <p className="text-xs font-bold mb-2" style={{ color: "var(--ink-faint)" }}>
               AI suggestion
             </p>
             <p className="text-sm whitespace-pre-line line-clamp-3" style={{ color: "var(--ink)" }}>{invite.feedback}</p>
@@ -717,7 +709,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
           <div className="space-y-3 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
             {tally && (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
+                <p className="text-xs font-bold mb-1" style={{ color: "var(--ink-faint)" }}>
                   Question by question
                 </p>
                 <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{tally}</p>
@@ -740,7 +732,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
                     <span
                       key={topic.name}
                       className="text-xs px-2 py-1 rounded-md tabular-nums"
-                      style={{ background: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
+                      style={{ background: "var(--surface)", border: "2px solid var(--ink)", color: "var(--ink-dim)" }}
                     >
                       {topic.name} <span className="font-semibold" style={{ color: scoreTone(topic.average) }}>{topic.average}</span>
                     </span>
@@ -757,7 +749,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
                       key={i}
                       title={topic.note}
                       className="text-xs px-2.5 py-1 rounded-full"
-                      style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
+                      style={{ background: "var(--surface)", border: "2px solid var(--ink)", color: "var(--ink-dim)" }}
                     >
                       {topic.name} · {topic.score}/10
                     </span>
@@ -976,7 +968,7 @@ function InviteCell({ column, invite, isOpen, onQueued }: {
               href={`/enterprise/live/${invite.session}`}
               onClick={(e) => e.stopPropagation()}
               className="text-xs font-semibold px-2.5 py-1 rounded-full"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              style={{ background: "var(--ink)", color: "var(--c-lime)" }}
             >
               Watch live
             </Link>
@@ -1013,8 +1005,8 @@ function SortHeader({ label, column, sort, onSort, align }: {
       type="button"
       onClick={() => onSort(column)}
       aria-label={`Sort by ${label}${active ? (sort.dir === "asc" ? ", ascending" : ", descending") : ""}`}
-      className={`flex items-center gap-1 uppercase tracking-[0.14em] hover:opacity-80 ${align === "right" ? "justify-self-end" : "justify-self-start"}`}
-      style={{ color: active ? "var(--ink)" : "var(--ink-faint)" }}
+      className={`flex items-center gap-1 hover:opacity-80 ${align === "right" ? "justify-self-end" : "justify-self-start"}`}
+      style={{ color: active ? "var(--c-lime)" : "var(--color-night-dim)" }}
     >
       {label}
       <span aria-hidden className="text-[9px]" style={{ opacity: active ? 1 : 0.35 }}>
@@ -1047,8 +1039,8 @@ function ShortlistExport({ invites, rounds }: { invites: OrgCandidateInvite[]; r
         aria-label="Round to download"
         value={round}
         onChange={(e) => setRound(e.target.value === "" ? "" : Number(e.target.value))}
-        className="max-w-[200px] rounded-full border px-3 py-2 text-sm"
-        style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}
+        className="max-w-[200px] rounded-full border-2 px-3 py-2 text-sm"
+        style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}
       >
         <option value="">All rounds</option>
         {rounds.map((option) => (
@@ -1187,8 +1179,7 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
             value={search.query}
             onChange={(e) => search.setQuery(e.target.value)}
             placeholder="Search by candidate, role, or round…"
-            className="w-full rounded-full px-4 py-2.5 text-sm mb-4 outline-none"
-            style={{ background: "var(--surface-alt)", border: "1px solid var(--border-mid)", color: "var(--ink)" }}
+            className="ui-input !rounded-full mb-4"
           />
           <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
             <label className="flex items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
@@ -1196,8 +1187,8 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
               <select
                 value={stage}
                 onChange={(e) => { setStage(e.target.value as InterviewStage); search.setPage(1); }}
-                className="rounded-lg border px-2.5 py-1.5"
-                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+                className="rounded-full border-2 px-3.5 py-1.5 font-bold"
+                style={{ background: "var(--surface)", borderColor: "var(--ink)" }}
               >
                 <option value="all">All stages</option>
                 {Object.entries(STATUS_STYLE).map(([value, { label }]) => (
@@ -1210,8 +1201,8 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
               <select
                 value={decision}
                 onChange={(e) => { setDecision(e.target.value as DecisionFilter); search.setPage(1); }}
-                className="rounded-lg border px-2.5 py-1.5"
-                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+                className="rounded-full border-2 px-3.5 py-1.5 font-bold"
+                style={{ background: "var(--surface)", borderColor: "var(--ink)" }}
               >
                 {DECISION_FILTERS.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
@@ -1227,8 +1218,8 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
                   setSort({ key, dir });
                   search.setPage(1);
                 }}
-                className="rounded-lg border px-2.5 py-1.5"
-                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+                className="rounded-full border-2 px-3.5 py-1.5 font-bold"
+                style={{ background: "var(--surface)", borderColor: "var(--ink)" }}
               >
                 {SORT_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
@@ -1240,14 +1231,13 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
           {search.results.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No candidates match the current filters.</p>
           ) : (
-            <div className="hidden xl:block rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--border-mid)" }}>
+            <div className="hidden xl:block rounded-[18px] overflow-hidden" style={{ border: "2px solid var(--ink)" }}>
               <div
-                className="grid font-mono text-[10px] uppercase tracking-[0.14em] px-[22px] py-3"
+                className="grid text-[12.5px] px-[22px] py-3 font-bold"
                 style={{
                   gridTemplateColumns: gridColumns,
-                  background: "var(--surface-alt)",
-                  color: "var(--ink-faint)",
-                  borderBottom: "1px solid var(--border)",
+                  background: "var(--ink)",
+                  color: "var(--c-lime)",
                 }}
               >
                 {tableColumns.map((column) =>
@@ -1303,7 +1293,7 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
               {search.results.map((inv) => {
                 const isOpen = expandedId === inv.id;
                 return (
-                  <div key={inv.id} className="rounded-xl p-4" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                  <div key={inv.id} className="ui-card-flat p-4">
                     <button
                       onClick={() => setExpandedId(isOpen ? null : inv.id)}
                       className="w-full text-left"
@@ -1323,7 +1313,7 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
                       <Link
                         href={`/enterprise/live/${inv.session}`}
                         className="inline-flex mt-3 text-xs font-semibold px-3 py-1.5 rounded-full"
-                        style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                        style={{ background: "var(--ink)", color: "var(--c-lime)" }}
                       >
                         Watch live
                       </Link>
@@ -1385,7 +1375,7 @@ function EnterpriseSkeleton({ view }: { view: EnterpriseView }) {
       {(view === "overview" || view === "candidate") && (
         <div
           className="rounded-2xl px-5 py-4 mb-6"
-          style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+          style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
         >
           <div className="flex items-center justify-between mb-2.5">
             <Skeleton className="h-4 w-32 rounded" />
@@ -1402,7 +1392,7 @@ function EnterpriseSkeleton({ view }: { view: EnterpriseView }) {
               <div
                 key={n}
                 className="rounded-2xl px-4 py-4"
-                style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+                style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
               >
                 <Skeleton className="h-7 w-12 rounded-lg mb-2" />
                 <Skeleton className="h-3 w-20 rounded" />
@@ -1422,7 +1412,7 @@ function EnterpriseSkeleton({ view }: { view: EnterpriseView }) {
             <div
               key={n}
               className="rounded-3xl overflow-hidden"
-              style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <div className="px-6 py-5" style={{ borderBottom: "1px solid var(--border)" }}>
                 <Skeleton className="h-4 w-36 rounded mb-2" />
@@ -1545,7 +1535,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
   return (
     <ProtectedRoute>
       <AppShell enterprise>
-      <div className="min-h-screen" style={{ background: "var(--page)" }}>
+      <div className="min-h-screen">
         <main className={`max-w-[1320px] mx-auto px-4 lg:px-10 ${view === "overview" ? "pt-8 sm:pt-[34px]" : "pt-8"} pb-16 fade-up`}>
 
           {loading && <EnterpriseSkeleton view={view} />}
@@ -1569,27 +1559,28 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
               {view === "overview" && (
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-7" data-tour="ent-header">
                   <div>
-                    <div className="font-label mb-2.5">Hiring workspace</div>
+                    <div className="ui-eyebrow mb-3.5">Hiring workspace</div>
                     <h1
-                      className="font-display text-[32px] sm:text-[44px] font-bold leading-none tracking-[-0.035em]"
+                      className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em]"
                       style={{ color: "var(--ink)" }}
                     >
                       Hiring overview
                     </h1>
-                    <p className="mt-2 break-words text-[var(--ink-dim)]">{dashboard.organization.name}</p>
+                    <p className="mt-3 break-words text-[15px] sm:text-[17px] text-[var(--color-ink-2)]">{dashboard.organization.name}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className="font-mono text-[10px] uppercase tracking-[0.1em] px-3 py-1.5 rounded-full"
-                      style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}
+                      className="text-[12px] px-3 py-1.5 rounded-full font-bold capitalize"
+                      style={{ border: "2px solid var(--ink)", background: "var(--surface)", color: "var(--ink)" }}
                     >
                       {dashboard.role}
                     </span>
                     <span
-                      className="font-mono text-[10px] uppercase tracking-[0.1em] px-3 py-1.5 rounded-full"
+                      className="text-[12px] px-3 py-1.5 rounded-full font-bold"
                       style={{
-                        background: dashboard.organization.is_active ? "var(--success-bg)" : "rgba(179,64,42,0.12)",
-                        color: dashboard.organization.is_active ? "#2F6B48" : "var(--danger)",
+                        border: "2px solid var(--ink)",
+                        background: dashboard.organization.is_active ? "var(--c-mint)" : "var(--c-coral)",
+                        color: "var(--ink)",
                       }}
                     >
                       {dashboard.organization.is_active ? "Active" : "Inactive"}
@@ -1600,25 +1591,25 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
               )}
 
               {view !== "overview" && (
-                <header className="mb-6">
-                  <h1 className="font-display text-3xl font-bold sm:text-4xl">
+                <header className="mb-7">
+                  <div className="ui-eyebrow mb-3.5">Hiring workspace</div>
+                  <h1 className="font-display text-[34px] font-bold leading-none tracking-[-0.045em] sm:text-[46px]">
                     {view === "interviews" ? "Interviews" : view === "candidate" ? "Invite candidates" : "Question bank"}
                   </h1>
-                  <p className="mt-2 text-[var(--ink-dim)]">{dashboard.organization.name}</p>
+                  <p className="mt-3 text-[15px] sm:text-[17px] text-[var(--color-ink-2)]">{dashboard.organization.name}</p>
                 </header>
               )}
 
               {view === "overview" && (
                 <div
                   data-tour="ent-stats"
-                  className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-[16px] mb-5"
-                  style={{ background: "var(--border-mid)", border: "1px solid var(--border-mid)" }}
+                  className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-7"
                 >
-                    <StatCard label="Roles in bank" value={dashboard.question_bank.length} />
-                    <StatCard label="Questions" value={totalQuestions} />
-                    <StatCard label="Pending" value={counts.pending ?? 0} />
-                    <StatCard label="Live" value={counts.live ?? 0} tone="var(--accent)" />
-                    <StatCard label="Finished" value={counts.finished ?? 0} tone="var(--success)" />
+                    <StatTile tone="lime" label="Roles in bank" value={dashboard.question_bank.length} />
+                    <StatTile tone="sky" label="Questions" value={totalQuestions} />
+                    <StatTile tone="sun" label="Pending" value={counts.pending ?? 0} />
+                    <StatTile tone="coral" label="Live" value={counts.live ?? 0} />
+                    <StatTile tone="mint" label="Finished" value={counts.finished ?? 0} />
                 </div>
               )}
 
@@ -1631,19 +1622,18 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
               {(view === "overview" || view === "candidate") && (
                 <div
                   data-tour="ent-quota"
-                  className="rounded-[16px] px-[22px] py-[22px] mb-3.5"
-                  style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+                  className="ui-card px-[22px] py-[22px] mb-3.5"
                 >
                   <div className="flex items-baseline justify-between mb-3.5">
-                    <span className="text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
+                    <span className="font-display text-[19px] font-bold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>
                       Candidate quota
                     </span>
-                    <span className="font-mono text-[13px] tabular-nums" style={{ color: "var(--ink-dim)" }}>
+                    <span className="rounded-full px-3 py-0.5 text-[13px] font-bold tabular-nums" style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}>
                       {quotaUsed} / {quotaTotal} used
                     </span>
                   </div>
-                  <div className="h-[9px] rounded-[5px] overflow-hidden" style={{ background: "var(--surface-2)" }}>
-                    <div className="h-full rounded-[5px]" style={{ width: `${quotaPct}%`, background: quotaTone }} />
+                  <div className="h-[14px] rounded-full overflow-hidden border-2" style={{ background: "var(--color-paper-2)", borderColor: "var(--ink)" }}>
+                    <div className="h-full rounded-full" style={{ width: `${quotaPct}%`, background: quotaTone }} />
                   </div>
                 </div>
               )}

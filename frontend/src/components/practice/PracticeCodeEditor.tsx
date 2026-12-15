@@ -42,7 +42,7 @@ export default function PracticeCodeEditor({
   }, [ready]);
 
   return (
-    <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}>
+    <div className="rounded-xl overflow-hidden" style={{ border: "2px solid var(--ink)", background: "var(--surface)" }}>
       <div
         className="flex items-center justify-between gap-3 px-4 py-2 text-xs font-semibold"
         style={{ borderBottom: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}

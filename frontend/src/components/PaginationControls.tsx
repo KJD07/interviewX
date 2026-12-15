@@ -49,8 +49,8 @@ export default function PaginationControls({
       <button
         onClick={() => onChange(page - 1)}
         disabled={page <= 1}
-        className="px-3 py-1.5 rounded-full text-xs font-semibold disabled:opacity-30"
-        style={{ background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border-mid)" }}
+        className="px-3.5 py-1.5 rounded-full text-xs font-bold disabled:opacity-30"
+        style={{ background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }}
       >
         ← Prev
       </button>
@@ -64,11 +64,11 @@ export default function PaginationControls({
             key={p}
             onClick={() => onChange(p)}
             aria-current={p === page ? "page" : undefined}
-            className="w-7 h-7 rounded-full text-xs font-semibold"
+            className="w-8 h-8 rounded-full text-xs font-bold border-2"
             style={
               p === page
-                ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                : { background: "var(--surface)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }
+                ? { background: "var(--ink)", color: "var(--c-lime)", borderColor: "var(--ink)" }
+                : { background: "var(--surface)", color: "var(--ink)", borderColor: "var(--color-rule)" }
             }
           >
             {p}
@@ -78,8 +78,8 @@ export default function PaginationControls({
       <button
         onClick={() => onChange(page + 1)}
         disabled={page >= totalPages}
-        className="px-3 py-1.5 rounded-full text-xs font-semibold disabled:opacity-30"
-        style={{ background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border-mid)" }}
+        className="px-3.5 py-1.5 rounded-full text-xs font-bold disabled:opacity-30"
+        style={{ background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }}
       >
         Next →
       </button>
@@ -99,8 +99,8 @@ export default function PaginationControls({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange!(Number(e.target.value))}
-            className="rounded-lg border px-2 py-1 text-xs"
-            style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}
+            className="rounded-full border-2 px-3 py-1 text-xs font-bold"
+            style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}
           >
             {options.map((n) => (
               <option key={n} value={n}>{n}</option>
