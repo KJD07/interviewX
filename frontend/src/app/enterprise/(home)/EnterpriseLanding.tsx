@@ -147,7 +147,7 @@ const POVS = [
     id: "manager",
     tab: "From the desk",
     who: "Hiring manager",
-    body: "The workspace you run: the bank, the invites, who is live, and the scored report when the round ends.",
+    body: "The workspace you run: a job opening and its applicants, the bank, the invites, who is live, and the scored report you select or reject from.",
     src: "/enterprise/desk.mp4",
     poster: "/enterprise/desk.jpg",
     tone: "lime",
@@ -156,7 +156,7 @@ const POVS = [
     id: "candidate",
     tab: "From the seat",
     who: "Candidate",
-    body: "What they open: the email, consent, a spoken answer, the code editor, and the proctoring flags.",
+    body: "What they open: your job page and a prefilled application, the invite, consent, a spoken answer, the code editor, and the proctoring flags.",
     src: "/enterprise/seat.mp4",
     poster: "/enterprise/seat.jpg",
     tone: "sky",
@@ -283,10 +283,10 @@ function PointOfView() {
 /* ------------------------------------------------------------------ */
 
 const STEPS = [
-  { title: "Upload the bank", body: "Map roles and rounds the way your hiring process already works.", tone: "lime" },
-  { title: "Invite candidates", body: "One seat per candidate email. Send as many round invites as each person needs.", tone: "sky" },
+  { title: "Post the opening", body: "A public job page with your own screening questions, plus the question bank your rounds draw from.", tone: "lime" },
+  { title: "Invite applicants", body: "Tick the applicants who fit, or paste emails. One seat per candidate, as many rounds as each needs.", tone: "sky" },
   { title: "They sit the round", body: "Same pressure as a panel. Voice or text. You do not have to be in the room.", tone: "coral" },
-  { title: "Read the report", body: "Scores, transcript and gaps: enough to decide who to bring onsite.", tone: "sun" },
+  { title: "Decide from the report", body: "Scores, transcript and gaps. Select or reject, then download the shortlist.", tone: "sun" },
 ];
 
 function Steps() {
@@ -326,7 +326,7 @@ function Teams({ price }: { price: string }) {
                 <span>per seat a month</span>
               </p>
               <h3>Run first rounds without the calendar tax</h3>
-              <p>Seat-based quota, bulk invites, live status and scored transcripts.</p>
+              <p>Job openings with screening questions, one-click applicant invites, live status and scored transcripts.</p>
               <Link href="/contact" className="hm-btn">Set up an org</Link>
             </TiltCard>
           </div>
@@ -374,7 +374,7 @@ export default function EnterpriseLanding() {
                   <motion.span className="hm-line hm-line-2" {...rise(0.12)}>the same first round.</motion.span>
                 </h1>
                 <motion.p className="lead" {...rise(0.24)}>
-                  Upload your question bank, invite candidates, and get scored reports back.
+                  Post an opening, invite the applicants who fit, and get scored reports back.
                 </motion.p>
                 <motion.div className="hm-actions" {...rise(0.36)}>
                   <Link href="/enterprise/dashboard" className="hm-btn">Explore workspace</Link>
@@ -392,12 +392,12 @@ export default function EnterpriseLanding() {
         <div className="hm-strips">
           <Strip
             label="Every round has"
-            names={["Voice or text answers", "A code editor", "Camera proctoring", "Rubric scores", "Full transcripts", "Expiring invite links"]}
+            names={["Voice or text answers", "A code editor", "Camera proctoring", "Rubric scores", "Full transcripts", "Expiring invite links", "Select or reject", "A shortlist CSV"]}
             tone="lime"
           />
           <Strip
             label="Built for"
-            names={["Hiring teams", "Recruiters", "College placement cells", "Campus batches", "Your own question bank"]}
+            names={["Hiring teams", "Recruiters", "Your job openings", "College placement cells", "Campus batches", "Your own question bank"]}
             tone="coral"
             reverse
           />

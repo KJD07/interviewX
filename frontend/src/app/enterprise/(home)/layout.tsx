@@ -4,7 +4,7 @@ import { enterpriseSoftwareSchema, faqSchema, pageMetadata, webPageSchema } from
 import { ENTERPRISE_FAQS } from "./faqs";
 
 const DESCRIPTION =
-  "Screen candidates with structured AI interviews: upload your question bank, invite applicants, review rubric scores, and optionally proctor the camera. Colleges can sponsor prep for an email domain the same way.";
+  "Post job openings, screen applicants with structured AI interviews from your own question bank, review rubric scores, select or reject, and optionally proctor the camera. Colleges can sponsor prep for an email domain the same way.";
 
 export const metadata: Metadata = pageMetadata({
   title: "AI Candidate Screening and Enterprise Interviews",
@@ -16,6 +16,7 @@ export const metadata: Metadata = pageMetadata({
     "enterprise interview software",
     "interview proctoring",
     "campus placement preparation",
+    "post job openings",
   ],
 });
 
