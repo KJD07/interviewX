@@ -60,6 +60,9 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     scoring_error = serializers.SerializerMethodField()
     email_delivery = serializers.SerializerMethodField()
     end_reason = serializers.SerializerMethodField()
+    # How long the candidate spent in the interview, from pressing Begin to
+    # the end, in whole seconds. None until it has ended (or if it never began).
+    duration_seconds = serializers.SerializerMethodField()
 
     class Meta:
         model = OrgCandidateInvite
@@ -67,11 +70,22 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
             "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason", "session_status",
+            "duration_seconds", "decision",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
             "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason", "session_status",
+            "duration_seconds", "decision",
         ]
+
+    def get_duration_seconds(self, obj):
+        session = obj.session if obj.session_id else None
+        if (
+            session is None or session.awaiting_begin or not session.ended_at
+            or session.status in (InterviewSession.Status.IN_PROGRESS, InterviewSession.Status.ABANDONED)
+        ):
+            return None
+        return max(0, int((session.ended_at - session.started_at).total_seconds()))
 
     def get_candidate_status(self, obj):
         # Opened but never begun: the candidate hasn't started, whatever the row says.
@@ -135,6 +149,23 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         if round_obj.role.company.organization_id != organization.id:
             raise serializers.ValidationError("This round doesn't belong to your organization.")
         return round_obj
+
+
+INVITE_DETAIL_ONLY_FIELDS = ("feedback", "insights")
+
+
+class OrgCandidateInviteListSerializer(OrgCandidateInviteSerializer):
+    """The recruiter's table: one row per invite, without the AI feedback and
+    insights, which the table only shows for an expanded row. Those come from
+    OrgCandidateInviteDetailView, one invite at a time, so the list (fetched
+    again every few seconds while an interview is live or being scored) stays
+    small however many candidates an organization has invited."""
+
+    class Meta(OrgCandidateInviteSerializer.Meta):
+        fields = [f for f in OrgCandidateInviteSerializer.Meta.fields if f not in INVITE_DETAIL_ONLY_FIELDS]
+        read_only_fields = [
+            f for f in OrgCandidateInviteSerializer.Meta.read_only_fields if f not in INVITE_DETAIL_ONLY_FIELDS
+        ]
 
 
 class ProctoringEventSerializer(serializers.ModelSerializer):

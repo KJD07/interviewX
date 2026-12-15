@@ -123,6 +123,8 @@ services:
       - .env
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      # Server-side fetches (public job opening pages) reach the backend by its service name.
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://backend:8000}
       NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       NEXT_PUBLIC_PLATFORM_FREE: ${PLATFORM_FREE:-true}
       # Bind mounts from the Windows host into the container don't reliably

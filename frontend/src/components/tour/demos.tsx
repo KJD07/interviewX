@@ -494,12 +494,14 @@ function AtsImproveDemo() {
 // ── Enterprise: Interviews page (invited candidates + report) ───────────────
 
 // Phases: idle → click the finished row → report open → cursor to "+ Invite candidates".
-const REPORT_PHASES = [1200, 900, 3800, 1700];
+// idle → click row → row summary → click "View full report" → report panel → to "+ Invite candidates".
+const REPORT_PHASES = [1200, 900, 2400, 900, 3600, 1700];
 
 function EnterpriseReportDemo() {
-  const { phase, still } = usePhases(REPORT_PHASES, 2);
-  const open = phase >= 2;
-  const toInvite = phase === 3;
+  const { phase, still } = usePhases(REPORT_PHASES, 4);
+  const open = phase >= 2 && phase <= 4;
+  const panelOpen = phase === 4;
+  const toInvite = phase === 5;
   // Same labels and colours as the real table: StatusBadge (STATUS_STYLE in EnterprisePage), "overall/10", "Watch live".
   const STATUS = {
     Finished: { background: "var(--success-bg)", color: "#2F6B48" },
@@ -550,41 +552,75 @@ function EnterpriseReportDemo() {
               )}
             </div>
             {i === 0 && open && (
-              <motion.div {...fade} className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-1 px-3 py-1">
-                <p className="col-span-2 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+              // Same as the real opened row: reason, scores, a question tally and "View full report →".
+              <motion.div {...fade} className="space-y-1 px-3 py-1">
+                <p className="text-[10px]" style={{ color: "var(--ink-dim)" }}>
                   <span className="font-semibold">Reason for ending the interview</span> · All interview questions completed
                 </p>
-                <div className="space-y-0.5">
+                <div className="grid grid-cols-3 gap-2">
                   {([["Communication", 8.2], ["Technical", 7.6], ["Problem solving", 7.4]] as [string, number][]).map(([l, v], j) => (
                     <div key={l}>
-                      <div className="flex justify-between text-[10px]" style={{ color: "var(--ink-dim)" }}>
+                      <div className="flex justify-between text-[9.5px]" style={{ color: "var(--ink-dim)" }}>
                         <span>{l}</span><span className="font-semibold" style={{ color: "var(--ink)" }}>{v}</span>
                       </div>
                       <Bar value={v} show delay={j * 0.12} height={3} />
                     </div>
                   ))}
                 </div>
-                <div className="text-[10px] space-y-0.5" style={{ color: "var(--ink-dim)" }}>
-                  <div className="font-semibold" style={{ color: "var(--ink)" }}>Question by question</div>
-                  <div className="flex items-center gap-1"><Pill tone="ok">Strong</Pill> Q1 · 9/10</div>
-                  <div className="flex items-center gap-1"><Pill tone="warn">Acceptable</Pill> Q2 · 6/10</div>
+                <div className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>8 questions · 5 strong · 2 acceptable · 1 not answered</div>
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  {/* Same as the real decision bar: Select is chosen (✓), Reject is not. */}
+                  <span className="flex items-center gap-1">
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--success-bg)", color: "#2F6B48", border: "1px solid #2F6B48" }}>✓ Select</span>
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}>Reject</span>
+                  </span>
+                  <span
+                    className="whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-shadow duration-300"
+                    style={{ background: "var(--ink)", color: "var(--page)", boxShadow: phase === 3 ? "0 0 0 3px var(--lime)" : "none" }}
+                  >
+                    View full report →
+                  </span>
                 </div>
-                <p className="col-span-2 flex flex-wrap items-center gap-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
-                  <span className="font-semibold" style={{ color: "var(--ink)" }}>By topic</span>
-                  <span style={{ color: "var(--ink-faint)" }}>· weakest first</span>
-                  <Pill tone="plain">Caching <b className="ml-1" style={{ color: "var(--warn)" }}>6</b></Pill>
-                  <Pill tone="plain">Rate Limiting <b className="ml-1" style={{ color: "var(--success)" }}>9</b></Pill>
-                </p>
               </motion.div>
             )}
           </div>
         ))}
       </div>
+      {panelOpen && (
+        // The report side panel: the long sections live here, not in the row.
+        <motion.div
+          initial={{ x: "100%" }}
+          animate={{ x: 0 }}
+          transition={{ duration: still ? 0 : 0.35, ease: "easeOut" }}
+          className="absolute inset-y-0 right-0 w-[64%] space-y-1.5 overflow-hidden px-3 py-2"
+          style={{ background: "var(--surface)", borderLeft: "1px solid var(--border-mid)", boxShadow: "-8px 0 24px rgba(15,23,42,0.18)" }}
+        >
+          <div className="flex items-center justify-between gap-2 pb-1" style={{ borderBottom: "1px solid var(--border)" }}>
+            <span className="truncate text-[11px] font-bold" style={{ color: "var(--ink)" }}>priya.s@example.com</span>
+            <span className="text-[9.5px] whitespace-nowrap" style={{ color: "var(--ink-faint)" }}>Copy link · ✕</span>
+          </div>
+          <div className="text-[10px] font-semibold" style={{ color: "var(--ink)" }}>Question by question</div>
+          <div className="space-y-0.5 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+            <div className="flex items-center gap-1"><Pill tone="ok">Strong</Pill> Q1 · 9/10</div>
+            <div className="flex items-center gap-1"><Pill tone="warn">Acceptable</Pill> Q2 · 6/10</div>
+            <div className="flex items-center gap-1"><Pill tone="miss">Not answered</Pill> Q3 · 0/10</div>
+          </div>
+          <div className="text-[10px] font-semibold" style={{ color: "var(--ink)" }}>Excerpts from candidate answers</div>
+          <p className="truncate rounded px-1.5 py-0.5 text-[9.5px]" style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}>
+            &ldquo;I&rsquo;d put a cache in front of the lookups…&rdquo;
+          </p>
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+            <span className="font-semibold" style={{ color: "var(--ink)" }}>Topics covered</span>
+            <Pill tone="plain">Caching · 6/10</Pill>
+            <Pill tone="plain">Rate Limiting · 9/10</Pill>
+          </div>
+        </motion.div>
+      )}
       {!still && (
         <Cursor
-          x={toInvite ? "86%" : phase >= 1 ? "28%" : "70%"}
-          y={toInvite ? "12%" : phase >= 1 ? "30%" : "88%"}
-          clicking={phase === 1}
+          x={toInvite ? "86%" : phase >= 3 ? "80%" : phase >= 1 ? "28%" : "70%"}
+          y={toInvite ? "12%" : phase >= 3 ? "62%" : phase >= 1 ? "30%" : "88%"}
+          clicking={phase === 1 || phase === 3}
         />
       )}
     </Frame>
@@ -692,6 +728,54 @@ function TalentDemo() {
   );
 }
 
+// Job openings: a live posting with applicants (match %, Shortlisted), then
+// "Invite 1 to interview". Same labels as /enterprise/openings and its applicants page.
+const OPENINGS_PHASES = [1800, 1000, 3600];
+function EnterpriseOpeningsDemo() {
+  const { phase, still } = usePhases(OPENINGS_PHASES, 2);
+  const applicants: [string, string, number, string][] = [
+    ["Kavya M.", "Backend engineer · 6 yrs", 80, "Shortlisted"],
+    ["Arjun R.", "Full-stack developer · 4 yrs", 58, "New"],
+  ];
+  return (
+    <Frame path="/enterprise/openings">
+      <div className="px-3.5 pt-3 text-[11px]" style={{ color: "var(--ink)" }}>
+        <div className="flex items-center justify-between rounded-[9px] px-2.5 py-2" style={{ border: "1px solid var(--border-mid)" }}>
+          <div>
+            <p className="font-semibold">Senior Backend Engineer</p>
+            <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>Bengaluru · Hybrid · Full-time · 4–8 yrs</p>
+            <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>2 applicants · 3 questions</p>
+          </div>
+          <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--page)" }}>Applicants</span>
+        </div>
+        {phase >= 1 && (
+          <motion.ul {...fade} className="mt-2 space-y-1.5">
+            {applicants.map(([name, role, match, status], i) => (
+              <li key={name} className="flex items-center gap-2 rounded-[9px] px-2.5 py-1.5" style={{ border: "1px solid var(--border)" }}>
+                <span className="inline-block h-3 w-3 rounded-[3px]" style={{ border: "1px solid var(--ink-dim)", background: i === 0 && phase === 2 ? "var(--ink)" : "transparent" }} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{name}</p>
+                  <p className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>{role}</p>
+                </div>
+                <span className="font-semibold tabular-nums">{match}%</span>
+                <span className="rounded-full px-2 py-0.5 text-[9.5px] font-semibold"
+                  style={status === "Shortlisted" ? { background: "var(--success-bg)", color: "#2F6B48" } : { background: "var(--surface-2)", color: "var(--ink-dim)" }}>{status}</span>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+        {phase === 2 && (
+          <motion.div {...fade} className="mt-2 flex items-center gap-2">
+            <span className="rounded-full px-2.5 py-1 text-[10px]" style={{ border: "1px solid var(--border-mid)" }}>Backend Engineer — Technical Screen</span>
+            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ink)", color: "var(--page)" }}>Invite 1 to interview</span>
+          </motion.div>
+        )}
+      </div>
+      {!still && <Cursor x={phase >= 1 ? "12%" : "85%"} y={phase >= 1 ? "48%" : "22%"} clicking={phase === 1} />}
+    </Frame>
+  );
+}
+
 const DEMOS: Record<DemoKey, () => ReactElement> = {
   voice: VoiceDemo,
   results: ResultsDemo,
@@ -701,6 +785,7 @@ const DEMOS: Record<DemoKey, () => ReactElement> = {
   "ent-report": EnterpriseReportDemo,
   "ent-topics": EnterpriseTopicsDemo,
   talent: TalentDemo,
+  "ent-openings": EnterpriseOpeningsDemo,
 };
 
 export default function TourDemo({ name }: { name: DemoKey }) {

@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
+import { getRedirectPath } from "@/lib/redirect";
 
 function VerifyEmailForm() {
   const { verifyEmail, resendOtp, user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const emailFromQuery = searchParams.get("email") || "";
+  const redirectPath = getRedirectPath(searchParams.get("next"), "/");
 
   const [email, setEmail] = useState(emailFromQuery);
   const [code, setCode] = useState("");
@@ -20,8 +22,8 @@ function VerifyEmailForm() {
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
-    if (user) router.replace("/");
-  }, [user, router]);
+    if (user) router.replace(redirectPath);
+  }, [user, router, redirectPath]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -36,7 +38,7 @@ function VerifyEmailForm() {
     setSubmitting(true);
     try {
       await verifyEmail(email, code);
-      router.push("/");
+      router.push(redirectPath);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Something went wrong. Please try again.");
     } finally {

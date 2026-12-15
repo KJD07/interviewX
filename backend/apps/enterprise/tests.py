@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 from datetime import timedelta
 from unittest.mock import patch
@@ -146,6 +148,139 @@ class OrgDashboardActivityTests(TestCase):
         self.assertEqual(res.status_code, 404)
         self.assertNotIn("invite_series", res.json())
 
+    def test_invite_list_reports_duration_only_for_ended_interviews(self):
+        now = timezone.now()
+        done = InterviewSession.objects.create(user=self.user, round=self.round, status=InterviewSession.Status.COMPLETED)
+        InterviewSession.objects.filter(pk=done.pk).update(started_at=now - timedelta(minutes=42, seconds=15), ended_at=now)
+        self._invite("done@acme.test", session=done, status=OrgCandidateInvite.Status.COMPLETED)
+        live = InterviewSession.objects.create(user=self.user, round=self.round)
+        self._invite("live@acme.test", session=live, status=OrgCandidateInvite.Status.STARTED)
+        unbegun = InterviewSession.objects.create(user=self.user, round=self.round, awaiting_begin=True)
+        self._invite("unbegun@acme.test", session=unbegun, status=OrgCandidateInvite.Status.STARTED)
+        self._invite("pending@acme.test")
+
+        rows = {row["candidate_email"]: row["duration_seconds"] for row in self.client.get("/api/enterprise/invites/").json()}
+        self.assertEqual(rows, {"done@acme.test": 2535, "live@acme.test": None, "unbegun@acme.test": None, "pending@acme.test": None})
+
+    def test_dashboard_sends_interview_columns_with_live_view_only_when_enabled(self):
+        keys = lambda: [c["key"] for c in self.client.get("/api/enterprise/dashboard/").json()["interview_columns"]]
+        self.assertEqual(keys(), ["candidate", "role", "status", "score", "duration", "decision", "expires"])
+        self.org.live_camera_enabled = True
+        self.org.save(update_fields=["live_camera_enabled"])
+        self.assertEqual(keys(), ["candidate", "role", "status", "score", "duration", "decision", "live_view", "expires"])
+        columns = {c["key"]: c for c in self.client.get("/api/enterprise/dashboard/").json()["interview_columns"]}
+        self.assertEqual(columns["duration"]["stages"], ["finished"])
+        self.assertEqual(columns["decision"]["stages"], ["finished"])
+
+    def _finished(self, email, *, round_obj=None, overall=7.0, insights=None):
+        session = InterviewSession.objects.create(
+            user=self.user, round=round_obj or self.round, status=InterviewSession.Status.COMPLETED,
+            scores={"overall": overall}, insights=insights if insights is not None else {},
+        )
+        return self._invite(email, round=round_obj or self.round, session=session, status=OrgCandidateInvite.Status.COMPLETED)
+
+    def test_decision_is_set_and_cleared_on_finished_interviews_only(self):
+        invite = self._finished("done@acme.test")
+        url = f"/api/enterprise/invites/{invite.pk}/decision/"
+        res = self.client.patch(url, {"decision": "selected"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["decision"], "selected")
+        self.assertNotIn("feedback", res.json())
+        invite.refresh_from_db()
+        self.assertEqual((invite.decision, invite.decided_by), ("selected", self.user))
+        self.assertEqual(self.client.get("/api/enterprise/invites/").json()[0]["decision"], "selected")
+
+        self.assertEqual(self.client.patch(url, {"decision": ""}, format="json").status_code, 200)
+        invite.refresh_from_db()
+        self.assertEqual((invite.decision, invite.decided_by), ("", None))
+        self.assertEqual(self.client.patch(url, {"decision": "maybe"}, format="json").status_code, 400)
+
+        pending = self._invite("pending@acme.test")
+        res = self.client.patch(f"/api/enterprise/invites/{pending.pk}/decision/", {"decision": "rejected"}, format="json")
+        self.assertEqual(res.status_code, 409)
+
+        outsider = User.objects.create_user(username="out", email="out@x.test", password="pw12345!")
+        other = APIClient()
+        other.force_authenticate(outsider)
+        self.assertEqual(other.patch(url, {"decision": "rejected"}, format="json").status_code, 404)
+
+    def test_shortlist_csv_has_selected_finished_interviews_only(self):
+        design = Round.objects.create(role=self.round.role, title="System Design")
+        top = self._finished("top@acme.test", overall=8.5, insights={"topics": [
+            {"name": "=HYPERLINK(\"x\")", "score": 5, "note": ""}, {"name": "Caching", "score": 8, "note": ""},
+        ]})
+        low = self._finished("low@acme.test", overall=6.0, insights={"topics": [], "questions": [
+            {"index": 0, "tags": ["SQL", "Performance"]}, {"index": 1, "tags": ["sql", "APIs"]},
+        ]})
+        other_round = self._finished("design@acme.test", round_obj=design, overall=9.0)
+        rejected = self._finished("no@acme.test")
+        self._finished("undecided@acme.test")
+        OrgCandidateInvite.objects.filter(pk__in=[top.pk, low.pk, other_round.pk]).update(decision="selected")
+        OrgCandidateInvite.objects.filter(pk=rejected.pk).update(decision="rejected")
+        other_org = Organization.objects.create(
+            name="Other", contact_email="o@other.test", candidate_quota=5, contract_ends=timezone.now() + timedelta(days=9),
+        )
+        OrgCandidateInvite.objects.create(
+            organization=other_org, round=self.round, candidate_email="spy@other.test", decision="selected",
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+
+        res = self.client.get("/api/enterprise/invites/export/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "text/csv; charset=utf-8")
+        self.assertIn('attachment; filename="acme-hiring-shortlist-', res["Content-Disposition"])
+        body = res.content.decode("utf-8")
+        self.assertTrue(body.startswith("\ufeff"))
+        rows = list(csv.reader(io.StringIO(body.lstrip("\ufeff"))))
+        self.assertEqual(rows, [
+            ["Candidate email", "Round", "Overall score", "Topics covered"],
+            ["design@acme.test", "Software Engineer — System Design", "9", ""],
+            ["top@acme.test", "Software Engineer — Technical Screen", "8.5", "'=HYPERLINK(\"x\"); Caching"],
+            ["low@acme.test", "Software Engineer — Technical Screen", "6", "SQL; Performance; APIs"],
+        ])
+
+        res = self.client.get("/api/enterprise/invites/export/", {"round": design.pk})
+        one_round = res.content.decode()
+        self.assertIn("design@acme.test", one_round)
+        self.assertNotIn("top@acme.test", one_round)
+        self.assertRegex(
+            res["Content-Disposition"],
+            r'^attachment; filename="acme-hiring-shortlist-software-engineer-system-design-\d{4}-\d{2}-\d{2}\.csv"$',
+        )
+        all_rounds = self.client.get("/api/enterprise/invites/export/")
+        self.assertRegex(all_rounds["Content-Disposition"], r'filename="acme-hiring-shortlist-\d{4}-\d{2}-\d{2}\.csv"$')
+        # Another organization's round: not found, rather than an empty file.
+        foreign_round = Round.objects.create(
+            role=Role.objects.create(
+                company=Company.objects.create(name="Other", kind=Company.Kind.ENTERPRISE, organization=other_org),
+                title="Spy",
+            ),
+            title="Secret",
+        )
+        self.assertEqual(self.client.get("/api/enterprise/invites/export/", {"round": foreign_round.pk}).status_code, 404)
+        self.assertEqual(self.client.get("/api/enterprise/invites/export/", {"round": "x"}).status_code, 400)
+
+    def test_invite_list_ids_filter_and_detail_are_org_scoped(self):
+        first = self._invite("first@acme.test")
+        second = self._invite("second@acme.test")
+        self._invite("third@acme.test")
+        rows = self.client.get(f"/api/enterprise/invites/?ids={first.pk},{second.pk}").json()
+        self.assertEqual({row["id"] for row in rows}, {first.pk, second.pk})
+        for bad in ["", "abc", "1,-2", ",".join(["1"] * 201)]:
+            self.assertEqual(self.client.get("/api/enterprise/invites/", {"ids": bad}).status_code, 400, bad)
+
+        other_org = Organization.objects.create(
+            name="Other", contact_email="o@other.test", candidate_quota=5,
+            contract_ends=timezone.now() + timedelta(days=90),
+        )
+        foreign = OrgCandidateInvite.objects.create(
+            organization=other_org, round=self.round, candidate_email="x@other.test",
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/?ids={foreign.pk}").json(), [])
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/{foreign.pk}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/{first.pk}/").json()["feedback"], None)
+
     def test_invite_list_reports_stage_and_reason_before_scoring_finishes(self):
         self._invite("pending@acme.test")
         self._invite("expired@acme.test", expires_at=timezone.now() - timedelta(days=1))
@@ -188,7 +323,7 @@ class OrgDashboardActivityTests(TestCase):
                 {"role": "user", "question": 0, "text": "Sorted sets"},
             ],
         )
-        self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         grader.return_value = json.dumps(dict(
             communication=8, technical=9, problem_solving=8,
             questions=[{"question": 0, "score": 8, "covered": "Redis with sorted sets.", "missed": "", "evidence_turns": [1, 3]}],
@@ -199,8 +334,13 @@ class OrgDashboardActivityTests(TestCase):
         # A recruiter assessment counts the unreached question as 0: (8 + 0) / 2.
         self.assertEqual(row["scores"]["overall"], 4.0)
         self.assertEqual(row["scores"]["technical"], 9)
-        self.assertEqual([q["status"] for q in row["insights"]["questions"]], ["answered", "not_reached"])
-        self.assertEqual(row["insights"]["evidence"], ["Redis", "Sorted sets"])
+        # Feedback and insights come only from the one-invite detail endpoint.
+        self.assertNotIn("insights", row)
+        self.assertNotIn("feedback", row)
+        detail = self.client.get(f"/api/enterprise/invites/{invite.pk}/").json()
+        self.assertEqual(detail["feedback"], "Correct store and data structure.")
+        self.assertEqual([q["status"] for q in detail["insights"]["questions"]], ["answered", "not_reached"])
+        self.assertEqual(detail["insights"]["evidence"], ["Redis", "Sorted sets"])
         record = json.loads(grader.call_args.args[0][1]["content"])
         self.assertEqual(record["transcript"][2]["text"], "Which data structure for rankings?")
         self.assertEqual(len(record["question_bank"]), 1)
@@ -244,9 +384,12 @@ class OrgDashboardActivityTests(TestCase):
             {"question": 0, "score": 9, "covered": "Redis.", "missed": "", "evidence_turns": [3]},
             {"question": 1, "score": 2, "covered": "", "missed": "No structure named.", "evidence_turns": []},
         ]})
-        row, = self.client.get("/api/enterprise/invites/").json()
+        with self.assertLogs("apps.interviews.scoring", "WARNING") as logs:
+            row, = self.client.get("/api/enterprise/invites/").json()
         self.assertEqual(row["session_status"], "scoring")
         self.assertTrue(row["scoring_error"])
+        # The log names the check that rejected the grade, not just ValueError.
+        self.assertIn("reason=Invalid grading evidence reference", logs.output[0])
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")

@@ -63,6 +63,20 @@
   .gaps { margin-top: 26px; display: grid; gap: 12px; }
   .gaps small { font: 700 19px/1 var(--font); color: var(--muted); }
   .ovr { align-self: start; padding: 48px 20px; }
+  .vh .right { display: flex; align-items: center; gap: 16px; }
+  .btn.sm { height: 60px; padding: 0 28px; font-size: 24px; box-shadow: 5px 5px 0 var(--ink); }
+  .btn.ghost { background: var(--paper); }
+  .qs { display: grid; gap: 14px; }
+  .q { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 16px 20px; border: var(--edge) solid var(--ink); border-radius: 18px; background: var(--paper); font-size: 23px; }
+  .q small { display: block; font-size: 18px; color: var(--muted); margin-top: 4px; }
+  .addq { margin-top: 18px; font: 700 21px/1 var(--font); color: var(--muted); }
+  .apps > div { display: grid; grid-template-columns: 48px 1.4fr 0.9fr 0.7fr; gap: 16px; align-items: center; min-height: 82px; font-size: 24px; border-top: 2px solid var(--rule); }
+  .apps .hd { min-height: 40px; font-size: 19px; color: var(--muted); font-weight: 700; border-top: 0; }
+  .box { display: grid; place-items: center; width: 36px; height: 36px; border: var(--edge) solid var(--ink); border-radius: 9px; background: var(--paper); font: 700 24px/1 var(--font); }
+  .box.on { background: var(--sky); }
+  .row2 { display: flex; gap: 16px; margin-bottom: 18px; }
+  .row2 .in { flex: 1; }
+  .decide { display: flex; gap: 14px; }
 </style>
 </head>
 <body>
@@ -72,17 +86,43 @@
       <span class="brand"><img src="icon.png" alt="" />EvaluLabs</span>
       <nav class="nav" id="nav">
         <span data-v="-1">Dashboard</span>
-        <span data-v="2 3" style="--tone: var(--coral)">Interviews</span>
-        <span data-v="1" style="--tone: var(--sky)">Invite candidates</span>
+        <span data-v="3 4" style="--tone: var(--coral)">Interviews</span>
+        <span data-v="0" style="--tone: var(--lime)">Job openings</span>
+        <span data-v="2" style="--tone: var(--sky)">Invite candidates</span>
         <span>Find candidates</span>
-        <span data-v="0" style="--tone: var(--lime)">Question bank</span>
+        <span data-v="1" style="--tone: var(--mint)">Question bank</span>
       </nav>
       <div class="plan"><b>Enterprise</b><small id="plansub">0 of 20 candidate seats</small><span class="bar"><i id="planbar"></i></span></div>
     </aside>
     <main class="main">
 
-      <!-- 1. Question bank -->
+      <!-- 1. Job opening -->
       <section class="view" id="v0">
+        <div class="vh"><h2>New job opening</h2><span class="right"><span class="pill" id="ostatus">Draft</span><span class="btn sm" id="golive">Go live</span></span></div>
+        <div class="grid2">
+          <div class="panel">
+            <div class="field"><label>Job title</label><div class="in" id="otitle">Software Engineer</div></div>
+            <div class="row2" id="ofa">
+              <div class="field" style="flex: 1; margin: 0"><label>Location</label><div class="in">Bengaluru</div></div>
+              <div class="field" style="flex: 1; margin: 0"><label>Work mode</label><div class="in">Hybrid<b>&#8964;</b></div></div>
+            </div>
+            <div class="field" id="ofb"><label>Experience</label><div class="in">2 to 5 yrs</div></div>
+            <div class="field" id="ofc"><label>Skills</label><div class="chips"><span class="chip" style="--tone: var(--t-lime)">Python</span><span class="chip" style="--tone: var(--t-lime)">Postgres</span><span class="chip" style="--tone: var(--t-lime)">Redis</span></div></div>
+          </div>
+          <div class="panel">
+            <p class="ptitle">Questions for applicants</p>
+            <div class="qs" id="qs">
+              <div class="q"><span>Notice period, in days<small>Number, required</small></span><span class="pill" style="--tone: var(--t-sky)">Number</span></div>
+              <div class="q"><span>Have you run Postgres in production?<small>Required</small></span><span class="pill" style="--tone: var(--t-sky)">Yes / No</span></div>
+              <div class="q"><span>Why this role?<small>Optional</small></span><span class="pill" style="--tone: var(--t-sky)">Long text</span></div>
+            </div>
+            <p class="addq">+ Add question</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Question bank -->
+      <section class="view" id="v1">
         <div class="vh"><h2>Question bank</h2><span>Software Engineer</span></div>
         <div class="drop" id="drop">
           <p>Drop a .csv, .xlsx or .json with these columns</p>
@@ -97,17 +137,20 @@
         </div>
       </section>
 
-      <!-- 2. Invite -->
-      <section class="view" id="v1">
-        <div class="vh"><h2>Invite candidates</h2><span>One seat per candidate email</span></div>
+      <!-- 3. Invite applicants -->
+      <section class="view" id="v2">
+        <div class="vh"><h2>Invite candidates</h2><span>No emails to type</span></div>
         <div class="grid2">
           <div class="panel">
-            <p class="ptitle">Bulk invite candidates</p>
-            <div class="field"><label>Round</label><div class="in">Software Engineer, Technical screen<b>&#8964;</b></div></div>
-            <div class="field"><label>One email per line, or separated by commas</label><div class="in area" id="emails">meera@example.com
-priya@example.com
-aarav@example.com
-dev@example.com</div></div>
+            <p class="ptitle">Invite applicants</p>
+            <div class="row2"><div class="field" style="flex: 1.3; margin: 0"><div class="in">Software Engineer<b>&#8964;</b></div></div><div class="field" style="flex: 1; margin: 0"><div class="in">Shortlisted<b>&#8964;</b></div></div></div>
+            <div class="apps" id="apps">
+              <div class="hd"><span></span><span>Applicant</span><span>Experience</span><span>Match</span></div>
+              <div><span class="box"></span><b>Meera K.</b><span>4 yrs</span><span class="pill num" style="--tone: var(--lime)">86%</span></div>
+              <div><span class="box"></span><b>Priya N.</b><span>3 yrs</span><span class="pill num" style="--tone: var(--lime)">81%</span></div>
+              <div><span class="box"></span><b>Aarav M.</b><span>5 yrs</span><span class="pill num" style="--tone: var(--t-lime)">74%</span></div>
+              <div><span class="box"></span><b>Dev S.</b><span>2 yrs</span><span class="pill num" style="--tone: var(--t-lime)">69%</span></div>
+            </div>
           </div>
           <div style="display: grid; gap: 28px; align-content: start">
             <div class="panel quota">
@@ -116,15 +159,16 @@ dev@example.com</div></div>
               <span class="bar"><i id="qbar"></i></span>
             </div>
             <div class="panel">
+              <div class="field"><label>Round</label><div class="in">Software Engineer, Technical screen<b>&#8964;</b></div></div>
               <div class="field"><label>Link valid until</label><div class="in">7 days</div></div>
-              <span class="btn ink" id="send">Send invite</span>
+              <span class="btn ink" id="send">Invite <span id="sendn">0</span> applicants</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 3. Interviews -->
-      <section class="view" id="v2">
+      <!-- 4. Interviews -->
+      <section class="view" id="v3">
         <div class="vh"><h2>Interviews</h2><span>Software Engineer, Technical screen</span></div>
         <div class="people rows" id="people">
           <div class="hd"><span></span><span>Candidate</span><span>Invited email</span><span>Status</span><span>Score</span></div>
@@ -135,9 +179,9 @@ dev@example.com</div></div>
         </div>
       </section>
 
-      <!-- 4. Report -->
-      <section class="view" id="v3">
-        <div class="vh"><h2>Meera K.</h2><span>Software Engineer, Technical screen</span></div>
+      <!-- 5. Report and decision -->
+      <section class="view" id="v4">
+        <div class="vh"><h2>Meera K.</h2><span class="right" id="decide"><span class="btn sm ghost" id="sel">Select</span><span class="btn sm ghost" id="rej">Reject</span><span class="btn sm" id="dl" style="background: var(--sun)">Download shortlist</span></span></div>
         <div class="rep">
           <div class="ovr">
             <svg class="ring" id="ring" viewBox="0 0 170 170"><circle class="track" cx="85" cy="85" r="70" /><circle class="fill" cx="85" cy="85" r="70" /><text x="85" y="101" text-anchor="middle" id="ringn">0</text></svg>
@@ -160,6 +204,8 @@ dev@example.com</div></div>
   <div class="csv" id="csv">questionbank.csv</div>
   <div class="live" id="live"><div class="cam"><span class="head"></span></div><p><span class="dot-live" id="livedot"></span>Live now, Dev S.</p></div>
   <div class="sticker" id="sent" style="--tone: var(--sky); left: 1360px; top: 760px">4 invites sent</div>
+  <div class="sticker" id="golivest" style="--tone: var(--lime); left: 1180px; top: 800px">Live on your job page and EvaluLabs jobs</div>
+  <div class="csv" id="csvout" style="left: 1470px; top: 170px">shortlist.csv</div>
   <div class="sticker" id="onsite" style="--tone: var(--lime); left: 500px; top: 720px">Ready for the next round</div>
   <div class="cursor" id="cur"><svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="white" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" style="color: oklch(28% 0.038 176)"/></svg></div>
 
@@ -168,22 +214,24 @@ dev@example.com</div></div>
 
 <script src="kit.js"></script>
 <script>
-// The four steps on /enterprise ("Four steps, one decision"), one per view.
+// The steps on /enterprise ("Four steps, one decision"), with the bank as its own view.
 const STEPS = [
-  { t0: 0, t1: 7.6, title: "Upload the bank", tone: "lime" },
-  { t0: 7.6, t1: 14.8, title: "Invite candidates", tone: "sky" },
-  { t0: 14.8, t1: 22.2, title: "They sit the round", tone: "coral" },
-  { t0: 22.2, t1: 30.5, title: "Read the report", tone: "sun" },
+  { t0: 0, t1: 7.4, title: "Post the opening", tone: "lime" },
+  { t0: 7.4, t1: 13.0, title: "Upload the bank", tone: "mint" },
+  { t0: 13.0, t1: 20.4, title: "Invite applicants", tone: "sky" },
+  { t0: 20.4, t1: 27.4, title: "They sit the round", tone: "coral" },
+  { t0: 27.4, t1: 38.0, title: "Decide from the report", tone: "sun" },
 ];
-const DUR = 30.5;
+const DUR = 38.0;
 const STATUS = {
   pending: '<span class="pill">Pending</span>',
   live: '<span class="pill" style="--tone: var(--t-coral)"><span class="dot-live"></span> Live</span>',
   done: '<span class="pill" style="--tone: var(--lime)">Finished</span>',
 };
+function shown(el, t, a, b) { const on = t >= a && t < b; el.style.display = on ? "inline-flex" : "none"; return on; }
 function seek(t) {
   const s = STEPS.findIndex((x) => t < x.t1);
-  const step = s < 0 ? 3 : s;
+  const step = s < 0 ? STEPS.length - 1 : s;
   const st = STEPS[step];
   $("frame").style.setProperty("--tint", `var(--t-${st.tone})`);
 
@@ -210,79 +258,115 @@ function seek(t) {
   cap.style.transform = `translateX(-50%) scale(${L(0.7, 1, ce)})`;
 
   const cur = $("cur");
-  const seats = 4 * eio(P(t, 12.2, 12.8));
+  const seats = 4 * eio(P(t, 17.8, 18.4));
   $("plansub").textContent = `${Math.round(seats)} of 20 candidate seats`;
   $("planbar").style.transform = `scaleX(${seats / 20})`;
 
-  // 1. Drag the file in, upload, rows appear.
+  // 1. The opening: fields fill, questions are added, it goes live.
+  typeIn($("otitle"), t, 0.9, 26);
+  ["ofa", "ofb", "ofc"].forEach((id, i) => rise($(id), t, 1.3 + i * 0.25, 0.5, 20));
+  $$("#qs .q").forEach((q, i) => pop(q, t, 2.5 + i * 0.5, 0.45, i % 2 ? 1 : -1));
+  press($("golive"), t, 5.1);
+  $("golive").style.display = t < 5.5 ? "inline-flex" : "none";
+  const live = t >= 5.2;
+  $("ostatus").textContent = live ? "Live" : "Draft";
+  $("ostatus").style.setProperty("--tone", live ? "var(--lime)" : "var(--paper-2)");
+  pop($("ostatus"), t, live ? 5.2 : -1, 0.4);
+  if (shown($("golivest"), t, 5.4, 7.2)) pop($("golivest"), t, 5.4, 0.5, -3);
+
+  // 2. Drag the file in, upload, rows appear.
   const csv = $("csv");
-  const csvOn = t >= 0.9 && t < 3.0;
+  const csvOn = t >= 7.8 && t < 9.7;
   csv.style.display = csvOn ? "flex" : "none";
   if (csvOn) {
-    const e = eio(P(t, 1.3, 2.5));
+    const e = eio(P(t, 8.1, 9.2));
     csv.style.left = L(1560, 940, e) + "px"; csv.style.top = L(830, 330, e) + "px";
-    tf(csv, { o: Math.min(P(t, 0.9, 1.2), 1 - P(t, 2.7, 3.0)), r: L(8, -3, e), s: L(1, 0.9, P(t, 2.5, 3.0)) });
+    tf(csv, { o: Math.min(P(t, 7.8, 8.1), 1 - P(t, 9.4, 9.7)), r: L(8, -3, e), s: L(1, 0.9, P(t, 9.2, 9.7)) });
   }
-  $("drop").style.background = t > 2.4 && t < 3.2 ? "var(--lime)" : "var(--t-lime)";
-  const up = P(t, 2.8, 4.2);
-  rise($("up"), t, 2.7, 0.4, 20);
-  fill($("upbar"), t, 2.8, 1.4, 1);
+  $("drop").style.background = t > 9.1 && t < 9.9 ? "var(--lime)" : "var(--t-lime)";
+  const up = P(t, 9.5, 10.7);
+  rise($("up"), t, 9.4, 0.4, 20);
+  fill($("upbar"), t, 9.5, 1.2, 1);
   $("upn").textContent = up >= 1 ? "Done" : Math.round(eio(up) * 100) + "%";
-  $$("#tbl > div").forEach((r, i) => rise(r, t, 4.3 + i * 0.25, 0.5, 26));
+  $$("#tbl > div").forEach((r, i) => rise(r, t, 10.8 + i * 0.22, 0.5, 26));
 
-  // 2. Emails type in, send, quota fills.
-  typeIn($("emails"), t, 8.6, 32);
-  press($("send"), t, 12.1);
+  // 3. Tick the applicants, invite them, quota fills. No email is typed.
+  const ticks = [14.5, 15.1, 15.7, 16.3];
+  $$("#apps > div:not(.hd)").forEach((r, i) => {
+    rise(r, t, 13.3 + i * 0.15, 0.5, 20);
+    const box = r.querySelector(".box"), on = t >= ticks[i];
+    box.classList.toggle("on", on); box.textContent = on ? "✓" : "";
+    pop(box, t, on ? ticks[i] : -1, 0.35);
+  });
+  $("sendn").textContent = ticks.filter((x) => t >= x).length;
+  press($("send"), t, 17.6);
   $("q").textContent = `${Math.round(seats)} of 20`;
   $("qbar").style.transform = `scaleX(${seats / 20})`;
-  pop($("sent"), t, 12.4, 0.5, -4);
-  $("sent").style.display = t >= 12.4 && t < 14.6 ? "inline-flex" : "none";
+  if (shown($("sent"), t, 17.9, 20.2)) pop($("sent"), t, 17.9, 0.5, -4);
 
-  // 3. Statuses move as candidates sit the round.
+  // 4. Statuses move as candidates sit the round.
   const rows = $$("#people > div:not(.hd)");
   const plan = [
-    [[14.8, "pending"], [15.6, "live"], [18.0, "done", "8/10"]],
-    [[14.8, "live"], [16.6, "done", "7/10"]],
-    [[14.8, "pending"]],
-    [[14.8, "pending"], [19.0, "live"]],
+    [[20.4, "pending"], [21.2, "live"], [23.6, "done", "8/10"]],
+    [[20.4, "live"], [22.2, "done", "7/10"]],
+    [[20.4, "pending"]],
+    [[20.4, "pending"], [24.6, "live"]],
   ];
   rows.forEach((r, i) => {
-    rise(r, t, 15.0 + i * 0.15, 0.5, 24);
-    let cur = plan[i][0];
-    plan[i].forEach((p) => { if (t >= p[0]) cur = p; });
-    const s = r.querySelector("[data-s]");
-    if (s.dataset.k !== cur[1]) { s.innerHTML = STATUS[cur[1]]; s.dataset.k = cur[1]; }
-    pop(s, t, cur[0] + 0.05, 0.4);
+    rise(r, t, 20.6 + i * 0.15, 0.5, 24);
+    let c = plan[i][0];
+    plan[i].forEach((p) => { if (t >= p[0]) c = p; });
+    const sEl = r.querySelector("[data-s]");
+    if (sEl.dataset.k !== c[1]) { sEl.innerHTML = STATUS[c[1]]; sEl.dataset.k = c[1]; }
+    pop(sEl, t, c[0] + 0.05, 0.4);
     const sc = r.querySelector("[data-sc]");
-    sc.textContent = cur[2] || "";
-    if (cur[2]) pop(sc, t, cur[0] + 0.15, 0.45);
+    sc.textContent = c[2] || "";
+    if (c[2]) pop(sc, t, c[0] + 0.15, 0.45);
   });
   $$(".dot-live", $("people")).forEach((d) => (d.style.opacity = 0.35 + 0.65 * Math.abs(Math.cos(t * 3))));
-  const live = $("live");
-  const liveOn = t >= 19.6 && t < 22.2;
-  live.style.display = liveOn ? "grid" : "none";
-  if (liveOn) { flip(live, t, 19.6, 0.9, -3); live.style.left = "1440px"; live.style.top = "670px"; live.style.opacity = Math.min(+live.style.opacity, 1 - P(t, 21.9, 22.2)); }
+  const lv = $("live");
+  const liveOn = t >= 25.0 && t < 27.4;
+  lv.style.display = liveOn ? "grid" : "none";
+  if (liveOn) { flip(lv, t, 25.0, 0.9, -3); lv.style.left = "1440px"; lv.style.top = "670px"; lv.style.opacity = Math.min(+lv.style.opacity, 1 - P(t, 27.1, 27.4)); }
   $("livedot").style.opacity = 0.35 + 0.65 * Math.abs(Math.cos(t * 3));
 
-  // 4. The report fills in.
-  ring($("ring"), t, 22.7, 1.3, 0.8); count($("ringn"), t, 22.7, 1.3, 8);
-  $$("#rub i").forEach((b, i) => fill(b, t, 23.0 + i * 0.25, 0.9, +b.dataset.v));
-  rise($("quote"), t, 24.2, 0.6, 30);
-  rise($("gaps"), t, 25.2, 0.5, 20);
-  $$(".chip", $("gaps")).forEach((c, i) => pop(c, t, 25.4 + i * 0.12, 0.4));
+  // 5. The report fills in, then Select, then the shortlist downloads.
+  ring($("ring"), t, 27.9, 1.3, 0.8); count($("ringn"), t, 27.9, 1.3, 8);
+  $$("#rub i").forEach((b, i) => fill(b, t, 28.2 + i * 0.25, 0.9, +b.dataset.v));
+  rise($("quote"), t, 29.2, 0.6, 30);
+  rise($("gaps"), t, 30.0, 0.5, 20);
+  $$(".chip", $("gaps")).forEach((c, i) => pop(c, t, 30.2 + i * 0.12, 0.4));
+  rise($("decide"), t, 27.7, 0.5, -16);
+  press($("sel"), t, 31.9);
+  const picked = t >= 32.0;
+  $("sel").textContent = picked ? "✓ Select" : "Select";
+  $("sel").style.background = picked ? "var(--lime)" : "var(--paper)";
+  press($("dl"), t, 33.8);
+  const out = $("csvout");
+  if (t >= 34.0 && t < 36.6) {
+    out.style.display = "flex";
+    const e = eo(P(t, 34.0, 34.8));
+    tf(out, { o: Math.min(clamp(e * 2), 1 - P(t, 36.2, 36.6)), x: -e * 60, y: e * 560, r: L(0, 4, e), s: L(0.6, 1, back(P(t, 34.0, 34.5))) });
+  } else out.style.display = "none";
   const onsite = $("onsite");
-  onsite.style.display = t >= 26.4 && t < DUR ? "inline-flex" : "none";
-  pop(onsite, t, 26.4, 0.5, 4);
-  onsite.style.opacity = Math.min(+onsite.style.opacity, 1 - P(t, DUR - 0.4, DUR));
+  if (shown(onsite, t, 32.2, DUR)) {
+    pop(onsite, t, 32.2, 0.5, 4);
+    onsite.style.opacity = Math.min(+onsite.style.opacity, 1 - P(t, DUR - 0.4, DUR));
+  }
 
   // Cursor path across the whole film.
-  cursor(cur, t, [
-    [1500, 860, 0], [1500, 860, 1.3], [940, 360, 2.5], [1100, 700, 3.4],
-    [1100, 700, 11.2], [1110, 812, 12.0], [1110, 812, 12.6], [1300, 900, 14.0],
-    [1300, 900, 19.2], [1600, 760, 20.0], [1600, 760, 25.6], [760, 760, 26.3], [900, 900, 28],
-  ]);
+  cursor(cur, t, CURSOR);
   cur.style.opacity = Math.min(P(t, 0.9, 1.2), 1 - P(t, DUR - 1.5, DUR - 1));
 }
+// Measured from the laid-out views (the button and checkbox centres).
+const CURSOR = [
+  [1500, 860, 0], [1500, 860, 4.0], [1672, 160, 4.9], [1672, 160, 6.6],
+  [1580, 850, 7.9], [1580, 850, 8.1], [960, 350, 9.2], [1100, 700, 10.0], [1100, 700, 13.6],
+  [560, 423, 14.3], [560, 423, 14.6], [560, 505, 14.9], [560, 505, 15.2], [560, 587, 15.5], [560, 587, 15.8],
+  [560, 669, 16.1], [560, 669, 16.4], [1346, 690, 17.4], [1346, 690, 18.0], [1300, 900, 19.4],
+  [1300, 900, 24.6], [1600, 760, 25.4], [1600, 760, 31.0], [1224, 158, 31.8], [1224, 158, 32.8],
+  [1602, 158, 33.6], [1602, 158, 34.6], [900, 900, 36.0],
+];
 window.seek = seek;
 seek(0);
 </script>

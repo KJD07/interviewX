@@ -170,6 +170,7 @@ function SidebarContent({ enterprise = false, partner = false, mobileOpen, onClo
     ? [
         { href: "/enterprise/dashboard", label: "Dashboard", icon: GridIcon },
         { href: "/enterprise/interviews", label: "Interviews", icon: VideoIcon },
+        { href: "/enterprise/openings", label: "Job openings", icon: BriefcaseIcon },
         { href: "/enterprise/candidate", label: "Invite candidates", icon: FiMail },
         { href: "/enterprise/talent", label: "Find candidates", icon: SearchIcon },
         { href: "/enterprise/questions", label: "Question bank", icon: QuestionsIcon },

@@ -145,7 +145,12 @@ def grade_claim(claim, *, time_expired=False):
     try:
         grade = _grade_session(session)
     except Exception as exc:
-        logger.warning("Interview grading failed: session=%s attempt=%s error=%s", session_id, attempts, type(exc).__name__)
+        # The message says which check rejected the grade (e.g. "Missing grading
+        # evidence"); without it a failing session can't be diagnosed from the logs.
+        logger.warning(
+            "Interview grading failed: session=%s attempt=%s error=%s reason=%s",
+            session_id, attempts, type(exc).__name__, str(exc)[:300],
+        )
         terminal = inline or attempts >= MAX_ATTEMPTS
         claimed.update(
             scoring_claim=None,

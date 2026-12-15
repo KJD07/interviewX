@@ -112,6 +112,11 @@ class OrgCandidateInvite(models.Model):
         COMPLETED = "completed", "Completed"
         EXPIRED = "expired", "Expired"
 
+    class Decision(models.TextChoices):
+        # Blank means the recruiter hasn't decided yet.
+        SELECTED = "selected", "Selected"
+        REJECTED = "rejected", "Rejected"
+
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="invites"
     )
@@ -134,10 +139,18 @@ class OrgCandidateInvite(models.Model):
     email_attempts = models.PositiveSmallIntegerField(default=0)
     email_sent_at = models.DateTimeField(null=True, blank=True)
     email_failed = models.BooleanField(default=False)
+    # The recruiter's hiring call on a finished interview (OrgInviteDecisionView);
+    # "selected" invites make up the shortlist CSV (OrgShortlistExportView).
+    decision = models.CharField(max_length=10, choices=Decision.choices, blank=True, default="")
+    # Which org member made the call; cleared with the decision. No timestamp by design.
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
 
     class Meta:
         ordering = ["-created_at"]
         indexes = [
+            models.Index(fields=["organization", "decision"], name="org_invite_decision"),
             models.Index("organization", Lower("candidate_email"), name="org_invite_seat_lookup"),
             models.Index(
                 fields=["email_available_at", "id"], name="org_invite_email_ready",
@@ -424,3 +437,101 @@ class EnterpriseLead(models.Model):
     def __str__(self) -> str:
         partner = f" via {self.referral_partner.code}" if self.referral_partner_id else ""
         return f"{self.company_name} ({self.contact_email}){partner}"
+
+
+class JobOpening(models.Model):
+    """A job an organization posts on EvaluLabs. Candidates apply on the
+    portal (JobOpeningApplication); recruiters invite applicants to interviews
+    without ever handling their contact details.
+
+    Lifecycle and retention (apps/enterprise/openings.py run_retention):
+    draft -> live -> archived -> deleted 15 days after archiving. A live
+    posting archives itself after OPENING_MAX_LIVE_DAYS; a draft untouched for
+    OPENING_DRAFT_MAX_DAYS is deleted. While live it is mirrored into
+    careers.Job (source="evalulabs") so it shows in the /jobs search."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        LIVE = "live", "Live"
+        ARCHIVED = "archived", "Archived"
+
+    class EmploymentType(models.TextChoices):
+        FULL_TIME = "full_time", "Full-time"
+        PART_TIME = "part_time", "Part-time"
+        INTERNSHIP = "internship", "Internship"
+        CONTRACT = "contract", "Contract"
+
+    class WorkMode(models.TextChoices):
+        REMOTE = "remote", "Remote"
+        HYBRID = "hybrid", "Hybrid"
+        ONSITE = "onsite", "On-site"
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="job_openings")
+    title = models.CharField(max_length=200)
+    location = models.CharField(max_length=200, blank=True)
+    work_mode = models.CharField(max_length=10, choices=WorkMode.choices, blank=True)
+    employment_type = models.CharField(max_length=12, choices=EmploymentType.choices, default=EmploymentType.FULL_TIME)
+    exp_min = models.PositiveSmallIntegerField(null=True, blank=True)
+    exp_max = models.PositiveSmallIntegerField(null=True, blank=True)
+    description = models.TextField(blank=True)
+    skills = models.JSONField(default=list, blank=True)
+    # [{id, type: short|long|yes_no|choice|number, label, required, options[]}]
+    questions = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    published_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "status"], name="opening_org_status"),
+            models.Index(fields=["status", "archived_at"], name="opening_status_archived"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.organization.name}, {self.status})"
+
+
+class JobOpeningApplication(models.Model):
+    """One candidate's application to a JobOpening. `profile` and the resume
+    are copies taken when they applied, so later profile edits don't change
+    what the recruiter reviewed. Recruiters never get `profile.email` or
+    `profile.phone` (serializers drop them), and the resume is kept only as
+    redacted text; inviting goes through the candidate's account email on the
+    server."""
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        SHORTLISTED = "shortlisted", "Shortlisted"
+        REJECTED = "rejected", "Rejected"
+        INVITED = "invited", "Invited"
+
+    opening = models.ForeignKey(JobOpening, on_delete=models.CASCADE, related_name="applications")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="opening_applications")
+    profile = models.JSONField(default=dict, blank=True)
+    # Only the resume's text is kept, with emails and phone numbers already
+    # replaced (openings.redact_contacts): recruiters read it in the page, and
+    # no resume file is stored or served for an application.
+    resume_filename = models.CharField(max_length=200, blank=True)
+    resume_text = models.TextField(blank=True)
+    answers = models.JSONField(default=dict, blank=True)
+    match_score = models.PositiveSmallIntegerField(null=True, blank=True)
+    matched_skills = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.NEW)
+    invite = models.ForeignKey(
+        OrgCandidateInvite, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["opening", "user"], name="uniq_opening_application")]
+        indexes = [models.Index(fields=["opening", "status"], name="opening_app_status")]
+
+    def __str__(self) -> str:
+        return f"Application {self.pk} to {self.opening_id}"

@@ -612,7 +612,9 @@ def run_sweep() -> None:
 def _run_sweep() -> None:
     _, errors = refresh_jobs()
     ok, failed = refresh_boards()
-    Job.objects.filter(posted_at__lt=_max_age_cutoff()).delete()
+    # Postings organizations make on EvaluLabs (source "evalulabs") follow their
+    # own lifecycle in apps/enterprise/openings.py, not the 60-day feed age.
+    Job.objects.filter(posted_at__lt=_max_age_cutoff()).exclude(source="evalulabs").delete()
     try:
         backfill_descriptions()
     except Exception:

@@ -7,6 +7,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from apps.careers import feeds
+from apps.enterprise import openings
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,12 @@ class Command(BaseCommand):
                     self.stdout.write("job sweep finished")
             except Exception:  # one bad sweep (or a DB blip) must not kill the service
                 logger.exception("job sweep failed")
+            try:
+                # Organizations' job postings: auto-archive, 15-day purge, stale drafts.
+                # Cheap indexed queries, so every poll keeps deletions punctual.
+                openings.run_retention()
+            except Exception:
+                logger.exception("job opening retention failed")
             if opts["once"]:
                 return
             close_old_connections()  # don't hold (or reuse a dead) DB connection while idle

@@ -17,7 +17,9 @@ export default function ProtectedRoute({
 
   useEffect(() => {
     if (redirect && !loading && !user) {
-      router.replace(`/login?next=${encodeURIComponent(pathname || "/dashboard")}`);
+      // Keep the query string too (e.g. /jobs?job=5), so sign-in returns to the same view.
+      const here = (pathname || "/dashboard") + (typeof window !== "undefined" ? window.location.search : "");
+      router.replace(`/login?next=${encodeURIComponent(here)}`);
     }
   }, [redirect, loading, user, router, pathname]);
 

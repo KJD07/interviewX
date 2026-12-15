@@ -192,6 +192,10 @@ REST_FRAMEWORK = {
         "careers_tailor_pdf": "60/hour",
         # Recruiter JD -> candidate search (apps.enterprise TalentSearchView).
         "enterprise_talent_search": "60/hour",
+        # Recruiter shortlist CSV download (apps.enterprise OrgShortlistExportView).
+        "enterprise_export": "30/hour",
+        # Candidate applying to an organization's job opening.
+        "opening_apply": "20/hour",
         # Tighter scope applied explicitly to auth endpoints (register,
         # verify-OTP, resend-OTP, login, google-auth) to block brute-force /
         # credential-stuffing / OTP-spam attacks.
@@ -324,6 +328,14 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "EvaluLabs <no-reply@e
 # emails (e.g. org candidate invites). Falls back to the first CORS origin
 # so local dev keeps working with zero setup.
 FRONTEND_URL = os.environ.get("FRONTEND_URL") or CORS_ALLOWED_ORIGINS[0]
+
+# Organizations' job openings (apps/enterprise/openings.py): a live posting
+# archives itself after OPENING_MAX_LIVE_DAYS; an archived one is deleted with
+# its applications and resume copies after OPENING_ARCHIVE_PURGE_DAYS; a draft
+# untouched for OPENING_DRAFT_MAX_DAYS is deleted.
+OPENING_MAX_LIVE_DAYS = int(os.environ.get("OPENING_MAX_LIVE_DAYS", "60"))
+OPENING_ARCHIVE_PURGE_DAYS = int(os.environ.get("OPENING_ARCHIVE_PURGE_DAYS", "15"))
+OPENING_DRAFT_MAX_DAYS = int(os.environ.get("OPENING_DRAFT_MAX_DAYS", "90"))
 
 # --- Google Sign-In ---
 # The OAuth "Web application" client ID from Google Cloud Console. The

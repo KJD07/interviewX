@@ -88,6 +88,8 @@ def job_dict(job, with_description=False, saved=False, application=None, match=N
         "url": job.url, "tags": [t for t in job.tags if t], "posted_at": job.posted_at, "source": job.source,
         "work_mode": job.work_mode, "level": job.level, "exp_min": job.exp_min, "exp_max": job.exp_max,
         "skills": job.skills, "stack_more": stack_more,
+        # An organization's own posting: apply on EvaluLabs (/openings/<id>/apply).
+        "opening_id": int(job.external_id) if job.source == "evalulabs" else None,
         "saved": saved, "application_status": application, "match": match,
     }
     if with_description:
