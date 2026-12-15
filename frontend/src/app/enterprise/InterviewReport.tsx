@@ -1,0 +1,160 @@
+"use client";
+// Shared by the Interviews table (EnterprisePage) and the full-report side
+// panel (InterviewReportPanel, loaded on demand). Keep this file small: it is
+// in the Interviews tab's first download, the panel is not.
+import { useEffect, useState } from "react";
+import { organizations } from "@/lib/api";
+import type { OrgCandidateInvite, QuestionResult } from "@/lib/api";
+import { ScoreBar } from "@/components/ui";
+import { verdict } from "@/lib/questionVerdict";
+
+export function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export const STATUS_STYLE: Record<OrgCandidateInvite["candidate_status"], { label: string; bg: string; color: string }> = {
+  pending: { label: "Pending", bg: "#fff0cf", color: "#83500c" },
+  live: { label: "Live", bg: "#e9edff", color: "#414b9a" },
+  finished: { label: "Finished", bg: "var(--success-bg)", color: "#2F6B48" },
+  expired: { label: "Expired", bg: "rgba(179,64,42,0.12)", color: "var(--danger)" },
+};
+
+export function StatusBadge({ status }: { status: OrgCandidateInvite["candidate_status"] }) {
+  const s = STATUS_STYLE[status];
+  return (
+    <span className="inline-flex w-fit justify-self-start items-center justify-center whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-full" style={{ background: s.bg, color: s.color }}>
+      {s.label}
+    </span>
+  );
+}
+
+// 2535 -> "42m 15s"; 3900 -> "1h 05m"; 40 -> "40s".
+export function formatDuration(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
+}
+
+export function formatScores(scores: Record<string, number> | null) {
+  if (!scores || scores.overall === undefined) return null;
+  return `${scores.overall}/10`;
+}
+
+const SCORE_LABELS: Record<string, string> = {
+  overall: "Overall",
+  communication: "Communication",
+  technical: "Technical",
+  problem_solving: "Problem solving",
+};
+
+/** Overall ring plus the dimension bars. Renders nothing without scores. */
+export function ScoreSummary({ scores }: { scores: Record<string, number> | null }) {
+  const entries = scores ? Object.entries(scores).filter(([key]) => key in SCORE_LABELS) : [];
+  if (entries.length === 0) return null;
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+        AI assessment scores
+      </p>
+      <div className="ui-card grid items-center gap-6 p-5 sm:grid-cols-[auto_1fr]">
+        {scores?.overall !== undefined && (
+          <div className="mx-auto grid h-28 w-28 place-items-center rounded-full"
+            style={{ background: `conic-gradient(var(--success) ${Math.min(100, Math.max(0, scores.overall * 10))}%, var(--surface-2) 0)` }}>
+            <div className="grid h-24 w-24 place-content-center rounded-full bg-white text-center">
+              <strong className="text-2xl tabular-nums">{scores.overall}<small className="text-xs"> / 10</small></strong>
+              <span className="text-xs">Overall</span>
+            </div>
+          </div>
+        )}
+        <div className="space-y-4">
+          {entries.filter(([key]) => key !== "overall").map(([key, value]) => (
+            <div key={key}>
+              <div className="mb-1.5 flex justify-between gap-2 text-sm">
+                <span>{SCORE_LABELS[key]}</span>
+                <strong className="tabular-nums">{value}/10</strong>
+              </div>
+              <ScoreBar value={value} height={8} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TALLY_ORDER = ["Strong", "Acceptable", "Weak", "Not answered", "Not reached"];
+
+/** "10 questions · 6 strong · 3 acceptable · 1 not answered", or null without questions. */
+export function questionTally(questions: QuestionResult[] | undefined) {
+  if (!questions || questions.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const question of questions) {
+    const { label } = verdict(question);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const parts = TALLY_ORDER.filter((label) => counts.get(label)).map((label) => `${counts.get(label)} ${label.toLowerCase()}`);
+  return [`${questions.length} question${questions.length === 1 ? "" : "s"}`, ...parts].join(" · ");
+}
+
+/** A finished invite's full detail (feedback + insights), or where fetching it is. */
+export type InviteDetailEntry = OrgCandidateInvite | "loading" | "failed";
+
+/**
+ * One cache of full invite details (organizations.invites.detail) for the
+ * whole Interviews table: the expanded row and the report panel read the same
+ * entry, so opening the panel after the row costs no second request.
+ *
+ * `wanted` are the ids on screen (expanded row, open report). An id is fetched
+ * when its row is completed (or not in the list at all: a shared link to an
+ * invite on another page) and it isn't cached, or its cached copy was taken
+ * before the row finished scoring.
+ */
+export function useInviteDetails(wanted: (number | null)[], invites: OrgCandidateInvite[]) {
+  const [details, setDetails] = useState<Record<number, InviteDetailEntry>>({});
+
+  const toLoad = wanted
+    .filter((id): id is number => id != null)
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .filter((id) => {
+      const row = invites.find((invite) => invite.id === id);
+      if (row && row.session_status !== "completed") return false;
+      const entry = details[id];
+      if (entry === undefined) return true;
+      return typeof entry === "object" && row !== undefined && entry.session_status !== row.session_status;
+    })
+    .join(",");
+
+  useEffect(() => {
+    if (!toLoad) return;
+    for (const id of toLoad.split(",").map(Number)) {
+      setDetails((current) => ({ ...current, [id]: "loading" }));
+      organizations.invites
+        .detail(id)
+        .then((full) => setDetails((current) => ({ ...current, [id]: full })))
+        .catch(() => setDetails((current) => ({ ...current, [id]: "failed" })));
+    }
+  }, [toLoad]);
+
+  const retry = (id: number) =>
+    setDetails((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+
+  return { get: (id: number): InviteDetailEntry | undefined => details[id], retry };
+}
+
+/**
+ * The row's own fields (kept current by polling) over the fetched detail,
+ * which alone carries feedback and insights. Either may be missing: no detail
+ * yet, or a shared link to an invite that isn't in the loaded list.
+ */
+export function mergeInvite(row: OrgCandidateInvite | undefined, entry: InviteDetailEntry | undefined) {
+  const detail = typeof entry === "object" ? entry : undefined;
+  if (row && detail) return { ...detail, ...row, feedback: detail.feedback, insights: detail.insights };
+  return row ?? detail;
+}

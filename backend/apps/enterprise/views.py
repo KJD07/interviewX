@@ -38,7 +38,7 @@ from core.read_cache import (
     set_cached_enterprise_dashboard_aggregates,
 )
 
-from .dashboard import invite_dashboard_counts, invite_series, recent_activity
+from .dashboard import interview_table_columns, invite_dashboard_counts, invite_series, recent_activity
 from .emails import send_candidate_invite_email
 from .imports import OrgImportError, get_or_create_org_company, import_org_questions
 from .models import Organization, OrgCandidateInvite, OrganizationMember, ProctoringEvent
@@ -146,6 +146,7 @@ class OrgDashboardView(APIView):
                 "organization": OrganizationSerializer(organization).data,
                 "role": membership.role,
                 "question_bank": OrgRoleSerializer(roles, many=True).data,
+                "interview_columns": interview_table_columns(organization),
                 **aggregates,
             }
         )

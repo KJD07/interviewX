@@ -10,6 +10,28 @@ INVITE_SERIES_WEEKS = 12
 RECENT_ACTIVITY_LIMIT = 8
 
 
+def interview_table_columns(organization):
+    """The columns of the recruiter's Interviews table, in order. The frontend
+    draws whatever it is sent: `key` names a field of the invite list (or one
+    of the cells it builds itself, such as live_view), `width` is a CSS grid
+    track. `stages`, when present, lists the stage filters the column applies
+    to: filtering the table to any other stage hides it (with "All stages" every
+    column shows). "Live view" only appears for organizations with the live
+    camera on."""
+    columns = [
+        {"key": "candidate", "label": "Candidate", "sortable": True, "width": "1.4fr"},
+        {"key": "role", "label": "Role / round", "sortable": True, "width": "1.4fr"},
+        {"key": "status", "label": "Status", "sortable": True, "width": "100px"},
+        {"key": "score", "label": "Score", "sortable": True, "width": "80px"},
+        # Only an ended interview has a duration.
+        {"key": "duration", "label": "Duration", "sortable": True, "width": "90px", "stages": ["finished"]},
+    ]
+    if organization.live_camera_enabled:
+        columns.append({"key": "live_view", "label": "Live view", "sortable": False, "width": "110px"})
+    columns.append({"key": "expires", "label": "Expires", "sortable": True, "width": "90px", "align": "right"})
+    return columns
+
+
 def invite_dashboard_counts(organization):
     """Counts aligned with OrgCandidateInviteSerializer.candidate_status — pending
     means not started yet, live means an in-progress session, finished means

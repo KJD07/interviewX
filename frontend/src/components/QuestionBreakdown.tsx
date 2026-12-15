@@ -1,36 +1,5 @@
 import type { QuestionResult } from "@/lib/api";
-
-function verdict(result: QuestionResult): { label: string; color: string } {
-  if (result.status === "not_reached") return { label: "Not reached", color: "var(--ink-faint)" };
-  if (result.status === "skipped") return { label: "Not answered", color: "var(--danger)" };
-  const score = result.score ?? 0;
-  if (score >= 7) return { label: "Strong", color: "var(--success)" };
-  if (score >= 5) return { label: "Acceptable", color: "var(--warn)" };
-  return { label: "Weak", color: "var(--danger)" };
-}
-
-function scoreTone(score: number) {
-  if (score >= 7) return "var(--success)";
-  if (score >= 5) return "var(--warn)";
-  return "var(--danger)";
-}
-
-/** Average score per topic tag over the questions that were asked. */
-function topicSummary(questions: QuestionResult[]) {
-  const groups = new Map<string, { name: string; scores: number[] }>();
-  for (const q of questions) {
-    if (q.status === "not_reached" || q.score === null) continue;
-    for (const tag of q.tags ?? []) {
-      const key = tag.toLowerCase();
-      const group = groups.get(key) ?? { name: tag, scores: [] };
-      group.scores.push(q.score);
-      groups.set(key, group);
-    }
-  }
-  return [...groups.values()]
-    .map((g) => ({ name: g.name, average: Math.round((g.scores.reduce((a, b) => a + b, 0) / g.scores.length) * 10) / 10 }))
-    .sort((a, b) => a.average - b.average);
-}
+import { answeredScore, scoreTone, topicSummary, verdict } from "@/lib/questionVerdict";
 
 /**
  * Per-question grades behind the overall score. `strict` is a recruiter
@@ -46,15 +15,11 @@ export default function QuestionBreakdown({
   const answered = questions.filter((q) => q.status === "answered").length;
   const reached = questions.filter((q) => q.status !== "not_reached").length;
   const counted = strict ? questions.length : reached;
-  const answeredScores = questions
-    .filter((q) => q.status === "answered" && q.score !== null)
-    .map((q) => q.score as number);
   // Recruiters also see how well the candidate did on what they did answer,
   // since the strict overall drops whenever questions go unanswered.
+  const onAnswered = answeredScore(questions);
   const answeredAverage =
-    strict && answeredScores.length > 0 && answeredScores.length < questions.length
-      ? Math.round((answeredScores.reduce((a, b) => a + b, 0) / answeredScores.length) * 10) / 10
-      : null;
+    strict && onAnswered && onAnswered.answered < questions.length ? onAnswered.average : null;
   const topics = topicSummary(questions);
   return (
     <div>

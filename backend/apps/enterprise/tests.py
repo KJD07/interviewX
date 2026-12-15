@@ -146,6 +146,29 @@ class OrgDashboardActivityTests(TestCase):
         self.assertEqual(res.status_code, 404)
         self.assertNotIn("invite_series", res.json())
 
+    def test_invite_list_reports_duration_only_for_ended_interviews(self):
+        now = timezone.now()
+        done = InterviewSession.objects.create(user=self.user, round=self.round, status=InterviewSession.Status.COMPLETED)
+        InterviewSession.objects.filter(pk=done.pk).update(started_at=now - timedelta(minutes=42, seconds=15), ended_at=now)
+        self._invite("done@acme.test", session=done, status=OrgCandidateInvite.Status.COMPLETED)
+        live = InterviewSession.objects.create(user=self.user, round=self.round)
+        self._invite("live@acme.test", session=live, status=OrgCandidateInvite.Status.STARTED)
+        unbegun = InterviewSession.objects.create(user=self.user, round=self.round, awaiting_begin=True)
+        self._invite("unbegun@acme.test", session=unbegun, status=OrgCandidateInvite.Status.STARTED)
+        self._invite("pending@acme.test")
+
+        rows = {row["candidate_email"]: row["duration_seconds"] for row in self.client.get("/api/enterprise/invites/").json()}
+        self.assertEqual(rows, {"done@acme.test": 2535, "live@acme.test": None, "unbegun@acme.test": None, "pending@acme.test": None})
+
+    def test_dashboard_sends_interview_columns_with_live_view_only_when_enabled(self):
+        keys = lambda: [c["key"] for c in self.client.get("/api/enterprise/dashboard/").json()["interview_columns"]]
+        self.assertEqual(keys(), ["candidate", "role", "status", "score", "duration", "expires"])
+        self.org.live_camera_enabled = True
+        self.org.save(update_fields=["live_camera_enabled"])
+        self.assertEqual(keys(), ["candidate", "role", "status", "score", "duration", "live_view", "expires"])
+        duration, = [c for c in self.client.get("/api/enterprise/dashboard/").json()["interview_columns"] if c["key"] == "duration"]
+        self.assertEqual(duration["stages"], ["finished"])
+
     def test_invite_list_ids_filter_and_detail_are_org_scoped(self):
         first = self._invite("first@acme.test")
         second = self._invite("second@acme.test")
@@ -270,9 +293,12 @@ class OrgDashboardActivityTests(TestCase):
             {"question": 0, "score": 9, "covered": "Redis.", "missed": "", "evidence_turns": [3]},
             {"question": 1, "score": 2, "covered": "", "missed": "No structure named.", "evidence_turns": []},
         ]})
-        row, = self.client.get("/api/enterprise/invites/").json()
+        with self.assertLogs("apps.interviews.scoring", "WARNING") as logs:
+            row, = self.client.get("/api/enterprise/invites/").json()
         self.assertEqual(row["session_status"], "scoring")
         self.assertTrue(row["scoring_error"])
+        # The log names the check that rejected the grade, not just ValueError.
+        self.assertIn("reason=Invalid grading evidence reference", logs.output[0])
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")

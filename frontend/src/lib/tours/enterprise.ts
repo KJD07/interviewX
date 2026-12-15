@@ -5,7 +5,7 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 4,
+  version: 5,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
   paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
@@ -66,8 +66,9 @@ export const enterpriseTour: TourDef = {
       route: "/enterprise/questions",
       target: "ent-bank",
       placement: "right",
+      since: 5,
       title: "Your question bank",
-      body: "The roles, rounds and questions your candidates are interviewed on. Open a role to see its rounds.",
+      body: "The roles, rounds and questions your candidates are interviewed on. Open a role to see its rounds, then View questions on a round to read each question, its type, and the ideal answer behind it.",
     },
     {
       id: "upload",
@@ -99,9 +100,9 @@ export const enterpriseTour: TourDef = {
       target: "ent-candidates",
       placement: "bottom",
       demo: "ent-report",
-      since: 3,
+      since: 5,
       title: "Track interviews and reports",
-      body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score or expiry, and choose how many show per page. Open a finished interview to see why it ended, a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, and a score for each topic. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+      body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score, duration or expiry, and choose how many show per page. Duration is how long a finished candidate spent in the interview, from pressing Begin to the end. While an interview is being graded its score says Scoring…; if grading fails it says Failed, with Retry right in the row. Open a finished interview for a short summary: why it ended, its scores, the start of the AI suggestion and a tally of its questions. View full report opens the whole report in a side panel: a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, excerpts from the candidate's answers, improvement areas and a score for each topic. The panel has its own link (Copy link) to share with your team, and Back or Esc closes it. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
     },
     {
       id: "invite-link",

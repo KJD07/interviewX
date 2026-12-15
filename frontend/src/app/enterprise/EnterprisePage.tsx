@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { usePathname } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import PaginationControls from "@/components/PaginationControls";
@@ -8,37 +9,15 @@ import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton } from "@/components/Skeleton";
 import Link from "next/link";
 import { organizations, ApiError } from "@/lib/api";
-import type { OrgDashboard, OrgCandidateInvite, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
+import type { OrgDashboard, OrgCandidateInvite, OrgTableColumn, OrgQuestion, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
-import { ScoreBar } from "@/components/ui";
-import QuestionBreakdown from "@/components/QuestionBreakdown";
+import {
+  STATUS_STYLE, StatusBadge, ScoreSummary, formatDate, formatDuration, formatScores,
+  mergeInvite, questionTally, useInviteDetails, type InviteDetailEntry,
+} from "./InterviewReport";
+import { answeredScore, scoreTone, topicSummary } from "@/lib/questionVerdict";
 import { trackEvent } from "@/lib/posthog";
 import { useTourReady } from "@/context/TourContext";
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-}
-
-const STATUS_STYLE: Record<OrgCandidateInvite["candidate_status"], { label: string; bg: string; color: string }> = {
-  pending: { label: "Pending", bg: "#fff0cf", color: "#83500c" },
-  live: { label: "Live", bg: "#e9edff", color: "#414b9a" },
-  finished: { label: "Finished", bg: "var(--success-bg)", color: "#2F6B48" },
-  expired: { label: "Expired", bg: "rgba(179,64,42,0.12)", color: "var(--danger)" },
-};
-
-function StatusBadge({ status }: { status: OrgCandidateInvite["candidate_status"] }) {
-  const s = STATUS_STYLE[status];
-  return (
-    <span className="inline-flex w-fit justify-self-start items-center justify-center whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-full" style={{ background: s.bg, color: s.color }}>
-      {s.label}
-    </span>
-  );
-}
-
-function formatScores(scores: Record<string, number> | null) {
-  if (!scores || scores.overall === undefined) return null;
-  return `${scores.overall}/10`;
-}
 
 function Card({ title, subtitle, action, children, tour }: {
   title: string;
@@ -339,6 +318,47 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
   );
 }
 
+// The questions of one round, as uploaded: text, type, and the ideal answer
+// and starter code behind a toggle (the ideal answer is never shown to candidates).
+function RoundQuestions({ questions }: { questions: OrgQuestion[] }) {
+  return (
+    <ol className="space-y-2 px-4 pb-4">
+      {questions.map((question, index) => (
+        <li key={question.id} className="rounded-lg p-3" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+          <div className="flex items-start gap-2">
+            <span className="font-mono text-xs tabular-nums pt-0.5" style={{ color: "var(--ink-faint)" }}>{index + 1}.</span>
+            <div className="min-w-0 flex-1">
+              <p className="whitespace-pre-line break-words" style={{ color: "var(--ink)" }}>{question.question_text}</p>
+              <span
+                className="mt-1.5 inline-block font-mono text-[10px] uppercase tracking-[0.1em] px-2 py-0.5 rounded-full"
+                style={{ border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
+              >
+                {question.question_type.replace(/_/g, " ")}
+                {question.language ? ` · ${question.language}` : ""}
+              </span>
+              {(question.ideal_answer || question.starter_code) && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs font-semibold" style={{ color: "var(--ink-dim)" }}>
+                    Ideal answer{question.starter_code ? " and starter code" : ""}
+                  </summary>
+                  {question.ideal_answer && (
+                    <p className="mt-1.5 whitespace-pre-line break-words text-sm" style={{ color: "var(--ink-dim)" }}>{question.ideal_answer}</p>
+                  )}
+                  {question.starter_code && (
+                    <pre className="mt-1.5 overflow-x-auto rounded-md p-2 text-xs" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+                      {question.starter_code}
+                    </pre>
+                  )}
+                </details>
+              )}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
   const roles: OrgRole[] = dashboard.question_bank;
   const totalQuestions = roles.reduce(
@@ -346,6 +366,7 @@ function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
     0
   );
   const [openRole, setOpenRole] = useState<number | null>(roles[0]?.id ?? null);
+  const [openRound, setOpenRound] = useState<number | null>(null);
 
   return (
     <Card
@@ -384,19 +405,36 @@ function QuestionBankCard({ dashboard }: { dashboard: OrgDashboard }) {
                 </button>
                 {isOpen && (
                   <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
-                    {role.rounds.map((round: OrgRound) => (
-                      <li key={round.id} className="text-sm flex items-center justify-between px-4 py-2.5" style={{ borderTop: "1px solid var(--border)" }}>
-                        <span style={{ color: "var(--ink)" }}>
-                          {round.title}
-                          <span className="ml-1.5 text-xs" style={{ color: "var(--ink-faint)" }}>
-                            {round.round_type}
-                          </span>
-                        </span>
-                        <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
-                          {round.questions.length} question(s)
-                        </span>
-                      </li>
-                    ))}
+                    {role.rounds.map((round: OrgRound) => {
+                      const roundOpen = openRound === round.id;
+                      return (
+                        <li key={round.id} className="text-sm" style={{ borderTop: "1px solid var(--border)" }}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenRound(roundOpen ? null : round.id)}
+                            aria-expanded={roundOpen}
+                            disabled={round.questions.length === 0}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left disabled:cursor-default"
+                          >
+                            <span style={{ color: "var(--ink)" }}>
+                              {round.title}
+                              <span className="ml-1.5 text-xs" style={{ color: "var(--ink-faint)" }}>
+                                {round.round_type}
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0 text-xs" style={{ color: "var(--ink-faint)" }}>
+                              {round.questions.length} question(s)
+                              {round.questions.length > 0 && (
+                                <span className="font-semibold underline" style={{ color: "var(--ink)" }}>
+                                  {roundOpen ? "Hide" : "View questions"}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                          {roundOpen && <RoundQuestions questions={round.questions} />}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -577,20 +615,18 @@ function InviteForm({ dashboard, onInvited }: { dashboard: OrgDashboard; onInvit
   );
 }
 
-const SCORE_LABELS: Record<string, string> = {
-  overall: "Overall",
-  communication: "Communication",
-  technical: "Technical",
-  problem_solving: "Problem solving",
-};
+// The full report panel is only downloaded when a recruiter opens a report
+// (or hovers "View full report", which starts the download early).
+const loadReportPanel = () => import("./InterviewReportPanel");
+const InterviewReportPanel = dynamic(loadReportPanel, { ssr: false, loading: () => null });
 
-// Feedback and insights for one expanded row, from organizations.invites.detail().
-type InviteDetailState = Pick<OrgCandidateInvite, "feedback" | "insights"> | "loading" | "failed";
-
-function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
+// An opened row: a short summary. The long sections (question by question,
+// excerpts, improvement areas, topics) are in the report panel.
+function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued }: {
   invite: OrgCandidateInvite;
-  detail?: InviteDetailState;
+  detail?: InviteDetailEntry;
   onRetryDetail: () => void;
+  onOpenReport: () => void;
   onQueued: (id: number) => void;
 }) {
   const [retryState, setRetryState] = useState<"idle" | "sending" | "failed">("idle");
@@ -604,9 +640,13 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
       setRetryState("failed");
     }
   };
-  const scoreEntries = invite.scores
-    ? Object.entries(invite.scores).filter(([key]) => key in SCORE_LABELS)
-    : [];
+  const completed = invite.session_status === "completed";
+  const questions = invite.insights?.questions ?? [];
+  const tally = questionTally(questions);
+  const onAnswered = answeredScore(questions);
+  const byTopic = topicSummary(questions);
+  const topicsCovered = invite.insights?.topics ?? [];
+  const hasScores = !!invite.scores && Object.keys(invite.scores).length > 0;
 
   return (
     <div className="px-4 pb-5 pt-1">
@@ -619,34 +659,8 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
             <dd className="text-sm" style={{ color: "var(--ink)" }}>{invite.end_reason ?? "Not recorded"}</dd>
           </dl>
         )}
-        {scoreEntries.length > 0 ? (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              AI assessment scores
-            </p>
-            <div className="ui-card grid items-center gap-6 p-5 sm:grid-cols-[auto_1fr]">
-              {invite.scores?.overall !== undefined && (
-                <div className="mx-auto grid h-28 w-28 place-items-center rounded-full"
-                  style={{ background: `conic-gradient(var(--success) ${Math.min(100,Math.max(0,invite.scores.overall * 10))}%, var(--surface-2) 0)` }}>
-                  <div className="grid h-24 w-24 place-content-center rounded-full bg-white text-center">
-                    <strong className="text-2xl tabular-nums">{invite.scores.overall}<small className="text-xs"> / 10</small></strong>
-                    <span className="text-xs">Overall</span>
-                  </div>
-                </div>
-              )}
-              <div className="space-y-4">
-                {scoreEntries.filter(([key]) => key !== "overall").map(([key, value]) => (
-                  <div key={key}>
-                    <div className="mb-1.5 flex justify-between gap-2 text-sm">
-                      <span>{SCORE_LABELS[key]}</span>
-                      <strong className="tabular-nums">{value}/10</strong>
-                    </div>
-                    <ScoreBar value={value} height={8} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+        {hasScores ? (
+          <ScoreSummary scores={invite.scores} />
         ) : !invite.scoring_error && (
           <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
             {invite.session_status === "scoring" ? "Assessment in progress. Results will appear here." : invite.candidate_status === "finished"
@@ -656,7 +670,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
         )}
 
         {detail === "loading" && (
-          <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Loading the full assessment…</p>
+          <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Loading the assessment…</p>
         )}
         {detail === "failed" && (
           <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
@@ -665,12 +679,12 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
           </p>
         )}
 
-        {invite.insights?.questions && invite.insights.questions.length > 0 && (
+        {invite.feedback && (
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              Question by question
+              AI suggestion
             </p>
-            <QuestionBreakdown questions={invite.insights.questions} strict />
+            <p className="text-sm whitespace-pre-line line-clamp-3" style={{ color: "var(--ink)" }}>{invite.feedback}</p>
           </div>
         )}
 
@@ -695,57 +709,70 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
           </div>
         )}
 
-        {invite.feedback && (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              AI suggestion
-            </p>
-            <p className="text-sm whitespace-pre-line" style={{ color: "var(--ink)" }}>{invite.feedback}</p>
-          </div>
-        )}
-
-        {invite.insights?.evidence && invite.insights.evidence.length > 0 && (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2">Excerpts from candidate answers</p>
-            <ul className="space-y-2">
-              {invite.insights.evidence.map((quote, index) => (
-                <li key={index} className="text-sm whitespace-pre-wrap">{quote}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {invite.insights?.improvement_areas && invite.insights.improvement_areas.length > 0 && (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              Improvement areas
-            </p>
-            <ul className="space-y-1.5">
-              {invite.insights.improvement_areas.map((item, i) => (
-                <li key={i} className="text-sm" style={{ color: "var(--ink-dim)" }}>
-                  <span className="font-medium" style={{ color: "var(--ink)" }}>{item.area}:</span> {item.suggestion}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {invite.insights?.topics && invite.insights.topics.length > 0 && (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
-              Topics covered
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {invite.insights.topics.map((topic, i) => (
-                <span
-                  key={i}
-                  className="text-xs px-2.5 py-1 rounded-full"
-                  style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
-                  title={topic.note}
-                >
-                  {topic.name} · {topic.score}/10
-                </span>
-              ))}
+        {completed && (
+          // A compact take on the report; the per-question detail is in the panel.
+          <div className="space-y-3 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
+            {tally && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
+                  Question by question
+                </p>
+                <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{tally}</p>
+                {onAnswered && (
+                  <p className="text-sm mt-1" style={{ color: "var(--ink)" }}>
+                    Score on answered questions:{" "}
+                    <span className="font-semibold tabular-nums" style={{ color: scoreTone(onAnswered.average) }}>{onAnswered.average}/10</span>
+                    <span style={{ color: "var(--ink-faint)" }}> · {onAnswered.answered} of {questions.length} answered</span>
+                  </p>
+                )}
+              </div>
+            )}
+            {byTopic.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }}>
+                  By topic <span className="font-normal" style={{ color: "var(--ink-faint)" }}>· weakest first</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {byTopic.map((topic) => (
+                    <span
+                      key={topic.name}
+                      className="text-xs px-2 py-1 rounded-md tabular-nums"
+                      style={{ background: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
+                    >
+                      {topic.name} <span className="font-semibold" style={{ color: scoreTone(topic.average) }}>{topic.average}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {topicsCovered.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }}>Topics covered</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {topicsCovered.map((topic, i) => (
+                    <span
+                      key={i}
+                      title={topic.note}
+                      className="text-xs px-2.5 py-1 rounded-full"
+                      style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
+                    >
+                      {topic.name} · {topic.score}/10
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onOpenReport}
+                onMouseEnter={loadReportPanel}
+                onFocus={loadReportPanel}
+                className="rounded-full px-4 py-2 text-sm font-semibold hover:opacity-90"
+                style={{ background: "var(--ink)", color: "var(--page)" }}
+              >
+                View full report →
+              </button>
             </div>
           </div>
         )}
@@ -755,7 +782,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
 }
 
 type InterviewStage = "all" | OrgCandidateInvite["candidate_status"];
-type SortKey = "recent" | "candidate" | "role" | "status" | "score" | "expires";
+type SortKey = "recent" | "candidate" | "role" | "status" | "score" | "duration" | "expires";
 type SortDir = "asc" | "desc";
 type InterviewSort = { key: SortKey; dir: SortDir };
 
@@ -763,8 +790,9 @@ const DEFAULT_SORT: InterviewSort = { key: "recent", dir: "desc" };
 // The direction a column sorts in on its first click: scores best-first,
 // everything else A–Z / soonest-first.
 const FIRST_DIR: Record<SortKey, SortDir> = {
-  recent: "desc", candidate: "asc", role: "asc", status: "asc", score: "desc", expires: "asc",
+  recent: "desc", candidate: "asc", role: "asc", status: "asc", score: "desc", duration: "desc", expires: "asc",
 };
+const isSortKey = (key: string): key is SortKey => key in FIRST_DIR;
 const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "recent-desc", label: "Newest first" },
   { value: "recent-asc", label: "Oldest first" },
@@ -776,16 +804,18 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "status-desc", label: "Status (reversed)" },
   { value: "score-desc", label: "Score (highest first)" },
   { value: "score-asc", label: "Score (lowest first)" },
+  { value: "duration-desc", label: "Duration (longest first)" },
+  { value: "duration-asc", label: "Duration (shortest first)" },
   { value: "expires-asc", label: "Expires (soonest first)" },
   { value: "expires-desc", label: "Expires (latest first)" },
 ];
 const STATUS_ORDER: Record<OrgCandidateInvite["candidate_status"], number> = { live: 0, pending: 1, finished: 2, expired: 3 };
 
 function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir }: InterviewSort) {
-  // Invites with no score always go last, whichever way scores are sorted.
-  if (key === "score") {
-    const first = a.scores?.overall;
-    const second = b.scores?.overall;
+  // Invites with no score (or no duration) always go last, whichever way they are sorted.
+  if (key === "score" || key === "duration") {
+    const first = key === "score" ? a.scores?.overall : a.duration_seconds;
+    const second = key === "score" ? b.scores?.overall : b.duration_seconds;
     if (first == null) return second == null ? 0 : 1;
     if (second == null) return -1;
     return dir === "desc" ? second - first : first - second;
@@ -820,6 +850,131 @@ function loadInvitesView(): Partial<InvitesView> {
   }
 }
 
+// Used only if the dashboard response has no interview_columns (an older backend).
+function defaultInterviewColumns(liveCameraEnabled: boolean): OrgTableColumn[] {
+  return [
+    { key: "candidate", label: "Candidate", sortable: true, width: "1.4fr" },
+    { key: "role", label: "Role / round", sortable: true, width: "1.4fr" },
+    { key: "status", label: "Status", sortable: true, width: "100px" },
+    { key: "score", label: "Score", sortable: true, width: "80px" },
+    ...(liveCameraEnabled ? [{ key: "live_view", label: "Live view", sortable: false, width: "110px" }] : []),
+    { key: "expires", label: "Expires", sortable: true, width: "90px", align: "right" as const },
+  ];
+}
+
+// The score, or why there isn't one yet: still being graded, or grading
+// failed (with a retry right in the row, no need to open it). `textOnly` is
+// for places already inside a button (the mobile card), where Retry would be a
+// nested button: there it says "Failed" and the retry stays in the opened card.
+function ScoreCell({ invite, onQueued, className = "", textOnly = false }: {
+  invite: OrgCandidateInvite;
+  onQueued: (id: number) => void;
+  className?: string;
+  textOnly?: boolean;
+}) {
+  const [retry, setRetry] = useState<"idle" | "sending" | "failed">("idle");
+  const score = formatScores(invite.scores);
+  if (score || invite.session_status !== "scoring") {
+    return <span className={`text-sm tabular-nums${className}`} style={{ color: "var(--ink-dim)" }}>{score ?? "—"}</span>;
+  }
+  if (!invite.scoring_error) {
+    return <span className={`text-xs italic${className}`} style={{ color: "var(--ink-faint)" }}>Scoring…</span>;
+  }
+  if (textOnly) {
+    return <span className={`text-xs${className}`} style={{ color: "var(--danger)" }}>Failed</span>;
+  }
+  const retryAssessment = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setRetry("sending");
+    try {
+      await organizations.retryAssessment(invite.id);
+      setRetry("idle");
+      onQueued(invite.id);
+    } catch {
+      setRetry("failed");
+    }
+  };
+  return (
+    <span className={`text-xs${className}`} style={{ color: "var(--danger)" }}>
+      {retry === "failed" ? "Retry failed · " : "Failed · "}
+      <button
+        type="button"
+        onClick={retryAssessment}
+        onKeyDown={(e) => e.stopPropagation()}
+        disabled={retry === "sending"}
+        className="font-semibold underline disabled:opacity-40"
+        aria-label={`Retry the assessment for ${invite.candidate_email}`}
+      >
+        {retry === "sending" ? "Retrying…" : "Retry"}
+      </button>
+    </span>
+  );
+}
+
+// One cell of the Interviews table for a column the backend sent. Known keys
+// get their own rendering; any other key shows that field of the invite as text.
+function InviteCell({ column, invite, isOpen, onQueued }: {
+  column: OrgTableColumn;
+  invite: OrgCandidateInvite;
+  isOpen: boolean;
+  onQueued: (id: number) => void;
+}) {
+  const right = column.align === "right" ? " text-right" : "";
+  switch (column.key) {
+    case "candidate":
+      return (
+        <span className={`text-sm truncate flex items-center gap-1.5${right}`} style={{ color: "var(--ink)" }}>
+          <span
+            className="text-xs transition-transform duration-200"
+            style={{ color: "var(--ink-faint)", transform: isOpen ? "rotate(90deg)" : "none" }}
+          >
+            ▸
+          </span>
+          {invite.candidate_email}
+        </span>
+      );
+    case "role":
+      return <span className={`text-sm truncate${right}`} style={{ color: "var(--ink-dim)" }}>{invite.role_title} — {invite.round_title}</span>;
+    case "status":
+      return <StatusBadge status={invite.candidate_status} />;
+    case "score":
+      return <ScoreCell invite={invite} onQueued={onQueued} className={right} />;
+    case "duration":
+      return (
+        <span className={`text-sm tabular-nums${right}`} style={{ color: "var(--ink-dim)" }}>
+          {invite.duration_seconds != null ? formatDuration(invite.duration_seconds) : "—"}
+        </span>
+      );
+    case "live_view":
+      return (
+        <span className={right.trim() || undefined}>
+          {invite.candidate_status === "live" && invite.session ? (
+            <Link
+              href={`/enterprise/live/${invite.session}`}
+              onClick={(e) => e.stopPropagation()}
+              className="text-xs font-semibold px-2.5 py-1 rounded-full"
+              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              Watch live
+            </Link>
+          ) : (
+            <span className="text-xs" style={{ color: "var(--ink-faint)" }}>—</span>
+          )}
+        </span>
+      );
+    case "expires":
+      return <span className={`text-xs${right}`} style={{ color: "var(--ink-faint)" }}>{formatDate(invite.expires_at)}</span>;
+    default: {
+      const value = (invite as unknown as Record<string, unknown>)[column.key];
+      return (
+        <span className={`text-sm truncate${right}`} style={{ color: "var(--ink-dim)" }}>
+          {value == null || value === "" ? "—" : String(value)}
+        </span>
+      );
+    }
+  }
+}
+
 function SortHeader({ label, column, sort, onSort, align }: {
   label: string;
   column: SortKey;
@@ -844,7 +999,12 @@ function SortHeader({ label, column, sort, onSort, align }: {
   );
 }
 
-function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCandidateInvite[]; liveCameraEnabled: boolean; onQueued: (id: number) => void }) {
+function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
+  invites: OrgCandidateInvite[];
+  columns?: OrgTableColumn[];
+  liveCameraEnabled: boolean;
+  onQueued: (id: number) => void;
+}) {
   const [saved] = useState(loadInvitesView);
   const [stage, setStage] = useState<InterviewStage>(saved.stage ?? "all");
   const [sort, setSort] = useState<InterviewSort>(saved.sort ?? DEFAULT_SORT);
@@ -876,43 +1036,47 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
     search.setPage(1);
   };
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  // Feedback and insights are fetched for a finished row the first time it is
-  // expanded, then kept for the rest of the visit.
-  const [details, setDetails] = useState<Record<number, InviteDetailState>>({});
-  const expandedInvite = expandedId == null ? undefined : invites.find((invite) => invite.id === expandedId);
-  const detailToLoad =
-    expandedInvite?.session_status === "completed" && details[expandedInvite.id] === undefined
-      ? expandedInvite.id
-      : null;
-  useEffect(() => {
-    if (detailToLoad == null) return;
-    const id = detailToLoad;
-    setDetails((current) => ({ ...current, [id]: "loading" }));
-    organizations.invites
-      .detail(id)
-      .then((full) => setDetails((current) => ({ ...current, [id]: { feedback: full.feedback, insights: full.insights } })))
-      .catch(() => setDetails((current) => ({ ...current, [id]: "failed" })));
-  }, [detailToLoad]);
-  const retryDetail = (id: number) =>
-    setDetails((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-  const detailProps = (inv: OrgCandidateInvite) => {
-    const detail = details[inv.id];
-    return {
-      invite: typeof detail === "object" ? { ...inv, ...detail } : inv,
-      detail,
-      onRetryDetail: () => retryDetail(inv.id),
-      onQueued,
-    };
+
+  // The open report lives in the URL (?report=<id>): shareable, and Back closes it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const reportParam = useSearchParams().get("report");
+  const reportId = reportParam && /^\d{1,18}$/.test(reportParam) ? Number(reportParam) : null;
+  const openedHere = useRef(false);
+  const openReport = (id: number) => {
+    openedHere.current = true;
+    router.push(`${pathname}?report=${id}`, { scroll: false });
   };
-  const columns = liveCameraEnabled
-    ? "1.3fr 1.3fr 90px 70px 110px 90px"
-    : "1.4fr 1.4fr 100px 80px 90px";
+  const closeReport = () => {
+    // Opened from this table: step back so Back/Forward stay natural. Arrived
+    // on a shared link: just drop the parameter rather than leaving the app.
+    if (openedHere.current) {
+      openedHere.current = false;
+      router.back();
+    } else {
+      router.replace(pathname, { scroll: false });
+    }
+  };
+
+  // Feedback and insights load the first time a finished row is opened (or
+  // its report), from one cache shared by the row and the panel.
+  const details = useInviteDetails([expandedId, reportId], invites);
+  const detailProps = (inv: OrgCandidateInvite) => ({
+    invite: mergeInvite(inv, details.get(inv.id)) ?? inv,
+    detail: details.get(inv.id),
+    onRetryDetail: () => details.retry(inv.id),
+    onOpenReport: () => openReport(inv.id),
+    onQueued,
+  });
+  // "All stages" shows every column; a stage filter drops the ones the backend
+  // marks as not applying to it (e.g. Duration for live or pending invites).
+  const tableColumns = (columns ?? defaultInterviewColumns(liveCameraEnabled)).filter(
+    (column) => stage === "all" || !column.stages || column.stages.includes(stage)
+  );
+  const gridColumns = tableColumns.map((column) => column.width || "1fr").join(" ");
 
   return (
+    <>
     <Card
       tour="ent-candidates"
       title="Invited candidates"
@@ -988,18 +1152,19 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
               <div
                 className="grid font-mono text-[10px] uppercase tracking-[0.14em] px-[22px] py-3"
                 style={{
-                  gridTemplateColumns: columns,
+                  gridTemplateColumns: gridColumns,
                   background: "var(--surface-alt)",
                   color: "var(--ink-faint)",
                   borderBottom: "1px solid var(--border)",
                 }}
               >
-                <SortHeader label="Candidate" column="candidate" sort={sort} onSort={sortBy} />
-                <SortHeader label="Role / round" column="role" sort={sort} onSort={sortBy} />
-                <SortHeader label="Status" column="status" sort={sort} onSort={sortBy} />
-                <SortHeader label="Score" column="score" sort={sort} onSort={sortBy} />
-                {liveCameraEnabled && <span>Live view</span>}
-                <SortHeader label="Expires" column="expires" sort={sort} onSort={sortBy} align="right" />
+                {tableColumns.map((column) =>
+                  column.sortable && isSortKey(column.key) ? (
+                    <SortHeader key={column.key} label={column.label} column={column.key} sort={sort} onSort={sortBy} align={column.align} />
+                  ) : (
+                    <span key={column.key} className={column.align === "right" ? "text-right" : undefined}>{column.label}</span>
+                  )
+                )}
               </div>
               {search.results.map((inv, i) => {
                 const isOpen = expandedId === inv.id;
@@ -1023,50 +1188,18 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                         }
                       }}
                       className="w-full grid items-center px-[22px] py-3.5 text-left cursor-pointer"
-                      style={{ gridTemplateColumns: columns }}
+                      style={{ gridTemplateColumns: gridColumns }}
                     >
-                      <span className="text-sm truncate flex items-center gap-1.5" style={{ color: "var(--ink)" }}>
-                        <span
-                          className="text-xs transition-transform duration-200"
-                          style={{ color: "var(--ink-faint)", transform: isOpen ? "rotate(90deg)" : "none" }}
-                        >
-                          ▸
-                        </span>
-                        {inv.candidate_email}
-                      </span>
-                      <span className="text-sm truncate" style={{ color: "var(--ink-dim)" }}>
-                        {inv.role_title} — {inv.round_title}
-                      </span>
-                      <StatusBadge status={inv.candidate_status} />
-                      <span className="text-sm tabular-nums" style={{ color: "var(--ink-dim)" }}>
-                        {formatScores(inv.scores) ?? "—"}
-                      </span>
-                      {liveCameraEnabled && (
-                        <span>
-                          {inv.candidate_status === "live" && inv.session ? (
-                            <Link
-                              href={`/enterprise/live/${inv.session}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-xs font-semibold px-2.5 py-1 rounded-full"
-                              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
-                            >
-                              Watch live
-                            </Link>
-                          ) : (
-                            <span className="text-xs" style={{ color: "var(--ink-faint)" }}>—</span>
-                          )}
-                        </span>
-                      )}
-                      <span className="text-xs text-right" style={{ color: "var(--ink-faint)" }}>{formatDate(inv.expires_at)}</span>
+                      {tableColumns.map((column) => (
+                        <InviteCell key={column.key} column={column} invite={inv} isOpen={isOpen} onQueued={onQueued} />
+                      ))}
                     </div>
-                    <div
-                      className="grid transition-all duration-300 ease-in-out"
-                      style={{ gridTemplateRows: isOpen ? "1fr" : "0fr", opacity: isOpen ? 1 : 0 }}
-                    >
-                      <div className="overflow-hidden">
+                    {/* Only the open row renders its detail; collapsed rows carry none. */}
+                    {isOpen && (
+                      <div className="fade-up">
                         <CandidateDetail {...detailProps(inv)} />
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
@@ -1089,7 +1222,8 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: "var(--ink-dim)" }}>
                         <span>{inv.role_title} — {inv.round_title}</span>
-                        <span>Score: {formatScores(inv.scores) ?? "—"}</span>
+                        <span className="inline-flex gap-1">Score: <ScoreCell invite={inv} onQueued={onQueued} textOnly /></span>
+                        {inv.duration_seconds != null && <span>Duration: {formatDuration(inv.duration_seconds)}</span>}
                         <span>Expires {formatDate(inv.expires_at)}</span>
                       </div>
                     </button>
@@ -1122,6 +1256,15 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
         </>
       )}
     </Card>
+    {reportId != null && (
+      <InterviewReportPanel
+        invite={mergeInvite(invites.find((invite) => invite.id === reportId), details.get(reportId))}
+        entry={details.get(reportId)}
+        onClose={closeReport}
+        onRetry={() => details.retry(reportId)}
+      />
+    )}
+    </>
   );
 }
 
@@ -1421,7 +1564,10 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                 </div>
               )}
               {view === "interviews" && (
-                <InvitesTable invites={invites ?? []} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                // InvitesTable reads ?report= (useSearchParams), which needs a Suspense boundary.
+                <Suspense fallback={null}>
+                  <InvitesTable invites={invites ?? []} columns={dashboard.interview_columns} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                </Suspense>
               )}
               {view === "questions" && (
                 <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.5fr_1fr] lg:items-start">

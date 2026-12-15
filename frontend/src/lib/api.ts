@@ -990,6 +990,20 @@ export interface OrgDashboard {
   invite_counts: Record<string, number>;
   invite_series: OrgInviteWeek[];
   recent_activity: OrgActivityItem[];
+  /** Interviews table columns, in order (apps/enterprise/dashboard.py). */
+  interview_columns?: OrgTableColumn[];
+}
+
+export interface OrgTableColumn {
+  /** An invite field, or a cell the table builds itself (e.g. live_view). */
+  key: string;
+  label: string;
+  sortable: boolean;
+  /** CSS grid track, e.g. "1.4fr" or "90px". */
+  width: string;
+  align?: "right";
+  /** Stage filters the column applies to; any other stage hides it. Absent = every stage. */
+  stages?: OrgCandidateInvite["candidate_status"][];
 }
 
 export interface OrgQuestionUploadResult {
@@ -1021,6 +1035,8 @@ export interface OrgCandidateInvite {
   scoring_error?: string;
   email_delivery?: "pending" | "sent" | "failed" | null;
   end_reason: string | null;
+  // Time from pressing Begin to the end; null until the interview has ended.
+  duration_seconds?: number | null;
   insights?: InterviewInsights | null;
   session: number | null;
   created_at: string;
