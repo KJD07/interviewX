@@ -515,3 +515,22 @@ a, button {
   }
   input.ui-input, textarea.ui-input, select.ui-input { font-size: 1rem; }
 }
+
+/* Dropdowns: the browser's own arrow ignores padding and sits against the
+   right edge, so on rounded pills it lands at the curve. Draw our own chevron,
+   set in from the edge, with room reserved so the text never runs under it.
+   !important because many selects set `background` inline (which would clear
+   the chevron) or force padding with Tailwind's !px-* classes. */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5 6 7.5l3-3' stroke='%236B7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.75rem center !important;
+  background-size: 12px 12px !important;
+  padding-right: 2rem !important;
+}
+select:not([multiple]):not([size]):disabled {
+  opacity: 0.6;
+}
