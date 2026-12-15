@@ -137,6 +137,23 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         return round_obj
 
 
+INVITE_DETAIL_ONLY_FIELDS = ("feedback", "insights")
+
+
+class OrgCandidateInviteListSerializer(OrgCandidateInviteSerializer):
+    """The recruiter's table: one row per invite, without the AI feedback and
+    insights, which the table only shows for an expanded row. Those come from
+    OrgCandidateInviteDetailView, one invite at a time, so the list (fetched
+    again every few seconds while an interview is live or being scored) stays
+    small however many candidates an organization has invited."""
+
+    class Meta(OrgCandidateInviteSerializer.Meta):
+        fields = [f for f in OrgCandidateInviteSerializer.Meta.fields if f not in INVITE_DETAIL_ONLY_FIELDS]
+        read_only_fields = [
+            f for f in OrgCandidateInviteSerializer.Meta.read_only_fields if f not in INVITE_DETAIL_ONLY_FIELDS
+        ]
+
+
 class ProctoringEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProctoringEvent

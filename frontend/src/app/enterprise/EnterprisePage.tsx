@@ -69,70 +69,6 @@ function Card({ title, subtitle, action, children, tour }: {
   );
 }
 
-function formatRelative(iso: string) {
-  const dt = new Date(iso);
-  const seconds = Math.round((Date.now() - dt.getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "yesterday";
-  if (days < 14) return `${days} days ago`;
-  return dt.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-}
-
-function mondayOf(d: Date) {
-  const date = new Date(d);
-  const offset = (date.getDay() + 6) % 7;
-  date.setHours(0, 0, 0, 0);
-  date.setDate(date.getDate() - offset);
-  return date;
-}
-
-function ymd(d: Date) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function seriesFromInvites(invites: OrgCandidateInvite[]): OrgInviteWeek[] {
-  const counts = new Map<string, number>();
-  for (const inv of invites) {
-    const key = ymd(mondayOf(new Date(inv.created_at)));
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const thisMonday = mondayOf(new Date());
-  return Array.from({ length: 12 }, (_, i) => {
-    const week = new Date(thisMonday);
-    week.setDate(thisMonday.getDate() - (11 - i) * 7);
-    const week_start = ymd(week);
-    return { week_start, count: counts.get(week_start) ?? 0 };
-  });
-}
-
-function activityFromInvites(invites: OrgCandidateInvite[]): OrgActivityItem[] {
-  return [...invites]
-    .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at))
-    .slice(0, 8)
-    .map((inv) => {
-      if (inv.candidate_status === "live") {
-        return { text: `${inv.candidate_email} started ${inv.round_title}`, when: formatRelative(inv.created_at), live: true };
-      }
-      if (inv.candidate_status === "finished") {
-        const overall = inv.scores?.overall;
-        const scoreBit = overall !== undefined ? ` — ${overall}/10` : "";
-        return { text: `${inv.candidate_email} finished ${inv.round_title}${scoreBit}`, when: formatRelative(inv.created_at), live: false };
-      }
-      if (inv.candidate_status === "expired") {
-        return { text: `${inv.candidate_email} invite expired`, when: formatRelative(inv.expires_at), live: false };
-      }
-      return { text: `${inv.candidate_email} invited to ${inv.round_title}`, when: formatRelative(inv.created_at), live: false };
-    });
-}
-
 function sparkPoints(values: number[], w: number, h: number) {
   if (values.length === 0) return [];
   const min = 0;
@@ -648,7 +584,15 @@ const SCORE_LABELS: Record<string, string> = {
   problem_solving: "Problem solving",
 };
 
-function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQueued: (id: number) => void }) {
+// Feedback and insights for one expanded row, from organizations.invites.detail().
+type InviteDetailState = Pick<OrgCandidateInvite, "feedback" | "insights"> | "loading" | "failed";
+
+function CandidateDetail({ invite, detail, onRetryDetail, onQueued }: {
+  invite: OrgCandidateInvite;
+  detail?: InviteDetailState;
+  onRetryDetail: () => void;
+  onQueued: (id: number) => void;
+}) {
   const [retryState, setRetryState] = useState<"idle" | "sending" | "failed">("idle");
   const retryAssessment = async () => {
     setRetryState("sending");
@@ -708,6 +652,16 @@ function CandidateDetail({ invite, onQueued }: { invite: OrgCandidateInvite; onQ
             {invite.session_status === "scoring" ? "Assessment in progress. Results will appear here." : invite.candidate_status === "finished"
               ? "No assessment is available for this interview."
               : "The candidate has not submitted the interview."}
+          </p>
+        )}
+
+        {detail === "loading" && (
+          <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Loading the full assessment…</p>
+        )}
+        {detail === "failed" && (
+          <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+            Could not load the full assessment.{" "}
+            <button type="button" className="underline" onClick={onRetryDetail}>Try again</button>
           </p>
         )}
 
@@ -922,6 +876,38 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
     search.setPage(1);
   };
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // Feedback and insights are fetched for a finished row the first time it is
+  // expanded, then kept for the rest of the visit.
+  const [details, setDetails] = useState<Record<number, InviteDetailState>>({});
+  const expandedInvite = expandedId == null ? undefined : invites.find((invite) => invite.id === expandedId);
+  const detailToLoad =
+    expandedInvite?.session_status === "completed" && details[expandedInvite.id] === undefined
+      ? expandedInvite.id
+      : null;
+  useEffect(() => {
+    if (detailToLoad == null) return;
+    const id = detailToLoad;
+    setDetails((current) => ({ ...current, [id]: "loading" }));
+    organizations.invites
+      .detail(id)
+      .then((full) => setDetails((current) => ({ ...current, [id]: { feedback: full.feedback, insights: full.insights } })))
+      .catch(() => setDetails((current) => ({ ...current, [id]: "failed" })));
+  }, [detailToLoad]);
+  const retryDetail = (id: number) =>
+    setDetails((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  const detailProps = (inv: OrgCandidateInvite) => {
+    const detail = details[inv.id];
+    return {
+      invite: typeof detail === "object" ? { ...inv, ...detail } : inv,
+      detail,
+      onRetryDetail: () => retryDetail(inv.id),
+      onQueued,
+    };
+  };
   const columns = liveCameraEnabled
     ? "1.3fr 1.3fr 90px 70px 110px 90px"
     : "1.4fr 1.4fr 100px 80px 90px";
@@ -1078,7 +1064,7 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                       style={{ gridTemplateRows: isOpen ? "1fr" : "0fr", opacity: isOpen ? 1 : 0 }}
                     >
                       <div className="overflow-hidden">
-                        <CandidateDetail invite={inv} onQueued={onQueued} />
+                        <CandidateDetail {...detailProps(inv)} />
                       </div>
                     </div>
                   </div>
@@ -1116,7 +1102,7 @@ function InvitesTable({ invites, liveCameraEnabled, onQueued }: { invites: OrgCa
                         Watch live
                       </Link>
                     )}
-                    {isOpen && <CandidateDetail invite={inv} onQueued={onQueued} />}
+                    {isOpen && <CandidateDetail {...detailProps(inv)} />}
                   </div>
                 );
               })}
@@ -1221,18 +1207,21 @@ function EnterpriseSkeleton({ view }: { view: EnterpriseView }) {
 
 function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView }) {
   const [dashboard, setDashboard] = useState<OrgDashboard | null>(null);
-  const [invites, setInvites] = useState<OrgCandidateInvite[]>([]);
+  // Only the Interviews tab shows invites, so only it fetches them.
+  const [invites, setInvites] = useState<OrgCandidateInvite[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [retryVersion, setRetryVersion] = useState(0);
   const [notMember, setNotMember] = useState(false);
   const [error, setError] = useState("");
 
   const load = () => {
     setLoading(true);
-    Promise.all([organizations.dashboard(), organizations.invites.list()])
+    Promise.all([
+      organizations.dashboard(),
+      view === "interviews" ? organizations.invites.list() : Promise.resolve(null),
+    ])
       .then(([d, inv]) => {
         setDashboard(d);
-        setInvites(inv);
+        if (inv) setInvites(inv);
         trackEvent("enterprise_dashboard_viewed", {
           organization_id: d.organization.id,
         });
@@ -1252,17 +1241,29 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const awaitingAssessment = invites.some((invite) => invite.candidate_status === "live" ||
-    (invite.session_status === "scoring" && !invite.scoring_error));
+  // Rows still changing: live interviews and assessments being scored. Only
+  // these are polled, not the whole table.
+  const pollIds = useMemo(
+    () => (invites ?? [])
+      .filter((invite) => invite.candidate_status === "live" ||
+        (invite.session_status === "scoring" && !invite.scoring_error))
+      .slice(0, 200)
+      .map((invite) => invite.id)
+      .join(","),
+    [invites]
+  );
 
   useEffect(() => {
-    if (view !== "interviews" || !awaitingAssessment) return;
+    if (view !== "interviews" || !pollIds) return;
+    const ids = pollIds.split(",").map(Number);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const latest = await organizations.invites.list(controller.signal);
-        if (!controller.signal.aborted) setInvites(latest);
+        const latest = await organizations.invites.list({ ids, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const byId = new Map(latest.map((invite) => [invite.id, invite]));
+        setInvites((current) => current && current.map((invite) => byId.get(invite.id) ?? invite));
       } catch {
         // Preserve the visible results and retry after a temporary network failure.
       } finally {
@@ -1271,11 +1272,11 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
     }
     timer = setTimeout(poll, 5000);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [view, awaitingAssessment, retryVersion]);
+  }, [view, pollIds]);
 
+  // The row moves to "scoring", which adds it to pollIds and restarts polling.
   function assessmentQueued(id: number) {
-    setRetryVersion((value) => value + 1);
-    setInvites((current) => current.map((invite) => invite.id === id
+    setInvites((current) => current && current.map((invite) => invite.id === id
       ? { ...invite, session_status: "scoring", scoring_error: "" } : invite));
   }
 
@@ -1288,8 +1289,9 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
   const quotaTone = quotaPct >= 90 ? "var(--danger)" : quotaPct >= 70 ? "#B8862F" : "var(--success)";
 
   const counts = dashboard?.invite_counts ?? {};
-  const inviteSeries = dashboard?.invite_series ?? seriesFromInvites(invites);
-  const activityItems = dashboard?.recent_activity ?? activityFromInvites(invites);
+  const inviteSeries = dashboard?.invite_series ?? [];
+  const activityItems = dashboard?.recent_activity ?? [];
+  const invitesSent = Object.values(counts).reduce((sum, n) => sum + n, 0);
   const totalQuestions = useMemo(
     () =>
       dashboard?.question_bank.reduce(
@@ -1411,7 +1413,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                 <div className="space-y-6">
                   <InviteForm dashboard={dashboard} onInvited={load} />
                   <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
-                    {invites.length} round invite(s) sent so far.{" "}
+                    {invitesSent} round invite(s) sent so far.{" "}
                     <Link href="/enterprise/interviews" className="font-semibold underline" style={{ color: "var(--ink)" }}>
                       See statuses, scores and live view →
                     </Link>
@@ -1419,7 +1421,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
                 </div>
               )}
               {view === "interviews" && (
-                <InvitesTable invites={invites} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                <InvitesTable invites={invites ?? []} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
               )}
               {view === "questions" && (
                 <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.5fr_1fr] lg:items-start">

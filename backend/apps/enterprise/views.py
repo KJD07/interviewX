@@ -44,6 +44,7 @@ from .imports import OrgImportError, get_or_create_org_company, import_org_quest
 from .models import Organization, OrgCandidateInvite, OrganizationMember, ProctoringEvent
 from .serializers import (
     OrganizationSerializer,
+    OrgCandidateInviteListSerializer,
     OrgCandidateInviteSerializer,
     OrgRoleSerializer,
     ProctoringEventSerializer,
@@ -51,6 +52,9 @@ from .serializers import (
 
 logger = logging.getLogger(__name__)
 MAX_BULK_INVITES = 2000
+# Most invites the list's ?ids= filter takes in one request (rows a recruiter's
+# page polls while they are live or being scored).
+MAX_POLLED_INVITES = 200
 
 # Clips are short, triggered captures (up to 15s from the flagged moment),
 # not full-session recordings — this cap just guards against a
@@ -87,6 +91,17 @@ def _reserve_candidate_quota(organization_id, emails):
         organization.candidates_used += new_seats
         organization.save(update_fields=["candidates_used"])
     return True
+
+
+def _parse_invite_ids(raw):
+    """The invite list's ?ids= filter: None when absent, False when malformed
+    or too long, else the list of ids."""
+    if raw is None:
+        return None
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts or len(parts) > MAX_POLLED_INVITES or not all(part.isdigit() and len(part) <= 18 for part in parts):
+        return False
+    return [int(part) for part in parts]
 
 
 def _get_membership(user):
@@ -236,7 +251,10 @@ class OrgQuestionUploadView(APIView):
 
 class OrgCandidateInviteListCreateView(APIView):
     """
-    GET /api/enterprise/invites/ — list this org's candidate invites.
+    GET /api/enterprise/invites/ — list this org's candidate invites, without
+    feedback/insights (see OrgCandidateInviteDetailView). ?ids=1,2,3 limits the
+    list to those invites, so a page polling the few rows that are still live
+    or being scored doesn't download the whole table each time.
     POST /api/enterprise/invites/ — create one, body {round, candidate_email, expires_at}.
     """
 
@@ -246,18 +264,27 @@ class OrgCandidateInviteListCreateView(APIView):
         membership = _get_membership(request.user)
         if membership is None:
             return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
-        invites = OrgCandidateInvite.objects.filter(organization=membership.organization).select_related(
+        ids = _parse_invite_ids(request.query_params.get("ids"))
+        if ids is False:
+            return Response(
+                {"ids": f"Give up to {MAX_POLLED_INVITES} comma-separated invite ids."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        org_invites = OrgCandidateInvite.objects.filter(organization=membership.organization)
+        invites = (org_invites if ids is None else org_invites.filter(pk__in=ids)).select_related(
             "round__role", "session"
-        ).defer("session__transcript", "session__question_plan")
+        ).defer(
+            "session__transcript", "session__question_plan", "session__feedback", "session__insights",
+        )
         # A candidate may close the page immediately after submission. Let the
         # recruiter list recover one overdue job per poll if the worker is down.
-        overdue = invites.filter(
+        overdue = org_invites.filter(
             session__status=InterviewSession.Status.SCORING, session__scoring_error="",
             session__scoring_available_at__lte=timezone.now() - WORKER_GRACE,
         ).order_by("session__scoring_available_at", "pk").values_list("session_id", flat=True).first()
         if overdue is not None:
             rescue_stalled_scoring(overdue)
-        return Response(OrgCandidateInviteSerializer(invites, many=True).data)
+        return Response(OrgCandidateInviteListSerializer(invites, many=True).data)
 
     def post(self, request):
         membership = _get_membership(request.user)
@@ -385,6 +412,27 @@ class OrgCandidateInviteBulkCreateView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class OrgCandidateInviteDetailView(APIView):
+    """GET /api/enterprise/invites/<id>/ — one invite with its AI feedback and
+    insights, loaded when the recruiter expands that row."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, invite_id):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        invite = (
+            OrgCandidateInvite.objects.filter(pk=invite_id, organization_id=membership.organization_id)
+            .select_related("round__role", "session")
+            .defer("session__transcript", "session__question_plan")
+            .first()
+        )
+        if invite is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(OrgCandidateInviteSerializer(invite).data)
 
 
 class OrgRetryAssessmentView(APIView):

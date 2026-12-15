@@ -146,6 +146,27 @@ class OrgDashboardActivityTests(TestCase):
         self.assertEqual(res.status_code, 404)
         self.assertNotIn("invite_series", res.json())
 
+    def test_invite_list_ids_filter_and_detail_are_org_scoped(self):
+        first = self._invite("first@acme.test")
+        second = self._invite("second@acme.test")
+        self._invite("third@acme.test")
+        rows = self.client.get(f"/api/enterprise/invites/?ids={first.pk},{second.pk}").json()
+        self.assertEqual({row["id"] for row in rows}, {first.pk, second.pk})
+        for bad in ["", "abc", "1,-2", ",".join(["1"] * 201)]:
+            self.assertEqual(self.client.get("/api/enterprise/invites/", {"ids": bad}).status_code, 400, bad)
+
+        other_org = Organization.objects.create(
+            name="Other", contact_email="o@other.test", candidate_quota=5,
+            contract_ends=timezone.now() + timedelta(days=90),
+        )
+        foreign = OrgCandidateInvite.objects.create(
+            organization=other_org, round=self.round, candidate_email="x@other.test",
+            expires_at=timezone.now() + timedelta(days=3),
+        )
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/?ids={foreign.pk}").json(), [])
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/{foreign.pk}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/{first.pk}/").json()["feedback"], None)
+
     def test_invite_list_reports_stage_and_reason_before_scoring_finishes(self):
         self._invite("pending@acme.test")
         self._invite("expired@acme.test", expires_at=timezone.now() - timedelta(days=1))
@@ -188,7 +209,7 @@ class OrgDashboardActivityTests(TestCase):
                 {"role": "user", "question": 0, "text": "Sorted sets"},
             ],
         )
-        self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         grader.return_value = json.dumps(dict(
             communication=8, technical=9, problem_solving=8,
             questions=[{"question": 0, "score": 8, "covered": "Redis with sorted sets.", "missed": "", "evidence_turns": [1, 3]}],
@@ -199,8 +220,13 @@ class OrgDashboardActivityTests(TestCase):
         # A recruiter assessment counts the unreached question as 0: (8 + 0) / 2.
         self.assertEqual(row["scores"]["overall"], 4.0)
         self.assertEqual(row["scores"]["technical"], 9)
-        self.assertEqual([q["status"] for q in row["insights"]["questions"]], ["answered", "not_reached"])
-        self.assertEqual(row["insights"]["evidence"], ["Redis", "Sorted sets"])
+        # Feedback and insights come only from the one-invite detail endpoint.
+        self.assertNotIn("insights", row)
+        self.assertNotIn("feedback", row)
+        detail = self.client.get(f"/api/enterprise/invites/{invite.pk}/").json()
+        self.assertEqual(detail["feedback"], "Correct store and data structure.")
+        self.assertEqual([q["status"] for q in detail["insights"]["questions"]], ["answered", "not_reached"])
+        self.assertEqual(detail["insights"]["evidence"], ["Redis", "Sorted sets"])
         record = json.loads(grader.call_args.args[0][1]["content"])
         self.assertEqual(record["transcript"][2]["text"], "Which data structure for rankings?")
         self.assertEqual(len(record["question_bank"]), 1)

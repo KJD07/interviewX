@@ -1014,12 +1014,14 @@ export interface OrgCandidateInvite {
   // status rather than `status` above (see OrgCandidateInviteSerializer).
   candidate_status: "pending" | "live" | "finished" | "expired";
   scores: Record<string, number> | null;
-  feedback: string | null;
+  // Only from invites.detail(): the list leaves feedback and insights out so
+  // the table (and its polling) stays small; they load when a row is expanded.
+  feedback?: string | null;
   session_status: "in_progress" | "scoring" | "completed" | "abandoned" | null;
   scoring_error?: string;
   email_delivery?: "pending" | "sent" | "failed" | null;
   end_reason: string | null;
-  insights: InterviewInsights | null;
+  insights?: InterviewInsights | null;
   session: number | null;
   created_at: string;
   expires_at: string;
@@ -1110,7 +1112,16 @@ export const organizations = {
   },
 
   invites: {
-    list: (signal?: AbortSignal) => request<OrgCandidateInvite[]>("/api/enterprise/invites/", { signal }),
+    // `ids` limits the list to those invites (at most 200), for polling the
+    // rows that are still live or being scored.
+    list: ({ ids, signal }: { ids?: number[]; signal?: AbortSignal } = {}) =>
+      request<OrgCandidateInvite[]>(
+        ids ? `/api/enterprise/invites/?ids=${ids.join(",")}` : "/api/enterprise/invites/",
+        { signal }
+      ),
+
+    // One invite with its AI feedback and insights.
+    detail: (id: number) => request<OrgCandidateInvite>(`/api/enterprise/invites/${id}/`),
 
     create: (round: number, candidate_email: string, expires_at: string) =>
       request<OrgCandidateInvite>("/api/enterprise/invites/", {
