@@ -7,7 +7,7 @@
 // rather than "Trusted by". Names are plain text, not logos, to avoid implying
 // an endorsement.
 
-const INTERVIEW_COMPANIES = [
+export const INTERVIEW_COMPANIES = [
   "Google",
   "Microsoft",
   "Amazon",
@@ -25,7 +25,7 @@ const INTERVIEW_COMPANIES = [
   "Infosys",
 ];
 
-const JOB_COMPANIES = [
+export const JOB_COMPANIES = [
   "Swiggy",
   "Razorpay",
   "CRED",

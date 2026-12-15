@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { FiCheck, FiFileText, FiMinus, FiTarget, FiX } from "react-icons/fi";
 import { useAuth } from "@/context/AuthContext";
 import MarketingNav from "@/components/MarketingNav";
 import MarketingFooter from "@/components/MarketingFooter";
-import { ScrollReveal } from "@/components/ScrollReveal";
+import { FaqAccordion } from "@/components/FaqSection";
+import { DepthStage, Layer, TiltCard, useReveals, useRise } from "@/components/landing/kit";
 import {
   PLANS,
   PAID_PLAN_IDS,
@@ -25,6 +26,7 @@ import { subscriptions, ApiError, partnerReferrals, type BillingPeriod } from "@
 import { submitPayUCheckout } from "@/lib/payuCheckout";
 import { useCurrency, formatPrice, applyPartnerDiscountRupees, type DisplayCurrency } from "@/lib/currency";
 import { trackEvent } from "@/lib/posthog";
+import "@/app/landing.css";
 
 // One-line positioning note per tier — display copy only, so it lives here
 // rather than in lib/plans.ts (which mirrors the backend plan table).
@@ -39,9 +41,9 @@ const COHORT_FAQ = {
   q: "Cohort or team discounts?",
   a: (
     <>
-      Yes —{" "}
-      <Link href="/contact" className="underline underline-offset-4 hover:opacity-70">
-        get in touch
+      Yes.{" "}
+      <Link href="/contact" className="font-bold underline decoration-[var(--coral)] decoration-[3px] underline-offset-4">
+        Get in touch
       </Link>{" "}
       for bootcamps, universities, and career-services teams.
     </>
@@ -87,15 +89,18 @@ const FREE_FAQS: { q: string; a: ReactNode }[] = [
   COHORT_FAQ,
 ];
 
-function Check({ dark = false }: { dark?: boolean }) {
+function Checks({ items }: { items: readonly string[] }) {
   return (
-    <span
-      className="mt-[1px] grid h-4 w-4 place-items-center rounded-full text-[9px] font-bold"
-      style={dark ? { background: "var(--lime)", color: "var(--ink)" } : { background: "var(--success-bg)", color: "#2F6B48" }}
-      aria-hidden
-    >
-      ✓
-    </span>
+    <ul className="hm-checks">
+      {items.map((f) => (
+        <li key={f}>
+          <span className="hm-check" aria-hidden="true">
+            <FiCheck size={13} />
+          </span>
+          {f}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -105,45 +110,25 @@ function BillingToggle({ value, onChange }: { value: BillingPeriod; onChange: (b
     { id: "yearly", label: "Yearly" },
   ];
   return (
-    <div
-      role="radiogroup"
-      aria-label="Billing period"
-      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-mid)] bg-[var(--surface)] p-1"
-    >
-      {options.map((o) => {
-        const active = value === o.id;
-        return (
-          <button
-            key={o.id}
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(o.id)}
-            className={`relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors ${
-              active ? "text-[var(--page)]" : "text-[var(--ink-dim)] hover:text-[var(--ink)]"
-            }`}
-          >
-            {active && (
-              <motion.span
-                layoutId="billing-pill"
-                className="absolute inset-0 rounded-full bg-[var(--ink)]"
-                transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              />
-            )}
-            <span className="relative flex items-center gap-2">
-              {o.label}
-              {o.id === "yearly" && (
-                <span
-                  className="rounded-[5px] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em]"
-                  style={{ background: "var(--lime)", color: "var(--ink)" }}
-                >
-                  {YEARLY_MONTHS_FREE} months free
-                </span>
-              )}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <fieldset className="hm-seg">
+      <legend className="visually-hidden">Billing period</legend>
+      {options.map((o) => (
+        <span key={o.id}>
+          <input
+            type="radio"
+            name="hm-billing"
+            id={`hm-billing-${o.id}`}
+            value={o.id}
+            checked={value === o.id}
+            onChange={() => onChange(o.id)}
+          />
+          <label htmlFor={`hm-billing-${o.id}`}>
+            {o.label}
+            {o.id === "yearly" && <span className="hm-seg-badge">{YEARLY_MONTHS_FREE} months free</span>}
+          </label>
+        </span>
+      ))}
+    </fieldset>
   );
 }
 
@@ -163,19 +148,15 @@ function CouponEntry({
   const [open, setOpen] = useState(false);
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-[13px] text-[var(--ink-dim)] underline underline-offset-4 hover:text-[var(--ink)]"
-      >
+      <button type="button" onClick={() => setOpen(true)} className="hm-linkbtn">
         Have a partner or coupon code?
       </button>
     );
   }
   return (
-    <div className="w-full max-w-[420px]">
+    <div>
       <form
-        className="flex gap-2"
+        className="hm-coupon"
         onSubmit={(e) => {
           e.preventDefault();
           onApply();
@@ -186,19 +167,23 @@ function CouponEntry({
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           placeholder="Coupon code"
           aria-label="Coupon code"
-          className="ui-input min-w-0 flex-1 font-mono"
+          className="hm-input"
           autoFocus
         />
-        <button type="submit" className="btn btn-secondary">
+        <button type="submit" className="hm-btn hm-btn-s hm-btn-paper">
           Apply
         </button>
         {code && (
-          <button type="button" onClick={onClear} className="btn btn-ghost" aria-label="Remove coupon">
-            ✕
+          <button type="button" onClick={onClear} className="hm-icon-btn" aria-label="Remove coupon">
+            <FiX size={18} aria-hidden="true" />
           </button>
         )}
       </form>
-      {message && <p className="mt-2 text-xs text-[var(--ink-dim)]">{message}</p>}
+      {message && (
+        <p className="hm-coupon-msg" role="status">
+          {message}
+        </p>
+      )}
     </div>
   );
 }
@@ -233,172 +218,149 @@ function FreePlatformTiers({
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="hm-toolbar">
         <BillingToggle value={billing} onChange={setBilling} />
-        {currency === "USD" && (
-          <p className="text-xs text-[var(--ink-faint)]">
-            Prices in USD for reference — checkout is billed in INR.
-          </p>
-        )}
+        {currency === "USD" && <p className="hm-board-note">Prices in USD for reference. Checkout is billed in INR.</p>}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-stretch">
-        <ScrollReveal>
-          <div className="card-hover flex h-full flex-col rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-7">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-faint)]">Free</span>
-              <span className="text-xs text-[var(--ink-faint)]">Everything you need to job hunt</span>
+      <div className="hm-plans">
+        <div data-reveal="" style={{ "--i": 0 } as CSSProperties}>
+          <TiltCard className="hm-plan" max={4}>
+            <div className="hm-plan-head">
+              <span className="hm-plan-name">Free</span>
+              <span className="hm-plan-note">Jobs, tracker, practice, interviews</span>
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-[52px] font-bold leading-none tracking-[-0.04em] text-[var(--ink)]">
-                {formatPrice(0, currency)}
-              </span>
-              <span className="text-sm text-[var(--ink-faint)]">/ forever</span>
+            <div className="hm-plan-price">
+              <span className="hm-plan-n num">{formatPrice(0, currency)}</span>
+              <span>forever</span>
             </div>
-            <div className="mb-6 mt-2 h-[18px] text-xs text-[var(--ink-faint)]">No card needed.</div>
-            <div className="mb-6 h-px bg-[var(--border)]" />
-            <ul className="mb-8 flex-1 space-y-3">
-              {FREE_PLATFORM_FEATURES.map((f) => (
-                <li key={f} className="grid grid-cols-[16px_1fr] gap-2.5 text-sm leading-[1.4] text-[var(--ink-dim)]">
-                  <Check />
-                  {f}
-                </li>
-              ))}
-            </ul>
-            <button
-              onClick={onStart}
-              className="mt-auto w-full rounded-full border border-[var(--border-mid)] py-3.5 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--page)]"
-            >
+            <p className="hm-plan-sub">No card needed.</p>
+            <Checks items={FREE_PLATFORM_FEATURES} />
+            <button type="button" onClick={onStart} className="hm-btn hm-btn-paper">
               {user ? "Go to dashboard" : "Start free"}
             </button>
-          </div>
-        </ScrollReveal>
+          </TiltCard>
+        </div>
 
-        <ScrollReveal delay={0.08}>
-          <div
-            className="card-hover relative flex h-full flex-col overflow-hidden rounded-[20px] p-7 shadow-[0_26px_54px_-26px_rgba(12,12,11,0.55)]"
-            style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-          >
-            <div
-              className="el-float pointer-events-none absolute -bottom-[90px] -right-[70px] h-[220px] w-[220px] rounded-full opacity-[0.14]"
-              style={{ background: "var(--lime)" }}
-            />
-            <div className="relative mb-5 flex items-center justify-between gap-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--lime)]">
-                {ATS_UNLIMITED_LABEL}
-              </span>
-              <span className="rounded-[5px] bg-[var(--lime)] px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--ink)]">
-                Applying everywhere
-              </span>
+        <div data-reveal="" style={{ "--i": 1 } as CSSProperties}>
+          <TiltCard className="hm-plan hm-plan-night" max={4}>
+            <span className="hm-plan-badge">Applying everywhere</span>
+            <div className="hm-plan-head">
+              <span className="hm-plan-name">{ATS_UNLIMITED_LABEL}</span>
+              <span className="hm-plan-note">No daily caps</span>
             </div>
-            <div className="relative flex items-baseline gap-2">
+            <div className="hm-plan-price">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
                   key={`${billing}-${price}`}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2 }}
-                  className="font-display text-[52px] font-bold leading-none tracking-[-0.04em]"
+                  initial={{ opacity: 0, y: 12, rotateX: -60 }}
+                  animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                  exit={{ opacity: 0, y: -12, rotateX: 60 }}
+                  transition={{ duration: 0.25 }}
+                  className="hm-plan-n num"
                 >
                   {formatPrice(price, currency)}
                 </motion.span>
               </AnimatePresence>
-              <span className="text-sm text-[#d0ded4]">/ {yearly ? "year" : "month"}</span>
-              {discount > 0 && (
-                <span className="text-sm text-[#7E7D74] line-through">{formatPrice(list, currency)}</span>
-              )}
+              <span>a {yearly ? "year" : "month"}</span>
+              {discount > 0 && <span className="hm-plan-was">{formatPrice(list, currency)}</span>}
             </div>
-            <div className="relative mb-6 mt-2 h-[18px] text-xs text-[#d0ded4]">
+            <p className="hm-plan-sub">
               {yearly ? (
                 <>
-                  {formatPrice(Math.round(price / 12), currency)}/month, billed once ·{" "}
-                  <span className="line-through">{formatPrice(fullYear, currency)}</span>{" "}
-                  <span className="text-[var(--lime)]">{YEARLY_MONTHS_FREE} months free</span>
+                  {formatPrice(Math.round(price / 12), currency)} a month, billed once.{" "}
+                  <span className="hm-plan-was">{formatPrice(fullYear, currency)}</span>{" "}
+                  <strong>{YEARLY_MONTHS_FREE} months free</strong>
                 </>
               ) : (
                 <>
-                  Or {formatPrice(ATS_UNLIMITED_YEARLY_RUPEES, currency)}/year —{" "}
-                  <button type="button" onClick={() => setBilling("yearly")} className="text-[var(--lime)] underline underline-offset-2">
+                  Or {formatPrice(ATS_UNLIMITED_YEARLY_RUPEES, currency)} a year,{" "}
+                  <button type="button" onClick={() => setBilling("yearly")} className="hm-linkbtn">
                     {YEARLY_MONTHS_FREE} months free
                   </button>
                 </>
               )}
-            </div>
-            <div className="relative mb-6 h-px bg-white/10" />
-            <ul className="relative mb-8 flex-1 space-y-3">
-              {ATS_UNLIMITED_FEATURES.map((f) => (
-                <li key={f} className="grid grid-cols-[16px_1fr] gap-2.5 text-sm leading-[1.4] text-[#D6D4CC]">
-                  <Check dark />
-                  {f}
-                </li>
-              ))}
-            </ul>
-            <button
-              onClick={onBuy}
-              disabled={loading || isCurrent}
-              className="relative mt-auto w-full rounded-full bg-[var(--lime)] py-3.5 text-sm font-bold text-[var(--ink)] transition-[filter] hover:brightness-95 disabled:opacity-60"
-            >
+            </p>
+            <Checks items={ATS_UNLIMITED_FEATURES} />
+            <button type="button" onClick={onBuy} disabled={loading || isCurrent} aria-busy={loading} className="hm-btn">
               {isCurrent
                 ? "Active on your account"
                 : loading
                 ? "Redirecting to PayU…"
-                : `Get ${ATS_UNLIMITED_LABEL} ${yearly ? "yearly" : "monthly"} →`}
+                : `Get ${ATS_UNLIMITED_LABEL} ${yearly ? "yearly" : "monthly"}`}
             </button>
-          </div>
-        </ScrollReveal>
+          </TiltCard>
+        </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
+      <div className="hm-fine">
         {coupon}
-        <p className="text-xs text-[var(--ink-faint)]">Secure checkout by PayU · UPI, cards &amp; netbanking</p>
+        <p>Secure checkout by PayU: UPI, cards and netbanking.</p>
       </div>
     </>
   );
 }
 
-const COMPARE_ROWS: { label: string; free: ReactNode; paid: ReactNode }[] = [
-  { label: "ATS resume check", free: `${ATS_FREE_DAILY_LIMIT} jobs / day`, paid: "Unlimited" },
-  { label: "Match this JD (tailored resume PDF)", free: `${TAILOR_FREE_DAILY_LIMIT} jobs / day`, paid: "Unlimited" },
-  { label: "Re-run on a job already used today", free: "✓", paid: "✓" },
-  { label: "AI mock interviews", free: `${PLANS.max.monthlyLimit} / month`, paid: `${PLANS.max.monthlyLimit} / month` },
-  { label: "Live jobs, ranked for your profile", free: "✓", paid: "✓" },
-  { label: "Application tracker & apply kit", free: "✓", paid: "✓" },
-  { label: "Typed role practice", free: "✓", paid: "✓" },
-  { label: "AI insights & topic scoring", free: "✓", paid: "✓" },
+const COMPARE_ROWS: { label: string; free: string; paid: string }[] = [
+  { label: "ATS resume check", free: `${ATS_FREE_DAILY_LIMIT} jobs a day`, paid: "Unlimited" },
+  { label: "Match this JD (tailored resume PDF)", free: `${TAILOR_FREE_DAILY_LIMIT} jobs a day`, paid: "Unlimited" },
+  { label: "Re-run on a job already used today", free: "yes", paid: "yes" },
+  { label: "AI mock interviews", free: `${PLANS.max.monthlyLimit} a month`, paid: `${PLANS.max.monthlyLimit} a month` },
+  { label: "Live jobs, ranked for your profile", free: "yes", paid: "yes" },
+  { label: "Application tracker & apply kit", free: "yes", paid: "yes" },
+  { label: "Typed role practice", free: "yes", paid: "yes" },
+  { label: "AI insights & topic scoring", free: "yes", paid: "yes" },
 ];
+
+function Cell({ v }: { v: ReactNode }) {
+  if (v === "yes")
+    return (
+      <span className="hm-yes">
+        <FiCheck size={14} aria-hidden="true" />
+        <span className="visually-hidden">Included</span>
+      </span>
+    );
+  if (v === "no")
+    return (
+      <span className="hm-no">
+        <FiMinus size={16} aria-hidden="true" />
+        <span className="visually-hidden">Not included</span>
+      </span>
+    );
+  if (v === "Unlimited") return <span className="hm-pill">Unlimited</span>;
+  return <>{v}</>;
+}
 
 function FreeCompare() {
   return (
-    <div className="mt-[88px]">
-      <div className="mb-[26px]">
-        <div className="font-label mb-3">Compare</div>
-        <h2 className="font-display text-[30px] font-bold leading-[1.04] tracking-[-0.032em] text-[var(--ink)] sm:text-[38px]">
-          The same portal. <em className="font-accent">No</em> daily caps.
-        </h2>
-      </div>
-      <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-        <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-4 border-b border-[var(--border)] bg-[var(--surface-alt)] px-[22px] py-3.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">
-          <div>Feature</div>
-          <div>Free</div>
-          <div>{ATS_UNLIMITED_LABEL}</div>
+    <section className="hm-section" aria-labelledby="hm-compare-h">
+      <div className="container">
+        <div className="hm-head-split" data-reveal="">
+          <h2 id="hm-compare-h">The same portal, without the daily caps</h2>
+          <p className="lead">Everything else is the same on both. {ATS_UNLIMITED_LABEL} only lifts the two resume limits.</p>
         </div>
-        {COMPARE_ROWS.map((row, i) => (
-          <div
-            key={row.label}
-            className={`grid grid-cols-[1.4fr_1fr_1fr] gap-4 px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)] ${
-              i < COMPARE_ROWS.length - 1 ? "border-b border-[var(--border)]" : ""
-            }`}
-          >
-            <div className="text-[var(--ink)]">{row.label}</div>
-            <div className="text-[var(--ink-dim)]">{row.free}</div>
-            <div className={row.paid === "Unlimited" ? "font-semibold text-[var(--olive)]" : "text-[var(--ink-dim)]"}>
-              {row.paid}
-            </div>
-          </div>
-        ))}
+        <div className="hm-table-wrap" data-reveal="">
+          <table className="hm-table">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Free</th>
+                <th scope="col">{ATS_UNLIMITED_LABEL}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARE_ROWS.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  <td><Cell v={row.free} /></td>
+                  <td><Cell v={row.paid} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -421,230 +383,151 @@ function LegacyTiers({
   onStart: () => void;
 }) {
   const discountedPrice = (rupees: number) => applyPartnerDiscountRupees(rupees, couponDiscount);
+  const yesNo = (b: boolean) => (b ? "yes" : "no");
+  const priority = (id: PlanId) => yesNo(PLANS[id].features.includes("Priority support"));
+  const rows: { label: string; cells: ReactNode[] }[] = [
+    { label: "Mock interviews a month", cells: [PLANS.free.monthlyLimit, ...PAID_PLAN_IDS.map((id) => PLANS[id].monthlyLimit ?? "Unlimited")] },
+    { label: "Companies, roles & rounds", cells: ["Limited", ...PAID_PLAN_IDS.map(() => "All")] },
+    { label: "Full dashboard & history", cells: [yesNo(PLANS.free.hasInsights), ...PAID_PLAN_IDS.map((id) => yesNo(PLANS[id].hasInsights))] },
+    { label: "AI insights & topic scoring", cells: [yesNo(PLANS.free.hasInsights), ...PAID_PLAN_IDS.map((id) => yesNo(PLANS[id].hasInsights))] },
+    { label: "Priority support", cells: [priority("free"), ...PAID_PLAN_IDS.map(priority)] },
+  ];
+
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-stretch">
-        <ScrollReveal>
-          <div className="card-hover flex h-full flex-col rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-6">
-            <div className="mb-4 flex items-baseline justify-between gap-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-faint)]">
-                {PLANS.free.label}
-              </span>
-              <span className="text-xs text-[var(--ink-faint)]">{PLAN_NOTES.free}</span>
+      <div className="hm-plans" data-count="4">
+        <div data-reveal="">
+          <TiltCard className="hm-plan" max={4}>
+            <div className="hm-plan-head">
+              <span className="hm-plan-name">{PLANS.free.label}</span>
+              <span className="hm-plan-note">{PLAN_NOTES.free}</span>
             </div>
-            <div className="font-display text-[42px] font-bold leading-none tracking-[-0.04em] text-[var(--ink)]">
-              {formatPrice(0, currency)}
+            <div className="hm-plan-price">
+              <span className="hm-plan-n num">{formatPrice(0, currency)}</span>
+              <span>a month</span>
             </div>
-            <div className="mb-[22px] mt-1 text-xs text-[var(--ink-faint)]">/ month</div>
-            <ul className="mb-[26px] flex-1 space-y-2.5">
-              {PLANS.free.features.map((f) => (
-                <li key={f} className="grid grid-cols-[16px_1fr] gap-2 text-sm leading-[1.4] text-[var(--ink-dim)]">
-                  <span className="text-[var(--olive)]">✓</span>
-                  {f}
-                </li>
-              ))}
-            </ul>
-            <button
-              onClick={onStart}
-              disabled={loadingPlan !== null}
-              className="mt-auto w-full rounded-full border border-[var(--border-mid)] py-3.5 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--page)] disabled:opacity-50"
-            >
+            <Checks items={PLANS.free.features} />
+            <button type="button" onClick={onStart} disabled={loadingPlan !== null} className="hm-btn hm-btn-paper">
               {user ? "Go to dashboard" : "Start free"}
             </button>
-          </div>
-        </ScrollReveal>
+          </TiltCard>
+        </div>
 
         {PAID_PLAN_IDS.map((planId, i) => {
           const plan = PLANS[planId];
           const isBestValue = planId === "premium";
           const isCurrent = user && currentPlan === planId;
           return (
-            <ScrollReveal key={planId} delay={(i + 1) * 0.08}>
-              <div
-                className={`card-hover relative flex h-full flex-col rounded-[20px] p-6 ${
-                  isBestValue
-                    ? "bg-[var(--ink)] text-[var(--page)] shadow-[0_26px_54px_-26px_rgba(12,12,11,0.55)]"
-                    : "border border-[var(--border)] bg-[var(--surface)]"
-                }`}
-              >
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <span
-                    className={`font-mono text-[10px] uppercase tracking-[0.16em] ${
-                      isBestValue ? "text-[var(--lime)]" : "text-[var(--ink-faint)]"
-                    }`}
-                  >
-                    {plan.label}
-                  </span>
-                  {isBestValue ? (
-                    <span className="rounded-[5px] bg-[var(--lime)] px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--ink)]">
-                      Best value
-                    </span>
-                  ) : (
-                    <span className="text-xs text-[var(--ink-faint)]">{PLAN_NOTES[planId]}</span>
-                  )}
+            <div key={planId} data-reveal="" style={{ "--i": i + 1 } as CSSProperties}>
+              <TiltCard className={`hm-plan ${isBestValue ? "hm-plan-night" : ""}`} max={4}>
+                {isBestValue && <span className="hm-plan-badge">Best value</span>}
+                <div className="hm-plan-head">
+                  <span className="hm-plan-name">{plan.label}</span>
+                  {!isBestValue && <span className="hm-plan-note">{PLAN_NOTES[planId]}</span>}
                 </div>
-                <div className="font-display text-[42px] font-bold leading-none tracking-[-0.04em]">
-                  {formatPrice(discountedPrice(plan.priceRupees), currency)}
+                <div className="hm-plan-price">
+                  <span className="hm-plan-n num">{formatPrice(discountedPrice(plan.priceRupees), currency)}</span>
+                  <span>a month</span>
+                  {couponDiscount > 0 && <span className="hm-plan-was">{formatPrice(plan.priceRupees, currency)}</span>}
                 </div>
-                {couponDiscount > 0 && (
-                  <div className="text-xs text-[var(--ink-faint)] line-through">
-                    {formatPrice(plan.priceRupees, currency)}
-                  </div>
-                )}
-                <div className="mb-[22px] mt-1 text-xs text-[var(--ink-faint)]">/ month</div>
-                <ul className="mb-[26px] flex-1 space-y-2.5">
-                  {plan.features.map((f) => (
-                    <li
-                      key={f}
-                      className={`grid grid-cols-[16px_1fr] gap-2 text-sm leading-[1.4] ${
-                        isBestValue ? "text-[#D6D4CC]" : "text-[var(--ink-dim)]"
-                      }`}
-                    >
-                      <span className={isBestValue ? "text-[var(--lime)]" : "text-[var(--olive)]"}>✓</span>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
+                <Checks items={plan.features} />
                 <button
+                  type="button"
                   onClick={() => handleUpgrade(planId)}
                   disabled={loadingPlan !== null || isCurrent}
-                  className={`mt-auto w-full rounded-full py-3.5 text-sm font-semibold transition-colors disabled:opacity-50 ${
-                    isBestValue
-                      ? "bg-[var(--lime)] font-bold text-[var(--ink)] hover:brightness-95"
-                      : "border border-[var(--border-mid)] text-[var(--ink)] hover:border-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--page)]"
-                  }`}
+                  aria-busy={loadingPlan === planId}
+                  className={`hm-btn ${isBestValue ? "" : "hm-btn-paper"}`}
                 >
-                  {isCurrent
-                    ? "Current plan"
-                    : loadingPlan === planId
-                    ? "Redirecting to PayU…"
-                    : `Choose ${plan.label}`}
+                  {isCurrent ? "Current plan" : loadingPlan === planId ? "Redirecting to PayU…" : `Choose ${plan.label}`}
                 </button>
-              </div>
-            </ScrollReveal>
+              </TiltCard>
+            </div>
           );
         })}
       </div>
 
-      <div className="mt-[88px]">
-        <div className="mb-[26px] flex flex-wrap items-end justify-between gap-6">
-          <div>
-            <div className="font-label mb-3">Compare</div>
-            <h2 className="font-display text-[30px] font-bold leading-[1.04] tracking-[-0.032em] text-[var(--ink)] sm:text-[38px]">
-              Everything in every plan.
-            </h2>
-          </div>
+      <section className="hm-section" aria-labelledby="hm-compare-h">
+        <div className="hm-head-split" data-reveal="">
+          <h2 id="hm-compare-h">Everything in every plan</h2>
           {user && (
-            <span className="text-[13px] text-[var(--ink-faint)]">
-              Currently on <strong className="text-[var(--ink)]">{PLANS[currentPlan].label}</strong>
-            </span>
+            <p className="lead">
+              Currently on <strong>{PLANS[currentPlan].label}</strong>
+            </p>
           )}
         </div>
-        <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-          <div className="min-w-[640px]">
-            <div className="grid grid-cols-5 gap-4 border-b border-[var(--border)] bg-[var(--surface-alt)] px-[22px] py-3.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">
-              <div className="col-span-1">Feature</div>
-              <div>Free</div>
-              <div>Pro</div>
-              <div>Premium</div>
-              <div>Max</div>
-            </div>
-            <div className="grid grid-cols-5 gap-4 border-b border-[var(--border)] px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)]">
-              <div className="col-span-1">Mock interviews / month</div>
-              <div>{PLANS.free.monthlyLimit}</div>
-              {PAID_PLAN_IDS.map((id) => (
-                <div key={id}>{PLANS[id].monthlyLimit ?? "Unlimited"}</div>
+        <div className="hm-table-wrap" data-reveal="">
+          <table className="hm-table hm-table-wide">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Free</th>
+                {PAID_PLAN_IDS.map((id) => (
+                  <th key={id} scope="col">{PLANS[id].label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  {row.cells.map((c, i) => (
+                    <td key={i}><Cell v={c} /></td>
+                  ))}
+                </tr>
               ))}
-            </div>
-            <div className="grid grid-cols-5 gap-4 border-b border-[var(--border)] px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)]">
-              <div className="col-span-1">Companies, roles &amp; rounds</div>
-              <div className="text-[var(--ink-dim)]">Limited</div>
-              {PAID_PLAN_IDS.map((id) => (
-                <div key={id}>All</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-5 gap-4 border-b border-[var(--border)] px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)]">
-              <div className="col-span-1">Full dashboard &amp; history</div>
-              <div className="text-[var(--ink-faint)]">{PLANS.free.hasInsights ? "✓" : "—"}</div>
-              {PAID_PLAN_IDS.map((id) => (
-                <div key={id}>{PLANS[id].hasInsights ? "✓" : "—"}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-5 gap-4 border-b border-[var(--border)] px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)]">
-              <div className="col-span-1">AI insights &amp; topic scoring</div>
-              <div className="text-[var(--ink-faint)]">{PLANS.free.hasInsights ? "✓" : "—"}</div>
-              {PAID_PLAN_IDS.map((id) => (
-                <div key={id}>{PLANS[id].hasInsights ? "✓" : "—"}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-5 gap-4 px-[22px] py-[15px] text-sm transition-colors hover:bg-[var(--surface-alt)]">
-              <div className="col-span-1">Priority support</div>
-              <div className="text-[var(--ink-faint)]">
-                {PLANS.free.features.includes("Priority support") ? "✓" : "—"}
-              </div>
-              {PAID_PLAN_IDS.map((id) => (
-                <div key={id} className={PLANS[id].features.includes("Priority support") ? undefined : "text-[var(--ink-faint)]"}>
-                  {PLANS[id].features.includes("Priority support") ? "✓" : "—"}
-                </div>
-              ))}
-            </div>
-          </div>
+            </tbody>
+          </table>
         </div>
-      </div>
+      </section>
     </>
   );
 }
 
-function FaqItem({ q, a, defaultOpen = false }: { q: string; a: ReactNode; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
+function HeroScene({ target, currency }: { target: React.RefObject<HTMLElement | null>; currency: DisplayCurrency }) {
   return (
-    <div className="border-b border-[var(--border-mid)]">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-5 px-0.5 py-[19px] text-left text-base font-semibold text-[var(--ink)] transition-colors hover:text-[var(--olive)]"
-      >
-        {q}
-        <motion.span
-          animate={{ rotate: open ? 45 : 0 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="flex-shrink-0 font-mono text-base leading-none text-[var(--ink-faint)]"
-        >
-          +
-        </motion.span>
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: "auto" }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden"
-          >
-            {/* Fade/slide lives on the inner element, not the clipping one:
-                animating height and opacity together made the answer read as
-                half-present for the whole open, which is what felt janky. */}
-            <motion.p
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1], delay: 0.06 } }}
-              exit={{ opacity: 0, y: -6, transition: { duration: 0.14, ease: "easeIn" } }}
-              className="mt-3 text-sm leading-relaxed text-[var(--ink-dim)]"
-            >
-              {a}
-            </motion.p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <DepthStage target={target} alt="The Free and ATS Unlimited plans side by side">
+      <Layer z={-160} delay={0.35} className="hm-l-tracker">
+        <div className="hm-card hm-card-sky">
+          <p className="hm-card-k">ATS checks today</p>
+          <p className="hm-card-v">3 of {ATS_FREE_DAILY_LIMIT} free checks used</p>
+          <span className="hm-bar" aria-hidden="true">
+            <i style={{ "--v": 3 / ATS_FREE_DAILY_LIMIT } as CSSProperties} />
+          </span>
+        </div>
+      </Layer>
+      <Layer z={0} delay={0.1} className="hm-l-board">
+        <div className="hm-board">
+          <div className="hm-board-head">
+            <p className="hm-board-title">Free</p>
+            <p className="hm-board-sort">No card needed</p>
+          </div>
+          <p className="hm-board-big num">{formatPrice(0, currency)}</p>
+          <Checks items={FREE_PLATFORM_FEATURES.slice(0, 4)} />
+        </div>
+      </Layer>
+      <Layer z={130} delay={0.55} className="hm-l-ats">
+        <div className="hm-card hm-card-coral hm-ats-card">
+          <FiFileText size={28} aria-hidden="true" />
+          <div>
+            <p className="hm-card-k">{ATS_UNLIMITED_LABEL}</p>
+            <p className="hm-card-v">{formatPrice(PLANS.pro.priceRupees, currency)} a month</p>
+          </div>
+        </div>
+      </Layer>
+      <Layer z={190} delay={0.75} className="hm-l-voice">
+        <div className="hm-card hm-card-sun hm-voice-card">
+          <FiTarget size={20} aria-hidden="true" />
+          <span>Match this JD, {TAILOR_FREE_DAILY_LIMIT} a day</span>
+        </div>
+      </Layer>
+      <Layer z={240} delay={0.95} className="hm-l-offer">
+        <div className="hm-sticker">
+          <FiCheck size={18} aria-hidden="true" /> {YEARLY_MONTHS_FREE} months free yearly
+        </div>
+      </Layer>
+    </DepthStage>
   );
 }
-
-const FREE_STATS = [
-  { label: "Price for candidates", value: "₹0 — no card needed" },
-  { label: "ATS resume check", value: `${ATS_FREE_DAILY_LIMIT} jobs free / day` },
-  { label: "Match this JD", value: `${TAILOR_FREE_DAILY_LIMIT} jobs free / day` },
-  { label: ATS_UNLIMITED_LABEL, value: `₹${PLANS.pro.priceRupees}/mo · ₹${ATS_UNLIMITED_YEARLY_RUPEES.toLocaleString("en-IN")}/yr` },
-];
 
 export default function Pricing() {
   const { user } = useAuth();
@@ -658,6 +541,10 @@ export default function Pricing() {
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
   const currency = useCurrency();
+  const root = useRef<HTMLDivElement>(null);
+  const hero = useRef<HTMLElement>(null);
+  const rise = useRise();
+  useReveals(root);
 
   const currentPlan = (user?.subscription_plan as PlanId) || "free";
   const platformFree = isPlatformFree(user);
@@ -727,202 +614,150 @@ export default function Pricing() {
     />
   );
 
+  const faqs = (platformFree ? FREE_FAQS : FAQS).map((f) => ({ question: f.q, answer: f.a }));
+
   return (
-    <div className="relative min-h-screen bg-[var(--page)]">
+    <div className="hm" ref={root}>
       <MarketingNav />
 
-      <section className="mx-auto max-w-[1180px] px-6 pt-32 text-center sm:px-8 sm:pt-36">
-        <motion.span
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-6 inline-flex items-center gap-2.5 rounded-full border border-[var(--border-mid)] bg-[var(--surface)] py-[7px] pl-[11px] pr-3.5"
-        >
-          <span className="el-pulse h-[7px] w-[7px] rounded-full bg-[var(--success)]" />
-          <span className="font-mono text-[11px] tracking-[0.06em] text-[var(--ink-dim)]">
-            {platformFree ? "PRICING · FREE FOR CANDIDATES · ONE PAID ADD-ON" : "PRICING"}
-          </span>
-        </motion.span>
-        <motion.h1
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1 }}
-          className="font-display mx-auto max-w-[980px] text-[42px] font-bold leading-[0.95] tracking-[-0.035em] text-[var(--ink)] sm:text-[58px] lg:text-[68px]"
-        >
-          {platformFree ? (
-            <>
-              Start free. <em className="font-accent">Apply at your pace.</em>
-            </>
-          ) : (
-            <>
-              Simple, <em className="font-accent">transparent</em> pricing.
-            </>
-          )}
-        </motion.h1>
-        <motion.p
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="mx-auto mt-[22px] max-w-[600px] text-[17px] leading-[1.55] text-[var(--ink-dim)]"
-        >
-          {platformFree ? (
-            <>
-              Live jobs, the tracker, practice and AI mock interviews are free for every candidate.
-              {" "}{ATS_UNLIMITED_LABEL} removes the daily limit on ATS checks and Match this JD.
-            </>
-          ) : (
-            <>
-              Start free with {PLANS.free.monthlyLimit} interviews a month. Upgrade any time for more
-              sessions, full history and topic-level insight.
-            </>
-          )}
-        </motion.p>
-
-        {platformFree && (
-          <div className="mt-9 grid grid-cols-1 border-y border-[var(--border-mid)] sm:grid-cols-2 lg:grid-cols-4">
-            {FREE_STATS.map((item, i) => (
-              <div
-                key={item.label}
-                className={`px-6 py-[22px] lg:first:pl-0 lg:last:pr-0 ${
-                  i > 0 ? "border-t border-[var(--border-mid)] sm:border-t-0 lg:border-l" : ""
-                } ${i > 1 ? "sm:border-t lg:border-t-0" : ""} ${i % 2 === 1 ? "sm:border-l" : ""}`}
-              >
-                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-faint)]">
-                  {item.label}
-                </div>
-                <div className="font-display mt-2 text-[19px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-                  {item.value}
-                </div>
+      <main id="main">
+        <section className="hm-hero hm-hero-short" ref={hero} aria-labelledby="hm-hero-h">
+          <div className="hm-hero-panel">
+            <div className="container hm-hero-grid">
+              <div className="hm-hero-text">
+                <h1 id="hm-hero-h">
+                  {platformFree ? (
+                    <>
+                      <motion.span className="hm-line" {...rise(0)}>Start free.</motion.span>
+                      <motion.span className="hm-line hm-line-2" {...rise(0.12)}>Apply at your pace.</motion.span>
+                    </>
+                  ) : (
+                    <>
+                      <motion.span className="hm-line" {...rise(0)}>Simple pricing,</motion.span>
+                      <motion.span className="hm-line hm-line-2" {...rise(0.12)}>out in the open.</motion.span>
+                    </>
+                  )}
+                </h1>
+                <motion.p className="lead" {...rise(0.24)}>
+                  {platformFree ? (
+                    <>
+                      Live jobs, the tracker, practice and AI mock interviews are free for every candidate.{" "}
+                      {ATS_UNLIMITED_LABEL} removes the daily limit on ATS checks and Match this JD.
+                    </>
+                  ) : (
+                    <>
+                      Start free with {PLANS.free.monthlyLimit} interviews a month. Upgrade any time for more sessions,
+                      full history and topic-level insight.
+                    </>
+                  )}
+                </motion.p>
+                <motion.div className="hm-actions" {...rise(0.36)}>
+                  <button type="button" onClick={start} className="hm-btn">
+                    {user ? "Go to dashboard" : "Start free"}
+                  </button>
+                  <a href="#plans" className="hm-btn hm-btn-quiet">See the plans</a>
+                </motion.div>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="mx-auto max-w-[1180px] px-6 pb-16 pt-12 sm:px-8">
-        {error && (
-          <p className="mb-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm" style={{ color: "var(--danger)" }}>
-            {error}
-          </p>
-        )}
-
-        {platformFree ? (
-          <>
-            <FreePlatformTiers
-              user={!!user}
-              loading={loadingPlan !== null}
-              isCurrent={!!user?.ats_unlimited}
-              currency={currency}
-              billing={billing}
-              setBilling={setBilling}
-              discount={couponDiscount}
-              onBuy={() => handleUpgrade("pro")}
-              onStart={start}
-              coupon={coupon}
-            />
-            <FreeCompare />
-          </>
-        ) : (
-          <>
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-              {coupon}
-              {currency === "USD" && (
-                <p className="text-xs text-[var(--ink-faint)]">
-                  Prices in USD for reference — checkout is billed in INR.
-                </p>
-              )}
+              {platformFree && <HeroScene target={hero} currency={currency} />}
             </div>
-            <LegacyTiers
-              user={!!user}
-              currentPlan={currentPlan}
-              loadingPlan={loadingPlan}
-              couponDiscount={couponDiscount}
-              currency={currency}
-              handleUpgrade={handleUpgrade}
-              onStart={start}
-            />
-          </>
-        )}
-
-        <ScrollReveal>
-          <div className="mt-[88px] grid grid-cols-1 items-center gap-6 rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-7 sm:p-9 lg:grid-cols-[1.3fr_auto]">
-            <div className="max-w-[640px]">
-              <div className="font-label mb-3">For hiring teams</div>
-              <h2 className="font-display text-[26px] font-bold leading-[1.05] tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-                Hiring teams use Enterprise
-              </h2>
-              <p className="mt-3 text-[15px] leading-relaxed text-[var(--ink-dim)]">
-                The plans on this page are for candidates. Organizations that want to invite
-                candidates, upload a question bank, and review scored reports use{" "}
-                <Link href="/enterprise" className="underline underline-offset-4 hover:opacity-70">
-                  EvaluLabs Enterprise
-                </Link>
-                , with seat and unlimited prices listed there. Invites can include{" "}
-                <Link href="/blogs/interview-proctoring" className="underline underline-offset-4 hover:opacity-70">
-                  camera proctoring
-                </Link>
-                , and coding rounds work the same way as in{" "}
-                <Link href="/blogs/ai-coding-interview" className="underline underline-offset-4 hover:opacity-70">
-                  practice
-                </Link>
-                .
-              </p>
-            </div>
-            <Link
-              href="/enterprise"
-              className="justify-self-start rounded-full border border-[var(--border-mid)] px-[26px] py-[15px] text-[15px] font-semibold text-[var(--ink)] hover:border-[var(--ink)] lg:justify-self-end"
-            >
-              See Enterprise →
-            </Link>
           </div>
-        </ScrollReveal>
+        </section>
 
-        <div className="mt-20 grid grid-cols-1 gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-[52px]">
-          <div>
-            <div className="font-label mb-3.5">FAQ</div>
-            <h2 className="font-display text-[30px] font-bold leading-[1.04] tracking-[-0.032em] text-[var(--ink)] sm:text-[36px]">
-              Fair questions, short answers.
+        <section id="plans" className="hm-section hm-tint-lime" aria-labelledby="hm-plans-h">
+          <div className="container">
+            <h2 id="hm-plans-h" className="hm-band-h" data-reveal="">
+              {platformFree ? "Free, or free plus no caps" : "Pick how often you practise"}
             </h2>
-          </div>
-          <div>
-            {(platformFree ? FREE_FAQS : FAQS).map((faq, i) => (
-              <FaqItem key={faq.q} q={faq.q} a={faq.a} defaultOpen={i === 0} />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-[1180px] px-6 pb-4 sm:px-8">
-        <ScrollReveal>
-          <div
-            className="relative overflow-hidden rounded-[28px] px-8 py-14 sm:px-[54px] sm:py-[62px]"
-            style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-          >
-            <div
-              className="el-float pointer-events-none absolute -bottom-[100px] -right-[70px] h-[300px] w-[300px] rounded-full"
-              style={{ background: "var(--lime)" }}
-            />
-            <div className="relative max-w-[620px]">
-              <div className="mb-[18px] font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--lime)]">
-                Get prepared. Get hired.
-              </div>
-              <h2 className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] sm:text-[52px]">
-                Start free. Upgrade only if you need to.
-              </h2>
-              <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#d0ded4]">
-                Upload your resume and see jobs ranked for you in minutes. No card needed.
+            {error && (
+              <p className="hm-error" role="alert">
+                {error}
               </p>
-              <button
-                onClick={start}
-                className="mt-[30px] rounded-full px-[30px] py-4 text-[15px] font-bold text-[var(--ink)] hover:brightness-95"
-                style={{ background: "var(--lime)" }}
-              >
-                {user ? "Go to dashboard →" : "Get started free →"}
+            )}
+            {platformFree ? (
+              <FreePlatformTiers
+                user={!!user}
+                loading={loadingPlan !== null}
+                isCurrent={!!user?.ats_unlimited}
+                currency={currency}
+                billing={billing}
+                setBilling={setBilling}
+                discount={couponDiscount}
+                onBuy={() => handleUpgrade("pro")}
+                onStart={start}
+                coupon={coupon}
+              />
+            ) : (
+              <>
+                <div className="hm-toolbar">
+                  {coupon}
+                  {currency === "USD" && <p className="hm-board-note">Prices in USD for reference. Checkout is billed in INR.</p>}
+                </div>
+                <LegacyTiers
+                  user={!!user}
+                  currentPlan={currentPlan}
+                  loadingPlan={loadingPlan}
+                  couponDiscount={couponDiscount}
+                  currency={currency}
+                  handleUpgrade={handleUpgrade}
+                  onStart={start}
+                />
+              </>
+            )}
+          </div>
+        </section>
+
+        {platformFree && <FreeCompare />}
+
+        <section className="hm-section" aria-labelledby="hm-ent-h">
+          <div className="container" data-reveal="">
+            <TiltCard className="hm-callout" max={3}>
+              <div>
+                <h2 id="hm-ent-h">Hiring teams use Enterprise</h2>
+                <p>
+                  The plans on this page are for candidates. Organizations that want to invite candidates, upload a
+                  question bank, and review scored reports use <Link href="/enterprise">EvaluLabs Enterprise</Link>, with
+                  seat and unlimited prices listed there. Invites can include{" "}
+                  <Link href="/blogs/interview-proctoring">camera proctoring</Link>, and coding rounds work the same way
+                  as in <Link href="/blogs/ai-coding-interview">practice</Link>.
+                </p>
+              </div>
+              <Link href="/enterprise" className="hm-btn hm-btn-ink">See Enterprise</Link>
+            </TiltCard>
+          </div>
+        </section>
+
+        <div className="hm-faq">
+          <FaqAccordion items={faqs} heading="Fair questions, short answers." idPrefix="price-faq" />
+        </div>
+
+        <section className="hm-close" aria-labelledby="hm-close-h">
+          <div className="container hm-close-grid">
+            <div className="hm-close-text" data-reveal="">
+              <h2 id="hm-close-h">Start free. Upgrade only if you need to.</h2>
+              <p className="lead">Upload your resume and see jobs ranked for you in minutes. No card needed.</p>
+              <button type="button" onClick={start} className="hm-btn hm-btn-ink">
+                {user ? "Go to dashboard" : "Get started free"}
               </button>
             </div>
+            {platformFree && (
+              <div className="hm-fan" aria-hidden="true">
+                {[
+                  { mark: "F", title: "Free", meta: "Jobs, tracker, practice, interviews", fit: formatPrice(0, currency) },
+                  { mark: "A", title: ATS_UNLIMITED_LABEL, meta: "No daily caps", fit: `${formatPrice(PLANS.pro.priceRupees, currency)} a month` },
+                  { mark: "Y", title: "Yearly", meta: `${YEARLY_MONTHS_FREE} months free`, fit: `${formatPrice(ATS_UNLIMITED_YEARLY_RUPEES, currency)} a year` },
+                ].map((c, i) => (
+                  <div key={c.title} className="hm-fan-card" style={{ "--i": i } as CSSProperties}>
+                    <span className="hm-job-mark">{c.mark}</span>
+                    <span className="hm-job-title">{c.title}</span>
+                    <span className="hm-job-meta">{c.meta}</span>
+                    <span className="hm-job-fit">{c.fit}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </ScrollReveal>
-      </section>
+        </section>
+      </main>
 
       <MarketingFooter />
     </div>

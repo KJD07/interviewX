@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { FiCheck } from "react-icons/fi";
 import { useCurrency, formatPrice } from "@/lib/currency";
 
 export const ENTERPRISE_PRICE_PER_SEAT_RUPEES = 199;
@@ -17,76 +19,59 @@ const ENTERPRISE_UNLIMITED_FEATURES = [
   ...ENTERPRISE_SEAT_FEATURES,
 ];
 
+const card =
+  "relative flex min-w-0 flex-col rounded-[24px] border-2 border-[var(--ink)] p-6 text-[var(--ink)] shadow-[8px_8px_0_var(--ink)] sm:p-8";
+const button =
+  "inline-flex min-h-12 w-full items-center justify-center rounded-full border-2 border-[var(--ink)] px-5 text-[15px] font-bold transition-transform duration-200 hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none motion-reduce:transition-none motion-reduce:hover:translate-x-0 motion-reduce:hover:translate-y-0";
+
+function Features({ items }: { items: string[] }) {
+  return (
+    <ul className="mb-8 flex-1 space-y-3">
+      {items.map((f) => (
+        <li key={f} className="flex min-w-0 items-start gap-3 text-[15px] leading-snug">
+          <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 border-[var(--ink)] bg-[var(--surface)]">
+            <FiCheck size={12} aria-hidden="true" />
+          </span>
+          <span className="min-w-0 break-words">{f}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function EnterprisePricingCard({ className = "" }: { className?: string }) {
   const currency = useCurrency();
   return (
-    <div className={`grid grid-cols-1 gap-3 lg:grid-cols-2 text-left min-w-0 ${className}`}>
-      <div
-        className="flex min-w-0 flex-col rounded-[20px] sm:rounded-3xl p-5 sm:p-8"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-      >
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3" style={{ color: "var(--ink-faint)" }}>
-          Per seat
-        </p>
-        <div className="mb-4 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
-          <span className="font-display text-[32px] sm:text-4xl font-bold leading-none tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
+    <div className={`grid min-w-0 grid-cols-1 gap-6 text-left lg:grid-cols-2 lg:gap-8 ${className}`}>
+      <div className={`${card} bg-[var(--surface)]`}>
+        <p className="mb-3 text-[15px] font-bold">Per seat</p>
+        <div className="mb-6 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="font-display text-[40px] font-bold leading-none tracking-[-0.04em] sm:text-[52px]">
             {formatPrice(ENTERPRISE_PRICE_PER_SEAT_RUPEES, currency)}
           </span>
-          <span className="text-sm" style={{ color: "var(--ink-faint)" }}>/ seat / month</span>
+          <span className="text-[15px] text-[var(--ink-dim)]">per seat a month</span>
         </div>
-        <ul className="mb-6 flex-1 space-y-2">
-          {ENTERPRISE_SEAT_FEATURES.map((f) => (
-            <li key={f} className="flex items-start gap-2.5 text-sm leading-snug min-w-0" style={{ color: "var(--ink)" }}>
-              <span className="shrink-0" style={{ color: "var(--accent)" }}>✓</span>
-              <span className="min-w-0 break-words">{f}</span>
-            </li>
-          ))}
-        </ul>
-        <a
-          href="/contact"
-          className="inline-flex w-full justify-center px-5 py-3 rounded-full text-sm font-semibold"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
-        >
-          Talk to sales →
-        </a>
+        <Features items={ENTERPRISE_SEAT_FEATURES} />
+        <Link href="/contact" className={`${button} bg-[var(--lime)] shadow-[4px_4px_0_var(--coral)]`}>
+          Talk to sales
+        </Link>
       </div>
 
-      <div
-        className="flex min-w-0 flex-col rounded-[20px] sm:rounded-3xl p-5 sm:p-8"
-        style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--lime)" }}>
-            Unlimited
-          </p>
-          <span
-            className="rounded-[5px] px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] shrink-0"
-            style={{ background: "var(--lime)", color: "var(--ink)" }}
-          >
-            Best for teams
-          </span>
-        </div>
-        <div className="mb-4 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
-          <span className="font-display text-[32px] sm:text-4xl font-bold leading-none tracking-[-0.03em]">
+      <div className={`${card} bg-[var(--lime)]`}>
+        <span className="absolute -top-4 right-6 rotate-3 rounded-full border-2 border-[var(--ink)] bg-[var(--coral)] px-3.5 py-1 text-[13px] font-bold">
+          Best for teams
+        </span>
+        <p className="mb-3 text-[15px] font-bold">Unlimited</p>
+        <div className="mb-6 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="font-display text-[40px] font-bold leading-none tracking-[-0.04em] sm:text-[52px]">
             {formatPrice(ENTERPRISE_UNLIMITED_MONTHLY_RUPEES, currency)}
           </span>
-          <span className="text-sm" style={{ color: "#A3A29A" }}>/ month</span>
+          <span className="text-[15px] text-[var(--ink-dim)]">a month</span>
         </div>
-        <ul className="mb-6 flex-1 space-y-2">
-          {ENTERPRISE_UNLIMITED_FEATURES.map((f) => (
-            <li key={f} className="flex items-start gap-2.5 text-sm leading-snug min-w-0" style={{ color: "#D6D4CC" }}>
-              <span className="shrink-0" style={{ color: "var(--lime)" }}>✓</span>
-              <span className="min-w-0 break-words">{f}</span>
-            </li>
-          ))}
-        </ul>
-        <a
-          href="/contact"
-          className="inline-flex w-full justify-center px-5 py-3 rounded-full text-sm font-bold"
-          style={{ background: "var(--lime)", color: "var(--ink)" }}
-        >
-          Talk to sales →
-        </a>
+        <Features items={ENTERPRISE_UNLIMITED_FEATURES} />
+        <Link href="/contact" className={`${button} bg-[var(--ink)] text-[var(--lime)] shadow-[4px_4px_0_var(--surface)]`}>
+          Talk to sales
+        </Link>
       </div>
     </div>
   );

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FiCheck } from "react-icons/fi";
 import { PARTNER_REF_KEY } from "@/components/ReferralTracker";
 import { partnerReferrals } from "@/lib/api";
 
 const inputClass =
-  "w-full rounded-xl border border-[var(--border-mid)] bg-[var(--page)] px-4 py-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--ink)]";
+  "w-full rounded-2xl border-2 border-[var(--ink-faint)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--ink)] transition-colors duration-150 placeholder:text-[var(--ink-faint)] hover:border-[var(--ink)] focus:border-[var(--ink)] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--olive)]";
+const labelClass = "mb-2 block text-[14px] font-bold text-[var(--ink)]";
 
 export default function EnterpriseInterestForm() {
   const [companyName, setCompanyName] = useState("");
@@ -54,119 +56,80 @@ export default function EnterpriseInterestForm() {
   };
 
   return (
-    <section id="enterprise-interest" className="scroll-mt-24 mx-auto max-w-[1180px] px-6 pb-4 sm:px-8">
-      <div
-        className="relative overflow-hidden rounded-[28px] px-8 py-14 sm:px-[54px] sm:py-[62px]"
-        style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}
-      >
-        <div
-          className="el-float pointer-events-none absolute -bottom-[100px] -right-[70px] h-[300px] w-[300px] rounded-full"
-          style={{ background: "var(--lime)" }}
-        />
-        <div className="relative grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
-          <div>
-            <div className="mb-[18px] font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--lime)]">
-              Get started
-            </div>
-            <h2 className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] sm:text-[52px]">
+    <section id="enterprise-interest" aria-labelledby="enterprise-interest-h" className="scroll-mt-24 px-3 pt-4">
+      <div className="rounded-[28px] border-2 border-[var(--ink)] bg-[var(--lime)] px-6 py-12 text-[var(--ink)] sm:rounded-[40px] sm:px-12 sm:py-16 lg:px-16 lg:py-20">
+        <div className="mx-auto grid max-w-[1300px] gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-start lg:gap-16">
+          <div className="lg:sticky lg:top-28">
+            <h2
+              id="enterprise-interest-h"
+              className="font-display text-[40px] font-bold leading-[0.98] tracking-[-0.04em] sm:text-[60px]"
+            >
               Tell us about your hiring needs.
             </h2>
-            <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#A3A29A]">
+            <p className="mt-5 max-w-[440px] text-[17px] leading-relaxed text-[var(--ink-dim)]">
               Share your company details and we&apos;ll set up your enterprise workspace.
-              If a partner like Wellfound referred you, include their code — they earn
+              If a partner like Wellfound referred you, include their code. They earn
               commission when you sign up.
             </p>
           </div>
 
-          {success ? (
-            <div
-              className="rounded-[20px] border px-6 py-8 text-sm leading-relaxed"
-              style={{ borderColor: "rgba(255,255,255,0.12)", background: "#17171A", color: "#D6D4CC" }}
-            >
-              {success}
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block sm:col-span-2">
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                    Company name
-                  </span>
-                  <input
-                    className={inputClass}
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                    Your name
-                  </span>
-                  <input
-                    className={inputClass}
-                    value={contactName}
-                    onChange={(e) => setContactName(e.target.value)}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                    Work email
-                  </span>
-                  <input
-                    type="email"
-                    className={inputClass}
-                    value={contactEmail}
-                    onChange={(e) => setContactEmail(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                    Candidate interviews needed
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    className={inputClass}
-                    value={seatsNeeded}
-                    onChange={(e) => setSeatsNeeded(e.target.value)}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                    Partner referral code
-                  </span>
-                  <input
-                    className={inputClass}
-                    value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value)}
-                    placeholder="e.g. WELLFOUND"
-                  />
-                </label>
-              </div>
-              <label className="block">
-                <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A3A29A]">
-                  Anything else?
+          <div className="rounded-[24px] border-2 border-[var(--ink)] bg-[var(--page)] p-6 shadow-[8px_8px_0_var(--ink)] sm:p-8">
+            {success ? (
+              <div className="flex flex-col items-start gap-4 py-6 text-[15.5px] leading-relaxed" role="status">
+                <span className="grid h-12 w-12 place-items-center rounded-full border-2 border-[var(--ink)] bg-[var(--lime)]">
+                  <FiCheck size={22} aria-hidden="true" />
                 </span>
-                <textarea
-                  className={`${inputClass} min-h-[110px] resize-y`}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Roles you're hiring for, timeline, current team size…"
-                />
-              </label>
-              {error && <p className="text-sm text-red-300">{error}</p>}
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-full px-[30px] py-4 text-[15px] font-bold text-[var(--ink)] hover:brightness-95 disabled:opacity-60"
-                style={{ background: "var(--lime)" }}
-              >
-                {submitting ? "Sending…" : "Request enterprise access →"}
-              </button>
-            </form>
-          )}
+                <p>{success}</p>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <label className="block sm:col-span-2">
+                    <span className={labelClass}>Company name</span>
+                    <input className={inputClass} value={companyName} onChange={(e) => setCompanyName(e.target.value)} required autoComplete="organization" />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Your name</span>
+                    <input className={inputClass} value={contactName} onChange={(e) => setContactName(e.target.value)} autoComplete="name" />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Work email</span>
+                    <input type="email" className={inputClass} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} required autoComplete="email" />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Candidate interviews needed</span>
+                    <input type="number" min={1} className={inputClass} value={seatsNeeded} onChange={(e) => setSeatsNeeded(e.target.value)} />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Partner referral code</span>
+                    <input className={inputClass} value={referralCode} onChange={(e) => setReferralCode(e.target.value)} placeholder="e.g. WELLFOUND" />
+                  </label>
+                </div>
+                <label className="block">
+                  <span className={labelClass}>Anything else?</span>
+                  <textarea
+                    className={`${inputClass} min-h-[110px] resize-y`}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Roles you're hiring for, timeline, current team size…"
+                  />
+                </label>
+                {error && (
+                  <p className="text-[14px] font-semibold text-[var(--danger)]" role="alert">
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  aria-busy={submitting}
+                  className="inline-flex min-h-[52px] items-center whitespace-nowrap rounded-full border-2 border-[var(--ink)] bg-[var(--ink)] px-7 text-[15px] font-bold text-[var(--lime)] shadow-[4px_4px_0_var(--coral)] transition-transform duration-200 hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:cursor-progress disabled:opacity-60 motion-reduce:transition-none motion-reduce:hover:translate-x-0 motion-reduce:hover:translate-y-0"
+                >
+                  {submitting ? "Sending…" : "Request access"}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </div>
     </section>

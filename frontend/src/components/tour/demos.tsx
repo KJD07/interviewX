@@ -1,9 +1,9 @@
 "use client";
 // Animated demo scenes for product-tour steps whose real page is empty for a
-// new user (no interviews, no ATS results, no candidates yet). Same approach
-// as the home page's ProductPreview: small framer-motion mock-ups built from
-// the app's own tokens, with a fake cursor showing what to click. Every scene
-// is labelled "Example" and uses made-up data.
+// new user (no interviews, no ATS results, no candidates yet): small
+// framer-motion mock-ups built from the app's own tokens, with a fake
+// cursor showing what to click. Every scene is labelled "Example" and uses
+// made-up data.
 //
 // Loaded with next/dynamic from TourOverlay, so none of this ships until a
 // tour step actually shows a demo. Respects prefers-reduced-motion by showing
@@ -125,6 +125,15 @@ function MicIcon({ color, size = 18 }: { color: string; size?: number }) {
   );
 }
 
+function SpeakerIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none">
+      <path d="M8.5 2.5 5 5.5H2.5v5H5l3.5 3v-11Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6 6 0 0 1 0 9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // ── Candidate: answering by voice ────────────────────────────────────────────
 
 const VOICE_PHASES = [1900, 1000, 3400, 1700, 700];
@@ -135,7 +144,7 @@ function VoiceDemo() {
   const listening = phase === 2;
   const sent = phase >= 3;
   const typed = useTyped(VOICE_ANSWER, phase >= 2, still || sent);
-  const caption = phase === 0 ? "AI is speaking…" : phase === 1 ? "Tap the mic to answer by speaking" : listening ? "Listening — pause when you're done answering" : "Sent after a 2-second pause";
+  const caption = phase === 0 ? "AI is speaking…" : phase === 1 ? "Tap the mic to answer by speaking" : listening ? "Listening — pause when you're done answering" : "Waiting for AI…";
   const onMic = phase === 1 || phase === 2;
 
   return (
@@ -144,7 +153,7 @@ function VoiceDemo() {
         <span className="font-mono text-[9.5px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>Behavioral round · 42:10</span>
         <div className="flex gap-1.5">
           <span className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}>
-            🔊 {phase === 0 ? "Speaking…" : "AI voice on"}
+            <SpeakerIcon /> {phase === 0 ? "Speaking…" : "AI voice on"}
           </span>
           <span className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
             <MicIcon color="var(--accent-ink)" size={10} /> Answering by voice
@@ -197,51 +206,80 @@ function VoiceDemo() {
 
 // ── Candidate: interview report ──────────────────────────────────────────────
 
+/** Score ring like the results page's ScoreRing: coloured by the same 7 / 5 thresholds. */
+function ScoreRing({ value, size, show, delay = 0 }: { value: number; size: number; show: boolean; delay?: number }) {
+  const stroke = size > 44 ? 5 : 4;
+  const r = (size - stroke) / 2;
+  const tone = value >= 7 ? "var(--success)" : value >= 5 ? "var(--warn)" : "var(--danger)";
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-mid)" strokeWidth={stroke} />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={tone}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          initial={false}
+          animate={{ pathLength: show ? value / 10 : 0 }}
+          transition={{ duration: show ? 0.9 : 0.2, delay: show ? delay : 0, ease: "easeOut" }}
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center font-bold tabular-nums" style={{ color: tone, fontSize: size > 44 ? 15 : 11 }}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
 const RESULTS_PHASES = [500, 4600, 500];
 
 function ResultsDemo() {
   const { phase } = usePhases(RESULTS_PHASES, 1);
   const show = phase === 1;
-  const rows: [string, number][] = [["Communication", 8.0], ["Technical", 7.0], ["Problem solving", 6.5]];
+  // Same sections and labels as /interview/<id>/results: the overall banner, "Score breakdown",
+  // "Question by question" (verdict · score) and "AI feedback". The overall is the questions' average.
+  const rings: [string, number][] = [["Communication", 8], ["Technical", 7], ["Problem solving", 6.5]];
+  const label = "text-[8.5px] font-semibold uppercase tracking-wider mb-1";
   return (
     <Frame path="/interview/…/results">
-      <div className="grid grid-cols-[auto_1fr] gap-4 px-4 pt-4">
-        <div className="rounded-[12px] px-4 py-3 flex flex-col justify-between" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}>
-          <span className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: "var(--lime)" }}>Overall</span>
-          <motion.span className="font-display text-[34px] font-bold leading-none tabular-nums" animate={{ opacity: show ? 1 : 0.25 }}>
-            7.3<span className="text-[13px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
-          </motion.span>
+      <div className="flex items-center gap-3 px-3.5 pt-2.5">
+        <ScoreRing value={7.3} size={46} show={show} />
+        <div className="min-w-0">
+          <div className="text-[13px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>Overall Score</div>
+          <div className="text-[10.5px]" style={{ color: "var(--ink-dim)" }}>Strong performance — you&apos;re well prepared.</div>
         </div>
-        <div className="space-y-2.5 pt-1">
-          {rows.map(([label, v], i) => (
-            <div key={label}>
-              <div className="flex justify-between text-[10.5px] mb-1" style={{ color: "var(--ink-dim)" }}>
-                <span>{label}</span>
-                <span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v.toFixed(1)}</span>
-              </div>
-              <Bar value={v} show={show} delay={i * 0.15} />
+      </div>
+      <div className="mx-3.5 mt-2 rounded-[10px] px-3 py-1.5" style={{ border: "1px solid var(--border-mid)" }}>
+        <div className={label} style={{ color: "var(--ink-dim)" }}>Score breakdown</div>
+        <div className="grid grid-cols-3">
+          {rings.map(([l, v], i) => (
+            <div key={l} className="flex flex-col items-center gap-0.5">
+              <ScoreRing value={v} size={30} show={show} delay={0.2 + i * 0.15} />
+              <span className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>{l}</span>
             </div>
           ))}
         </div>
       </div>
       <motion.div
-        className="mx-4 mt-3.5 rounded-[10px] px-3 py-2.5 text-[11px] leading-snug"
-        style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
+        className="mx-3.5 mt-1.5 grid grid-cols-2 gap-2"
         animate={{ opacity: show ? 1 : 0 }}
-        transition={{ delay: show ? 0.8 : 0 }}
+        transition={{ delay: show ? 0.9 : 0 }}
       >
-        <span className="font-semibold" style={{ color: "var(--ink)" }}>Feedback: </span>
-        Clear structure and good examples. State the trade-offs before you start coding.
-      </motion.div>
-      {/* Same labels as the real "Question by question" list; the overall is their average. */}
-      <motion.div
-        className="mx-4 mt-2 flex flex-wrap gap-1.5"
-        animate={{ opacity: show ? 1 : 0 }}
-        transition={{ delay: show ? 1.2 : 0 }}
-      >
-        <Pill tone="ok">Q1 · Strong · 9/10</Pill>
-        <Pill tone="ok">Q2 · Strong · 8/10</Pill>
-        <Pill tone="warn">Q3 · Acceptable · 5/10</Pill>
+        <div className="rounded-[10px] px-3 py-1.5" style={{ border: "1px solid var(--border-mid)" }}>
+          <div className={label} style={{ color: "var(--ink-dim)" }}>Question by question</div>
+          <div className="space-y-0.5 text-[10px] tabular-nums">
+            <div className="flex justify-between"><span style={{ color: "var(--ink-faint)" }}>Q1.</span><span className="font-semibold" style={{ color: "var(--success)" }}>Strong · 9/10</span></div>
+            <div className="flex justify-between"><span style={{ color: "var(--ink-faint)" }}>Q2.</span><span className="font-semibold" style={{ color: "var(--warn)" }}>Acceptable · 5/10</span></div>
+          </div>
+        </div>
+        <div className="rounded-[10px] px-3 py-1.5" style={{ border: "1px solid var(--border-mid)" }}>
+          <div className={label} style={{ color: "var(--ink-dim)" }}>AI feedback</div>
+          <p className="text-[10px] leading-snug" style={{ color: "var(--ink)" }}>Clear structure. State the trade-offs before you code.</p>
+        </div>
       </motion.div>
     </Frame>
   );
@@ -257,22 +295,33 @@ function ProgressDemo() {
   const w = 200, h = 92;
   const pts = TREND.map((v, i) => [8 + (i * (w - 16)) / (TREND.length - 1), h - 8 - ((v - 3) / 6) * (h - 16)] as const);
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  // Same labels as the real "What to practise next" card.
-  const topics: [string, number, string][] = [["Database Indexing", 4.6, "Weak"], ["Rate Limiting", 6.4, "Getting there"], ["Hash Maps", 8.2, "Strong"]];
+  // The hero shows the average of the last 3 sessions, as the real readiness card does.
+  const last3 = Math.round((TREND.slice(-3).reduce((a, b) => a + b, 0) / 3) * 10) / 10;
+  // Same labels as the real "What to practise next" card: level, average, questions graded.
+  const topics: [string, number, string, number][] = [["Database Indexing", 4.6, "Weak", 3], ["Rate Limiting", 6.4, "Getting there", 2], ["Hash Maps", 8.2, "Strong", 4]];
   return (
     <Frame path="/progress">
       <div className="grid grid-cols-[1.15fr_1fr] gap-3 p-3.5 h-full">
-        <div className="rounded-[12px] p-3 flex flex-col" style={{ background: "var(--hero-bg)", color: "var(--hero-text)" }}>
-          <span className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: "var(--lime)" }}>Readiness · last 6</span>
+        <div className="rounded-[12px] p-3 flex flex-col" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)" }}>
+          <span className="font-mono text-[8px] uppercase tracking-[0.06em] whitespace-nowrap" style={{ color: "var(--olive)" }}>Overall readiness · last 3 avg</span>
           <span className="font-display text-[28px] font-bold leading-none mt-1.5 tabular-nums">
-            7.6<span className="text-[12px] font-medium" style={{ color: "#7E7D74" }}>/10</span>
+            {last3}<span className="text-[12px] font-medium" style={{ color: "var(--ink-faint)" }}>/10</span>
           </span>
           <svg viewBox={`0 0 ${w} ${h}`} className="mt-auto w-full">
+            <motion.path
+              key={`fill-${cycle}`}
+              d={`${d} L${pts[pts.length - 1][0].toFixed(1)} ${h} L${pts[0][0].toFixed(1)} ${h} Z`}
+              fill="rgba(19,101,73,0.14)"
+              stroke="none"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 1.2, duration: 0.5 }}
+            />
             <motion.path
               key={cycle}
               d={d}
               fill="none"
-              stroke="var(--lime)"
+              stroke="var(--olive)"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -285,31 +334,37 @@ function ProgressDemo() {
               cx={pts[pts.length - 1][0]}
               cy={pts[pts.length - 1][1]}
               r="3.5"
-              fill="var(--lime)"
+              fill="var(--olive)"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 1.5, duration: 0.2 }}
             />
           </svg>
+          <div className="flex justify-between font-mono text-[8px] uppercase mt-1" style={{ color: "var(--ink-dim)" }}>
+            <span>Session 01</span><span>Session {String(TREND.length).padStart(2, "0")}</span>
+          </div>
         </div>
         <div className="rounded-[12px] p-3" style={{ border: "1px solid var(--border)" }}>
           <div className="text-[11px] font-semibold mb-0.5" style={{ color: "var(--ink)" }}>What to practise next</div>
           <div className="font-mono text-[8.5px] uppercase tracking-[0.12em] mb-2.5" style={{ color: "var(--ink-faint)" }}>Weakest first</div>
           <div className="space-y-1.5">
-            {topics.map(([t, v, level], i) => (
+            {topics.map(([t, v, level, n], i) => (
               <div key={t}>
                 <div className="flex justify-between text-[10.5px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
                   <span>
                     {t} <span className="font-mono text-[8px] uppercase" style={{ color: "var(--ink-faint)" }}>{level}</span>
                   </span>
-                  <span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v}</span>
+                  <span className="tabular-nums">
+                    <span className="font-semibold" style={{ color: "var(--ink)" }}>{v}</span>{" "}
+                    <span className="font-mono text-[9px]" style={{ color: "var(--ink-faint)" }}>{n}×</span>
+                  </span>
                 </div>
                 <Bar value={v} show={phase === 0} delay={0.4 + i * 0.15} />
                 {i === 0 && (
                   <div className="mt-1 text-[9px] leading-tight" style={{ color: "var(--ink-dim)" }}>
                     <span className="font-semibold" style={{ color: "var(--danger)" }}>Missed last time:</span> Indexes slow down writes
                     <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ border: "1px solid var(--border-mid)", color: "var(--ink)" }}>
-                      Practise: SQL · Indexing →
+                      Practise: Acme · Technical screen →
                     </span>
                   </div>
                 )}
@@ -330,7 +385,8 @@ function AtsCheckDemo() {
   const { phase, still } = usePhases(ATS_PHASES, 3);
   const done = phase === 3;
   const onBtn = phase === 1 || phase === 2;
-  const parts: [string, number][] = [["Skills & keywords", 52], ["Experience", 85], ["Job title", 70]];
+  // Labels and weights from backend careers/ats.py (LABELS, WEIGHTS), shown as "label · weight%".
+  const parts: [string, number, number][] = [["Skills & keywords", 52, 60], ["Experience", 85, 15], ["Job title", 70, 10]];
   return (
     <Frame path="/jobs · Details & ATS">
       <div className="px-3.5 pt-3 flex items-center justify-between gap-3">
@@ -353,10 +409,10 @@ function AtsCheckDemo() {
               <span className="font-mono text-[8.5px] uppercase tracking-[0.12em]" style={{ color: "var(--ink-faint)" }}>ATS score</span>
             </div>
             <Bar value={62} outOf={100} show />
-            {parts.map(([l, v], i) => (
+            {parts.map(([l, v, weight], i) => (
               <div key={l}>
                 <div className="flex justify-between text-[10px] mb-0.5" style={{ color: "var(--ink-dim)" }}>
-                  <span>{l}</span><span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v}</span>
+                  <span>{l} <span style={{ color: "var(--ink-faint)" }}>· {weight}%</span></span><span className="font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{v}</span>
                 </div>
                 <Bar value={v} outOf={100} show delay={0.2 + i * 0.12} height={3} />
               </div>
@@ -444,11 +500,16 @@ function EnterpriseReportDemo() {
   const { phase, still } = usePhases(REPORT_PHASES, 2);
   const open = phase >= 2;
   const toInvite = phase === 3;
-  // Same labels as the real table: StatusBadge text, "overall/10" scores, "Watch live".
-  const rows: { email: string; status: string; tone: "ok" | "warn" | "plain"; score: string; live?: boolean }[] = [
-    { email: "priya.s@gmail.com", status: "Finished", tone: "ok", score: "7.8/10" },
-    { email: "rahul.k@gmail.com", status: "Live", tone: "warn", score: "—", live: true },
-    { email: "ananya.m@gmail.com", status: "Pending", tone: "plain", score: "—" },
+  // Same labels and colours as the real table: StatusBadge (STATUS_STYLE in EnterprisePage), "overall/10", "Watch live".
+  const STATUS = {
+    Finished: { background: "var(--success-bg)", color: "#2F6B48" },
+    Live: { background: "#e9edff", color: "#414b9a" },
+    Pending: { background: "#fff0cf", color: "#83500c" },
+  };
+  const rows: { email: string; status: keyof typeof STATUS; score: string; live?: boolean }[] = [
+    { email: "priya.s@example.com", status: "Finished", score: "7.8/10" },
+    { email: "rahul.k@example.com", status: "Live", score: "—", live: true },
+    { email: "ananya.m@example.com", status: "Pending", score: "—" },
   ];
   return (
     <Frame path="/enterprise/interviews">
@@ -478,7 +539,7 @@ function EnterpriseReportDemo() {
               <span className="text-[11px] font-semibold truncate" style={{ color: "var(--ink)" }}>
                 {row.email}
               </span>
-              <Pill tone={row.tone}>{row.status}</Pill>
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium" style={STATUS[row.status]}>{row.status}</span>
               <span className="text-[10.5px] tabular-nums" style={{ color: "var(--ink-dim)" }}>{row.score}</span>
               {row.live ? (
                 <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
@@ -508,10 +569,11 @@ function EnterpriseReportDemo() {
                   <div className="flex items-center gap-1"><Pill tone="ok">Strong</Pill> Q1 · 9/10</div>
                   <div className="flex items-center gap-1"><Pill tone="warn">Acceptable</Pill> Q2 · 6/10</div>
                 </div>
-                <p className="col-span-2 flex items-center gap-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
-                  <span className="font-semibold" style={{ color: "var(--ink)" }}>Proctoring</span>
-                  <Pill tone="warn">2×</Pill> Tab switch / left fullscreen
-                  <Pill tone="warn">1×</Pill> Looking away
+                <p className="col-span-2 flex flex-wrap items-center gap-1 text-[10px]" style={{ color: "var(--ink-dim)" }}>
+                  <span className="font-semibold" style={{ color: "var(--ink)" }}>By topic</span>
+                  <span style={{ color: "var(--ink-faint)" }}>· weakest first</span>
+                  <Pill tone="plain">Caching <b className="ml-1" style={{ color: "var(--warn)" }}>6</b></Pill>
+                  <Pill tone="plain">Rate Limiting <b className="ml-1" style={{ color: "var(--success)" }}>9</b></Pill>
                 </p>
               </motion.div>
             )}
@@ -580,7 +642,6 @@ function TalentDemo() {
   const results: [string, string, number, string[]][] = [
     ["Aarav M.", "Backend Engineer · 4 yrs", 91, ["Python", "Django", "AWS"]],
     ["Sneha R.", "Software Engineer · 3 yrs", 84, ["Python", "PostgreSQL"]],
-    ["Kabir T.", "SDE II · 5 yrs", 77, ["Django", "AWS"]],
   ];
   return (
     <Frame path="/enterprise/talent">
@@ -595,7 +656,7 @@ function TalentDemo() {
         {phase < 2 && (
           <div className="mt-2 text-[11px]" style={{ color: "var(--ink-dim)" }}>
             <p className="font-semibold" style={{ color: "var(--ink)" }}>Suggested profiles</p>
-            {results.slice(0, 2).map(([name, role]) => (
+            {results.map(([name, role]) => (
               <p key={name} className="mt-1 rounded-[9px] px-2.5 py-1" style={{ border: "1px solid var(--border)" }}>
                 {name} · {role}
               </p>
@@ -604,16 +665,23 @@ function TalentDemo() {
         )}
         {phase === 2 && (
           <motion.ol {...fade} className="mt-2 space-y-1.5">
+            {/* Same layout as the real result card: a "fit" badge (talent page scoreTone), #rank, name, headline, skills. */}
             {results.map(([name, role, score, skills], i) => (
-              <li key={name} className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-1.5" style={{ border: "1px solid var(--border)" }}>
-                <span className="font-mono text-[10px]" style={{ color: "var(--ink-faint)" }}>{i + 1}</span>
+              <li key={name} className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-1.5" style={{ border: "1px solid var(--border-mid)" }}>
+                <span
+                  className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-[8px]"
+                  style={score >= 75 ? { background: "var(--success-bg)", color: "#2F6B48" } : { background: "rgba(180,115,30,0.12)", color: "var(--warn)" }}
+                >
+                  <span className="font-display text-[13px] font-bold leading-none tabular-nums">{score}</span>
+                  <span className="font-mono text-[7px] uppercase tracking-[0.1em]">fit</span>
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-semibold truncate" style={{ color: "var(--ink)" }}>
-                    {name} <span className="font-normal" style={{ color: "var(--ink-faint)" }}>· {role}</span>
+                    <span className="font-mono text-[9px] font-normal" style={{ color: "var(--ink-faint)" }}>#{i + 1}</span> {name}{" "}
+                    <span className="font-normal" style={{ color: "var(--ink-dim)" }}>{role}</span>
                   </div>
-                  <div className="flex gap-1 mt-0.5">{skills.map((s) => <Pill key={s} tone="ok">{s}</Pill>)}</div>
+                  <div className="flex gap-1 mt-0.5">{skills.map((s) => <Pill key={s} tone="plain">{s}</Pill>)}</div>
                 </div>
-                <span className="font-display text-[15px] font-bold tabular-nums" style={{ color: "var(--ink)" }}>{score}</span>
               </li>
             ))}
           </motion.ol>

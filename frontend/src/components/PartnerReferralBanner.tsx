@@ -13,8 +13,8 @@ export default function PartnerReferralBanner() {
   if (!code) return null;
 
   return (
-    <div className="mb-6 rounded-2xl border border-[var(--border-mid)] bg-[var(--surface)] px-5 py-4 text-sm text-[var(--ink-dim)]">
-      Referred by partner <span className="font-mono text-[var(--ink)]">{code}</span>.
+    <div className="mb-6 max-w-[520px] rotate-[-1deg] rounded-2xl border-2 border-[var(--ink)] bg-[var(--lime)] px-5 py-4 text-[14.5px] leading-relaxed text-[var(--ink)] shadow-[4px_4px_0_var(--coral)]">
+      Referred by partner <span className="font-mono font-bold">{code}</span>.
       Use this code on the enterprise form or at checkout on Pricing so your partner is credited.
     </div>
   );
