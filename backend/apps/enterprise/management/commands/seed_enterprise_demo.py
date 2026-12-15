@@ -12,7 +12,8 @@ with --password or sign in with Google) becomes the admin of an organization:
 the one it already belongs to, else a new "EvaluLabs Demo" organization. The
 command then adds a small question bank and ten candidate invites in every
 stage: pending, live, being scored, assessment failed, finished (with scores,
-feedback, a question-by-question report and a duration) and expired.
+feedback, a question-by-question report and a duration) and expired. Two
+finished candidates start out Selected and one Rejected, for the shortlist CSV.
 
 Re-running is safe: the demo candidates (emails @demo.evalulabs.test) and
 their interviews are deleted and recreated; your own invites are untouched,
@@ -118,6 +119,9 @@ INVITES = [
 ]
 
 
+DEMO_DECISIONS = {"aarav.sharma": "selected", "priya.nair": "selected", "rohan.verma": "rejected"}
+
+
 class Command(BaseCommand):
     help = "Local only: seed a demo enterprise organization, question bank and candidate invites."
 
@@ -132,7 +136,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             user, organization = self._admin_and_org(email, password)
             rounds = self._question_bank(organization)
-            created = self._invites(organization, rounds)
+            created = self._invites(organization, rounds, user)
             organization.candidates_used = (
                 OrgCandidateInvite.objects.filter(organization=organization)
                 .values("candidate_email").distinct().count()
@@ -201,7 +205,7 @@ class Command(BaseCommand):
                 rounds[(role_title, round_title)] = round_obj
         return rounds
 
-    def _invites(self, organization, rounds):
+    def _invites(self, organization, rounds, admin):
         OrgCandidateInvite.objects.filter(
             organization=organization, candidate_email__iendswith=f"@{DEMO_DOMAIN}",
         ).delete()
@@ -227,6 +231,12 @@ class Command(BaseCommand):
             invite.status = invite_status
             invite.save(update_fields=["session", "status"])
             OrgCandidateInvite.objects.filter(pk=invite.pk).update(created_at=invited_at)
+        # A few hiring calls already made, so the Decision column and the
+        # shortlist CSV have something in them.
+        for name, decision in DEMO_DECISIONS.items():
+            OrgCandidateInvite.objects.filter(
+                organization=organization, candidate_email=f"{name}@{DEMO_DOMAIN}",
+            ).update(decision=decision, decided_by=admin)
         return len(INVITES)
 
     def _session(self, round_obj, email, stage, extra, now):

@@ -112,6 +112,11 @@ class OrgCandidateInvite(models.Model):
         COMPLETED = "completed", "Completed"
         EXPIRED = "expired", "Expired"
 
+    class Decision(models.TextChoices):
+        # Blank means the recruiter hasn't decided yet.
+        SELECTED = "selected", "Selected"
+        REJECTED = "rejected", "Rejected"
+
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="invites"
     )
@@ -134,10 +139,18 @@ class OrgCandidateInvite(models.Model):
     email_attempts = models.PositiveSmallIntegerField(default=0)
     email_sent_at = models.DateTimeField(null=True, blank=True)
     email_failed = models.BooleanField(default=False)
+    # The recruiter's hiring call on a finished interview (OrgInviteDecisionView);
+    # "selected" invites make up the shortlist CSV (OrgShortlistExportView).
+    decision = models.CharField(max_length=10, choices=Decision.choices, blank=True, default="")
+    # Which org member made the call; cleared with the decision. No timestamp by design.
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
 
     class Meta:
         ordering = ["-created_at"]
         indexes = [
+            models.Index(fields=["organization", "decision"], name="org_invite_decision"),
             models.Index("organization", Lower("candidate_email"), name="org_invite_seat_lookup"),
             models.Index(
                 fields=["email_available_at", "id"], name="org_invite_email_ready",

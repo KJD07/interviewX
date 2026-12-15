@@ -9,11 +9,12 @@ import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton } from "@/components/Skeleton";
 import Link from "next/link";
 import { organizations, ApiError } from "@/lib/api";
-import type { OrgDashboard, OrgCandidateInvite, OrgTableColumn, OrgQuestion, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
+import type { InviteDecision, OrgDashboard, OrgCandidateInvite, OrgTableColumn, OrgQuestion, OrgRound, OrgRole, OrgActivityItem, OrgInviteWeek, OrgRoundTopics } from "@/lib/api";
 import EnterprisePricingCard from "@/components/EnterprisePricingCard";
 import {
   STATUS_STYLE, StatusBadge, ScoreSummary, formatDate, formatDuration, formatScores,
   mergeInvite, questionTally, useInviteDetails, type InviteDetailEntry,
+  DecisionBadge, DecisionBar,
 } from "./InterviewReport";
 import { answeredScore, scoreTone, topicSummary } from "@/lib/questionVerdict";
 import { trackEvent } from "@/lib/posthog";
@@ -622,12 +623,13 @@ const InterviewReportPanel = dynamic(loadReportPanel, { ssr: false, loading: () 
 
 // An opened row: a short summary. The long sections (question by question,
 // excerpts, improvement areas, topics) are in the report panel.
-function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued }: {
+function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued, onInviteChanged }: {
   invite: OrgCandidateInvite;
   detail?: InviteDetailEntry;
   onRetryDetail: () => void;
   onOpenReport: () => void;
   onQueued: (id: number) => void;
+  onInviteChanged: (row: OrgCandidateInvite) => void;
 }) {
   const [retryState, setRetryState] = useState<"idle" | "sending" | "failed">("idle");
   const retryAssessment = async () => {
@@ -762,7 +764,8 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
                 </div>
               </div>
             )}
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <DecisionBar invite={invite} onChanged={onInviteChanged} />
               <button
                 type="button"
                 onClick={onOpenReport}
@@ -782,7 +785,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
 }
 
 type InterviewStage = "all" | OrgCandidateInvite["candidate_status"];
-type SortKey = "recent" | "candidate" | "role" | "status" | "score" | "duration" | "expires";
+type SortKey = "recent" | "candidate" | "role" | "status" | "score" | "duration" | "decision" | "expires";
 type SortDir = "asc" | "desc";
 type InterviewSort = { key: SortKey; dir: SortDir };
 
@@ -790,7 +793,7 @@ const DEFAULT_SORT: InterviewSort = { key: "recent", dir: "desc" };
 // The direction a column sorts in on its first click: scores best-first,
 // everything else A–Z / soonest-first.
 const FIRST_DIR: Record<SortKey, SortDir> = {
-  recent: "desc", candidate: "asc", role: "asc", status: "asc", score: "desc", duration: "desc", expires: "asc",
+  recent: "desc", candidate: "asc", role: "asc", status: "asc", score: "desc", duration: "desc", decision: "asc", expires: "asc",
 };
 const isSortKey = (key: string): key is SortKey => key in FIRST_DIR;
 const SORT_OPTIONS: { value: string; label: string }[] = [
@@ -806,9 +809,26 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "score-asc", label: "Score (lowest first)" },
   { value: "duration-desc", label: "Duration (longest first)" },
   { value: "duration-asc", label: "Duration (shortest first)" },
+  { value: "decision-asc", label: "Decision (selected first)" },
+  { value: "decision-desc", label: "Decision (rejected first)" },
   { value: "expires-asc", label: "Expires (soonest first)" },
   { value: "expires-desc", label: "Expires (latest first)" },
 ];
+// Selected first, then undecided, then rejected.
+const DECISION_ORDER: Record<InviteDecision, number> = { selected: 0, "": 1, rejected: 2 };
+type DecisionFilter = "all" | "selected" | "rejected" | "undecided";
+const DECISION_FILTERS: { value: DecisionFilter; label: string }[] = [
+  { value: "all", label: "All decisions" },
+  { value: "selected", label: "Selected" },
+  { value: "rejected", label: "Rejected" },
+  { value: "undecided", label: "Undecided (finished)" },
+];
+function matchesDecision(invite: OrgCandidateInvite, filter: DecisionFilter) {
+  if (filter === "all") return true;
+  if (filter === "undecided") return invite.session_status === "completed" && !invite.decision;
+  return invite.decision === filter;
+}
+
 const STATUS_ORDER: Record<OrgCandidateInvite["candidate_status"], number> = { live: 0, pending: 1, finished: 2, expired: 3 };
 
 function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir }: InterviewSort) {
@@ -822,6 +842,7 @@ function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir
   }
   let result = 0;
   if (key === "recent") result = a.created_at.localeCompare(b.created_at) || a.id - b.id;
+  else if (key === "decision") result = DECISION_ORDER[a.decision || ""] - DECISION_ORDER[b.decision || ""];
   else if (key === "candidate") result = a.candidate_email.localeCompare(b.candidate_email);
   else if (key === "role") result = `${a.role_title} ${a.round_title}`.localeCompare(`${b.role_title} ${b.round_title}`);
   else if (key === "status") result = STATUS_ORDER[a.candidate_status] - STATUS_ORDER[b.candidate_status];
@@ -832,7 +853,7 @@ function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir
 // The table's filters live in sessionStorage so they survive going to
 // "Watch live" (or any other page) and coming back, for this browser tab.
 const INVITES_VIEW_KEY = "ix_ent_interviews_view";
-type InvitesView = { stage: InterviewStage; sort: InterviewSort; query: string; page: number; pageSize: number };
+type InvitesView = { stage: InterviewStage; decision: DecisionFilter; sort: InterviewSort; query: string; page: number; pageSize: number };
 
 function loadInvitesView(): Partial<InvitesView> {
   if (typeof window === "undefined") return {};
@@ -840,6 +861,7 @@ function loadInvitesView(): Partial<InvitesView> {
     const saved = JSON.parse(sessionStorage.getItem(INVITES_VIEW_KEY) ?? "{}");
     const view: Partial<InvitesView> = {};
     if (saved.stage === "all" || saved.stage in STATUS_STYLE) view.stage = saved.stage;
+    if (DECISION_FILTERS.some((option) => option.value === saved.decision)) view.decision = saved.decision;
     if (saved.sort?.key in FIRST_DIR && (saved.sort.dir === "asc" || saved.sort.dir === "desc")) view.sort = saved.sort;
     if (typeof saved.query === "string") view.query = saved.query;
     if (Number.isInteger(saved.page) && saved.page > 0) view.page = saved.page;
@@ -962,6 +984,8 @@ function InviteCell({ column, invite, isOpen, onQueued }: {
           )}
         </span>
       );
+    case "decision":
+      return <DecisionBadge decision={invite.decision} />;
     case "expires":
       return <span className={`text-xs${right}`} style={{ color: "var(--ink-faint)" }}>{formatDate(invite.expires_at)}</span>;
     default: {
@@ -999,34 +1023,84 @@ function SortHeader({ label, column, sort, onSort, align }: {
   );
 }
 
-function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
+// "Download shortlist": the Selected candidates as a CSV the backend builds
+// (organizations.invites.exportShortlist), for every round or one.
+function ShortlistExport({ invites, rounds }: { invites: OrgCandidateInvite[]; rounds: { id: number; label: string }[] }) {
+  const [round, setRound] = useState<number | "">("");
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const selected = invites.filter(
+    (invite) => invite.decision === "selected" && invite.session_status === "completed" && (round === "" || invite.round === round)
+  ).length;
+  const download = async () => {
+    setState("busy");
+    try {
+      await organizations.invites.exportShortlist(round === "" ? undefined : round);
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <div data-tour="ent-export" className="flex flex-wrap items-center gap-2">
+      <select
+        aria-label="Round to download"
+        value={round}
+        onChange={(e) => setRound(e.target.value === "" ? "" : Number(e.target.value))}
+        className="max-w-[200px] rounded-full border px-3 py-2 text-sm"
+        style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)", color: "var(--ink)" }}
+      >
+        <option value="">All rounds</option>
+        {rounds.map((option) => (
+          <option key={option.id} value={option.id}>{option.label}</option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={download}
+        disabled={selected === 0 || state === "busy"}
+        title={selected === 0 ? "Select candidates first: only Selected candidates are in the shortlist." : undefined}
+        className="shrink-0 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-40"
+        style={{ border: "1px solid var(--ink)", color: "var(--ink)" }}
+      >
+        {state === "busy" ? "Preparing…" : `Download shortlist (${selected}) · CSV`}
+      </button>
+      {state === "failed" && <span role="alert" className="text-xs" style={{ color: "var(--danger)" }}>Download failed. Try again.</span>}
+    </div>
+  );
+}
+
+function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, onInviteChanged }: {
   invites: OrgCandidateInvite[];
   columns?: OrgTableColumn[];
+  rounds: { id: number; label: string }[];
   liveCameraEnabled: boolean;
   onQueued: (id: number) => void;
+  onInviteChanged: (row: OrgCandidateInvite) => void;
 }) {
   const [saved] = useState(loadInvitesView);
   const [stage, setStage] = useState<InterviewStage>(saved.stage ?? "all");
+  const [decision, setDecision] = useState<DecisionFilter>(saved.decision ?? "all");
   const [sort, setSort] = useState<InterviewSort>(saved.sort ?? DEFAULT_SORT);
   const visibleInvites = useMemo(() => {
-    const filtered = stage === "all" ? invites : invites.filter((invite) => invite.candidate_status === stage);
+    const filtered = invites.filter((invite) =>
+      (stage === "all" || invite.candidate_status === stage) && matchesDecision(invite, decision));
     // The API already returns newest first.
     if (sort.key === "recent" && sort.dir === "desc") return filtered;
     return [...filtered].sort((a, b) => compareInvites(a, b, sort));
-  }, [invites, stage, sort]);
+  }, [invites, stage, decision, sort]);
   const search = useSearchAndPaginate(
     visibleInvites,
     (inv) => `${inv.candidate_email} ${inv.role_title} ${inv.round_title} ${inv.candidate_status}`,
     { pageSize: saved.pageSize ?? 25, initialQuery: saved.query, initialPage: saved.page }
   );
   useEffect(() => {
-    const view: InvitesView = { stage, sort, query: search.query, page: search.page, pageSize: search.pageSize };
+    const view: InvitesView = { stage, decision, sort, query: search.query, page: search.page, pageSize: search.pageSize };
     try {
       sessionStorage.setItem(INVITES_VIEW_KEY, JSON.stringify(view));
     } catch {
       // Storage full or blocked: the filters just won't be remembered.
     }
-  }, [stage, sort, search.query, search.page, search.pageSize]);
+  }, [stage, decision, sort, search.query, search.page, search.pageSize]);
   const sortBy = (key: SortKey) => {
     setSort((current) =>
       current.key === key
@@ -1067,6 +1141,7 @@ function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
     onRetryDetail: () => details.retry(inv.id),
     onOpenReport: () => openReport(inv.id),
     onQueued,
+    onInviteChanged,
   });
   // "All stages" shows every column; a stage filter drops the ones the backend
   // marks as not applying to it (e.g. Duration for live or pending invites).
@@ -1082,14 +1157,17 @@ function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
       title="Invited candidates"
       subtitle={`${invites.length} round invite(s) sent`}
       action={
-        <Link
-          href="/enterprise/candidate"
-          data-tour="ent-invite-link"
-          className="shrink-0 text-sm font-semibold px-4 py-2 rounded-full hover:opacity-90"
-          style={{ background: "var(--ink)", color: "var(--page)" }}
-        >
-          + Invite candidates
-        </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ShortlistExport invites={invites} rounds={rounds} />
+          <Link
+            href="/enterprise/candidate"
+            data-tour="ent-invite-link"
+            className="shrink-0 text-sm font-semibold px-4 py-2 rounded-full hover:opacity-90"
+            style={{ background: "var(--ink)", color: "var(--page)" }}
+          >
+            + Invite candidates
+          </Link>
+        </div>
       }
     >
       {invites.length === 0 ? (
@@ -1123,6 +1201,19 @@ function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
                 <option value="all">All stages</option>
                 {Object.entries(STATUS_STYLE).map(([value, { label }]) => (
                   <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            <label data-tour="ent-decide" className="flex items-center gap-2 text-sm" style={{ color: "var(--ink)" }}>
+              Decision
+              <select
+                value={decision}
+                onChange={(e) => { setDecision(e.target.value as DecisionFilter); search.setPage(1); }}
+                className="rounded-lg border px-2.5 py-1.5"
+                style={{ background: "var(--surface-alt)", borderColor: "var(--border-mid)" }}
+              >
+                {DECISION_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </select>
             </label>
@@ -1262,6 +1353,7 @@ function InvitesTable({ invites, columns, liveCameraEnabled, onQueued }: {
         entry={details.get(reportId)}
         onClose={closeReport}
         onRetry={() => details.retry(reportId)}
+        onInviteChanged={onInviteChanged}
       />
     )}
     </>
@@ -1417,6 +1509,11 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
     return () => { controller.abort(); clearTimeout(timer); };
   }, [view, pollIds]);
 
+  // A saved Select / Reject (or its optimistic version): replace that row.
+  function inviteChanged(row: OrgCandidateInvite) {
+    setInvites((current) => current && current.map((invite) => invite.id === row.id ? { ...invite, ...row } : invite));
+  }
+
   // The row moves to "scoring", which adds it to pollIds and restarts polling.
   function assessmentQueued(id: number) {
     setInvites((current) => current && current.map((invite) => invite.id === id
@@ -1566,7 +1663,15 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
               {view === "interviews" && (
                 // InvitesTable reads ?report= (useSearchParams), which needs a Suspense boundary.
                 <Suspense fallback={null}>
-                  <InvitesTable invites={invites ?? []} columns={dashboard.interview_columns} onQueued={assessmentQueued} liveCameraEnabled={dashboard.organization.live_camera_enabled} />
+                  <InvitesTable
+                    invites={invites ?? []}
+                    columns={dashboard.interview_columns}
+                    rounds={dashboard.question_bank.flatMap((role) =>
+                      role.rounds.map((round) => ({ id: round.id, label: `${role.title} — ${round.title}` })))}
+                    onQueued={assessmentQueued}
+                    onInviteChanged={inviteChanged}
+                    liveCameraEnabled={dashboard.organization.live_camera_enabled}
+                  />
                 </Suspense>
               )}
               {view === "questions" && (

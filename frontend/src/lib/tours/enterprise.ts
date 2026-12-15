@@ -5,7 +5,7 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 5,
+  version: 6,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
   paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
@@ -103,6 +103,25 @@ export const enterpriseTour: TourDef = {
       since: 5,
       title: "Track interviews and reports",
       body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score, duration or expiry, and choose how many show per page. Duration is how long a finished candidate spent in the interview, from pressing Begin to the end. While an interview is being graded its score says Scoring…; if grading fails it says Failed, with Retry right in the row. Open a finished interview for a short summary: why it ended, its scores, the start of the AI suggestion and a tally of its questions. View full report opens the whole report in a side panel: a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, excerpts from the candidate's answers, improvement areas and a score for each topic. The panel has its own link (Copy link) to share with your team, and Back or Esc closes it. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+    },
+    {
+      id: "decide",
+      route: "/enterprise/interviews",
+      target: "ent-decide",
+      placement: "bottom",
+      demo: "ent-report",
+      since: 6,
+      title: "Select or reject candidates",
+      body: "Open a finished interview (or its full report) and choose Select or Reject; click it again to clear it. The Decision column shows each call, and this Decision filter narrows the list to Selected, Rejected or finished candidates you haven't decided on yet.",
+    },
+    {
+      id: "export",
+      route: "/enterprise/interviews",
+      target: "ent-export",
+      placement: "left",
+      since: 6,
+      title: "Download your shortlist",
+      body: "Download the candidates you selected as a CSV: their email, round, overall score and the topics their interview covered. Pick one round or all of them. Rejected and undecided candidates are left out.",
     },
     {
       id: "invite-link",

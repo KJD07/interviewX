@@ -9,6 +9,8 @@ from .referral_views import (
 from .views import (
     OrgCandidateInviteBulkCreateView,
     OrgCandidateInviteDetailView,
+    OrgInviteDecisionView,
+    OrgShortlistExportView,
     OrgCandidateInviteListCreateView,
     OrgDashboardView,
     OrgInviteStartView,
@@ -28,7 +30,9 @@ urlpatterns = [
     path("talent-search/", TalentSearchView.as_view(), name="enterprise-talent-search"),
     path("invites/", OrgCandidateInviteListCreateView.as_view(), name="enterprise-invite-list-create"),
     path("invites/bulk/", OrgCandidateInviteBulkCreateView.as_view(), name="enterprise-invite-bulk-create"),
+    path("invites/export/", OrgShortlistExportView.as_view(), name="enterprise-invite-export"),
     path("invites/<int:invite_id>/", OrgCandidateInviteDetailView.as_view(), name="enterprise-invite-detail"),
+    path("invites/<int:invite_id>/decision/", OrgInviteDecisionView.as_view(), name="enterprise-invite-decision"),
     path("invites/<int:invite_id>/retry-assessment/", OrgRetryAssessmentView.as_view(), name="enterprise-retry-assessment"),
     path("invites/<str:token>/start/", OrgInviteStartView.as_view(), name="enterprise-invite-start"),
     path(

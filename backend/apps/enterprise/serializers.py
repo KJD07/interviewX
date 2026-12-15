@@ -70,12 +70,12 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
             "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason", "session_status",
-            "duration_seconds",
+            "duration_seconds", "decision",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
             "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason", "session_status",
-            "duration_seconds",
+            "duration_seconds", "decision",
         ]
 
     def get_duration_seconds(self, obj):

@@ -1016,6 +1016,8 @@ export interface OrgQuestionUploadResult {
   questions_skipped_duplicate: number;
 }
 
+export type InviteDecision = "" | "selected" | "rejected";
+
 export interface OrgCandidateInvite {
   id: number;
   candidate_email: string;
@@ -1037,6 +1039,8 @@ export interface OrgCandidateInvite {
   end_reason: string | null;
   // Time from pressing Begin to the end; null until the interview has ended.
   duration_seconds?: number | null;
+  /** The recruiter's hiring call on a finished interview; "" = undecided. */
+  decision?: InviteDecision;
   insights?: InterviewInsights | null;
   session: number | null;
   created_at: string;
@@ -1091,25 +1095,8 @@ export const organizations = {
   // Bypasses the shared request() wrapper: it always sets
   // Content-Type: application/json, which breaks a multipart file upload
   // (the browser needs to set its own boundary on the Content-Type header).
-  downloadQuestionTemplate: async (): Promise<void> => {
-    const access = tokens.getAccess();
-    const res = await fetch(`${API_URL}/api/enterprise/question-bank/template/`, {
-      headers: access ? { Authorization: `Bearer ${access}` } : {},
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => undefined);
-      throw new ApiError(res.status, extractDetail(body) || `Request failed (${res.status})`, undefined, body);
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "evalulabs-question-bank-template.xlsx";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  },
+  downloadQuestionTemplate: (): Promise<void> =>
+    downloadFile("/api/enterprise/question-bank/template/", "evalulabs-question-bank-template.xlsx"),
 
   uploadQuestions: async (file: File): Promise<OrgQuestionUploadResult> => {
     const access = tokens.getAccess();
@@ -1138,6 +1125,17 @@ export const organizations = {
 
     // One invite with its AI feedback and insights.
     detail: (id: number) => request<OrgCandidateInvite>(`/api/enterprise/invites/${id}/`),
+
+    // Select / reject a finished interview ("" clears). Returns the updated table row.
+    setDecision: (id: number, decision: InviteDecision) =>
+      request<OrgCandidateInvite>(`/api/enterprise/invites/${id}/decision/`, {
+        method: "PATCH",
+        body: JSON.stringify({ decision }),
+      }),
+
+    // The shortlist (Selected candidates) as a CSV, built by the backend.
+    exportShortlist: (round?: number) =>
+      downloadFile(`/api/enterprise/invites/export/${round ? `?round=${round}` : ""}`, "shortlist.csv"),
 
     create: (round: number, candidate_email: string, expires_at: string) =>
       request<OrgCandidateInvite>("/api/enterprise/invites/", {

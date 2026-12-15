@@ -1,3 +1,4 @@
+import csv
 import io
 import logging
 import random
@@ -5,10 +6,12 @@ from uuid import uuid4
 
 from django import forms
 from django.db import transaction
-from django.db.models import Q
-from django.db.models.functions import Lower
+from django.db.models import F, FloatField, Q
+from django.db.models.fields.json import KeyTextTransform, KeyTransform
+from django.db.models.functions import Cast, Lower
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.text import slugify
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -434,6 +437,147 @@ class OrgCandidateInviteDetailView(APIView):
         if invite is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(OrgCandidateInviteSerializer(invite).data)
+
+
+class OrgInviteDecisionView(APIView):
+    """PATCH /api/enterprise/invites/<id>/decision/ — body {"decision":
+    "selected" | "rejected" | ""}. The recruiter's hiring call on a finished,
+    scored interview; "" clears it. Records which member decided. Returns the
+    invite as a table row (OrgCandidateInviteListSerializer)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, invite_id):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        decision = request.data.get("decision")
+        if decision not in ("", *OrgCandidateInvite.Decision.values):
+            return Response(
+                {"decision": "Use \"selected\", \"rejected\" or \"\" to clear."}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        invite = (
+            OrgCandidateInvite.objects.filter(pk=invite_id, organization_id=membership.organization_id)
+            .select_related("round__role", "session")
+            .defer("session__transcript", "session__question_plan", "session__feedback", "session__insights")
+            .first()
+        )
+        if invite is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not invite.session_id or invite.session.status != InterviewSession.Status.COMPLETED:
+            return Response(
+                {"detail": "Only a finished, scored interview can be selected or rejected."}, status=status.HTTP_409_CONFLICT,
+            )
+        invite.decision = decision
+        invite.decided_by = request.user if decision else None
+        invite.save(update_fields=["decision", "decided_by"])
+        return Response(OrgCandidateInviteListSerializer(invite).data)
+
+
+def _csv_safe(value):
+    """Spreadsheet apps run a cell starting with = + - @ (or tab/CR) as a
+    formula. Topic names come from the AI grader, so prefix those with ' ."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def _topic_names(topics, questions):
+    """Names from the grader's topics, else the question tags (the report's
+    "By topic"), de-duplicated in order. No scores: the CSV lists topics only."""
+    names = [t.get("name") for t in topics or [] if isinstance(t, dict)]
+    if not any(names):
+        names = [tag for q in questions or [] if isinstance(q, dict) for tag in q.get("tags") or []]
+    seen, ordered = set(), []
+    for name in names:
+        if isinstance(name, str) and name.strip() and name.strip().lower() not in seen:
+            seen.add(name.strip().lower())
+            ordered.append(name.strip())
+    return ordered
+
+
+class OrgShortlistExportView(APIView):
+    """GET /api/enterprise/invites/export/?round=<id> — the shortlist as CSV:
+    every Selected, finished interview (optionally one round's), with candidate
+    email, round, overall score and topics covered.
+
+    Built here, not in the browser: the table's list carries no insights, and
+    the server is the one place that sees every selected candidate. Reads only
+    insights→topics and scores→overall (Postgres JSON lookups), never the whole
+    report; no model is called. Sizes are bounded by candidate quotas, so the
+    file is built in memory (a few hundred KB for thousands of rows)."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "enterprise_export"
+
+    def get(self, request):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not a member of any organization."}, status=status.HTTP_404_NOT_FOUND)
+        round_param = request.query_params.get("round")
+        if round_param is not None and not (round_param.isdigit() and len(round_param) <= 18):
+            return Response({"round": "Give a round id."}, status=status.HTTP_400_BAD_REQUEST)
+
+        organization = membership.organization
+        selected = OrgCandidateInvite.objects.filter(
+            organization=organization,
+            decision=OrgCandidateInvite.Decision.SELECTED,
+            session__status=InterviewSession.Status.COMPLETED,
+        )
+        round_obj = None
+        if round_param is not None:
+            # Only this organization's rounds; its name also goes in the file name.
+            round_obj = (
+                Round.objects.select_related("role")
+                .filter(pk=int(round_param), role__company__organization_id=organization.pk)
+                .first()
+            )
+            if round_obj is None:
+                return Response({"round": "Round not found."}, status=status.HTTP_404_NOT_FOUND)
+            selected = selected.filter(round_id=round_obj.pk)
+        rows = list(
+            selected.annotate(
+                overall=Cast(KeyTextTransform("overall", "session__scores"), FloatField()),
+                topics=KeyTransform("topics", "session__insights"),
+                role_title=F("round__role__title"),
+                round_title=F("round__title"),
+            )
+            .order_by("role_title", "round_title", F("overall").desc(nulls_last=True), "candidate_email")
+            .values("pk", "candidate_email", "role_title", "round_title", "overall", "topics")
+            .iterator(chunk_size=500)
+        )
+        # Question tags only for rows whose grader topics are empty (rare), so
+        # the whole question-by-question report is never read for the rest.
+        needs_tags = [row["pk"] for row in rows if not row["topics"]]
+        tags = dict(
+            OrgCandidateInvite.objects.filter(pk__in=needs_tags)
+            .annotate(questions=KeyTransform("questions", "session__insights"))
+            .values_list("pk", "questions")
+        ) if needs_tags else {}
+
+        buffer = io.StringIO()
+        buffer.write("\ufeff")  # BOM: Excel then reads the file as UTF-8.
+        writer = csv.writer(buffer)
+        writer.writerow(["Candidate email", "Round", "Overall score", "Topics covered"])
+        for row in rows:
+            overall = row["overall"]
+            writer.writerow([
+                _csv_safe(row["candidate_email"]),
+                _csv_safe(f"{row['role_title']} — {row['round_title']}"),
+                "" if overall is None else f"{overall:g}",
+                _csv_safe("; ".join(_topic_names(row["topics"], tags.get(row["pk"])))),
+            ])
+
+        # <org>-shortlist[-<role>-<round>]-<YYYY-MM-DD>.csv, e.g.
+        # evalulabs-demo-shortlist-backend-engineer-system-design-2026-12-15.csv
+        parts = [slugify(organization.name) or "organization", "shortlist"]
+        if round_obj is not None:
+            parts.append(slugify(f"{round_obj.role.title} {round_obj.title}") or f"round-{round_obj.pk}")
+        filename = f"{'-'.join(parts)}-{timezone.localdate():%Y-%m-%d}.csv"
+        response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class OrgRetryAssessmentView(APIView):

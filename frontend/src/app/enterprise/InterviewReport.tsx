@@ -4,7 +4,7 @@
 // in the Interviews tab's first download, the panel is not.
 import { useEffect, useState } from "react";
 import { organizations } from "@/lib/api";
-import type { OrgCandidateInvite, QuestionResult } from "@/lib/api";
+import type { InviteDecision, OrgCandidateInvite, QuestionResult } from "@/lib/api";
 import { ScoreBar } from "@/components/ui";
 import { verdict } from "@/lib/questionVerdict";
 
@@ -157,4 +157,77 @@ export function mergeInvite(row: OrgCandidateInvite | undefined, entry: InviteDe
   const detail = typeof entry === "object" ? entry : undefined;
   if (row && detail) return { ...detail, ...row, feedback: detail.feedback, insights: detail.insights };
   return row ?? detail;
+}
+
+export const DECISION_STYLE: Record<Exclude<InviteDecision, "">, { label: string; bg: string; color: string }> = {
+  selected: { label: "Selected", bg: "var(--success-bg)", color: "#2F6B48" },
+  rejected: { label: "Rejected", bg: "rgba(179,64,42,0.12)", color: "var(--danger)" },
+};
+
+export function DecisionBadge({ decision }: { decision?: InviteDecision }) {
+  if (!decision) return <span className="text-xs" style={{ color: "var(--ink-faint)" }}>—</span>;
+  const s = DECISION_STYLE[decision];
+  return (
+    <span className="inline-flex w-fit items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: s.bg, color: s.color }}>
+      {s.label}
+    </span>
+  );
+}
+
+/**
+ * Select / Reject for a finished interview. Clicking the active choice clears
+ * it. Shows the change at once and puts it back if saving fails; the saved
+ * row from the server replaces it in the table (onChanged).
+ */
+export function DecisionBar({ invite, onChanged, tour }: {
+  invite: OrgCandidateInvite;
+  onChanged: (row: OrgCandidateInvite) => void;
+  tour?: string;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const current = invite.decision ?? "";
+
+  const choose = async (choice: Exclude<InviteDecision, "">) => {
+    const next: InviteDecision = current === choice ? "" : choice;
+    const before = invite;
+    setSaving(true);
+    setError("");
+    onChanged({ ...invite, decision: next });
+    try {
+      onChanged(await organizations.invites.setDecision(invite.id, next));
+    } catch {
+      onChanged(before);
+      setError("Couldn't save the decision. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div data-tour={tour} className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Decision</span>
+      {(Object.keys(DECISION_STYLE) as Exclude<InviteDecision, "">[]).map((choice) => {
+        const active = current === choice;
+        const style = DECISION_STYLE[choice];
+        return (
+          <button
+            key={choice}
+            type="button"
+            disabled={saving}
+            aria-pressed={active}
+            onClick={() => choose(choice)}
+            title={active ? `Clear "${style.label}"` : undefined}
+            className="rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors disabled:opacity-60"
+            style={active
+              ? { background: style.bg, color: style.color, border: `1px solid ${style.color}` }
+              : { background: "var(--surface)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}
+          >
+            {active ? "✓ " : ""}{choice === "selected" ? "Select" : "Reject"}
+          </button>
+        );
+      })}
+      {error && <span className="text-xs" role="alert" style={{ color: "var(--danger)" }}>{error}</span>}
+    </div>
+  );
 }

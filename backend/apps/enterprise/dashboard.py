@@ -25,6 +25,8 @@ def interview_table_columns(organization):
         {"key": "score", "label": "Score", "sortable": True, "width": "80px"},
         # Only an ended interview has a duration.
         {"key": "duration", "label": "Duration", "sortable": True, "width": "90px", "stages": ["finished"]},
+        # The recruiter's Selected / Rejected call; only finished interviews get one.
+        {"key": "decision", "label": "Decision", "sortable": True, "width": "100px", "stages": ["finished"]},
     ]
     if organization.live_camera_enabled:
         columns.append({"key": "live_view", "label": "Live view", "sortable": False, "width": "110px"})

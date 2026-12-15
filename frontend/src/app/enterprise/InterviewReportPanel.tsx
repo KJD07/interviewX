@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { OrgCandidateInvite } from "@/lib/api";
 import QuestionBreakdown from "@/components/QuestionBreakdown";
-import { ScoreSummary, StatusBadge, formatDuration, type InviteDetailEntry } from "./InterviewReport";
+import { DecisionBar, ScoreSummary, StatusBadge, formatDuration, type InviteDetailEntry } from "./InterviewReport";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, summary, [tabindex]:not([tabindex="-1"])';
 
@@ -18,12 +18,14 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function InterviewReportPanel({ invite, entry, onClose, onRetry }: {
+export default function InterviewReportPanel({ invite, entry, onClose, onRetry, onInviteChanged }: {
   /** Row merged with its detail; undefined while a shared link's invite loads. */
   invite: OrgCandidateInvite | undefined;
   entry: InviteDetailEntry | undefined;
   onClose: () => void;
   onRetry: () => void;
+  /** A Select / Reject made here; updates the table row underneath. */
+  onInviteChanged: (row: OrgCandidateInvite) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -113,6 +115,11 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry }
                 <span>{invite.role_title} — {invite.round_title}</span>
                 <StatusBadge status={invite.candidate_status} />
                 {invite.duration_seconds != null && <span>Duration {formatDuration(invite.duration_seconds)}</span>}
+              </div>
+            )}
+            {invite?.session_status === "completed" && (
+              <div className="mt-3">
+                <DecisionBar invite={invite} onChanged={onInviteChanged} />
               </div>
             )}
           </div>

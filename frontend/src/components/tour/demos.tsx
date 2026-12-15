@@ -567,8 +567,13 @@ function EnterpriseReportDemo() {
                     </div>
                   ))}
                 </div>
+                <div className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>8 questions · 5 strong · 2 acceptable · 1 not answered</div>
                 <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[9.5px]" style={{ color: "var(--ink-dim)" }}>8 questions · 5 strong · 2 acceptable · 1 not answered</span>
+                  {/* Same as the real decision bar: Select is chosen (✓), Reject is not. */}
+                  <span className="flex items-center gap-1">
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: "var(--success-bg)", color: "#2F6B48", border: "1px solid #2F6B48" }}>✓ Select</span>
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}>Reject</span>
+                  </span>
                   <span
                     className="whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-shadow duration-300"
                     style={{ background: "var(--ink)", color: "var(--page)", boxShadow: phase === 3 ? "0 0 0 3px var(--lime)" : "none" }}
