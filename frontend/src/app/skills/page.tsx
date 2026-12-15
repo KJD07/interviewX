@@ -11,7 +11,7 @@ import PaginationControls from "@/components/PaginationControls";
 import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { SkeletonCard } from "@/components/Skeleton";
 import InterviewInstructionsModal from "@/components/InterviewInstructionsModal";
-import { PageContainer, PageHeader, EmptyState, Notice, SearchField, IconSpark } from "@/components/ui";
+import { PageContainer, PageHeader, EmptyState, Notice, SearchField, IconSpark, toneFor } from "@/components/ui";
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 
@@ -68,13 +68,12 @@ function ListCard({
       onClick={onClick}
       disabled={disabled}
       className="company-row ui-card w-full p-5 text-left flex flex-col items-stretch justify-between gap-5 disabled:opacity-40"
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
     >
       <div className="flex items-center gap-3 sm:gap-4 min-w-0">
         {avatarLabel && (
           <span
-            className="company-avatar w-11 h-11 rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
-            style={{ background: "var(--success-bg)", color: "var(--olive)" }}
+            className="company-avatar w-11 h-11 rounded-full border-2 flex items-center justify-center text-[13px] font-bold shrink-0 tabular-nums"
+            style={{ background: toneFor(avatarLabel), color: "var(--ink)", borderColor: "var(--ink)" }}
           >
             {avatarLabel}
           </span>
@@ -103,8 +102,8 @@ function ListCard({
 function TonePill({ tone }: { tone: string }) {
   return (
     <span
-      className="company-tonepill hidden sm:inline font-mono text-[10px] uppercase tracking-[0.08em] px-[11px] py-1.5 rounded-full"
-      style={{ background: "var(--page)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
+      className="company-tonepill hidden sm:inline text-[11.5px] px-[11px] py-1.5 rounded-full font-bold"
+      style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}
     >
       {tone.replace(/_/g, " ")}
     </span>
@@ -221,7 +220,7 @@ export default function SkillsPage() {
   return (
     <ProtectedRoute redirect={false}>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <PageContainer>
             <Breadcrumbs crumbs={crumbs} />
 
@@ -357,7 +356,7 @@ export default function SkillsPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                           {v.role.rounds.map((round, i) => (
                             <div key={round.id} className="ui-card card-hover p-5 flex flex-col gap-4">
-                              <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                              <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                                 Round {String(i + 1).padStart(2, "0")}
                               </span>
                               <p className="flex-1 font-display text-[17px] font-bold leading-snug tracking-[-0.015em] break-words" style={{ color: "var(--ink)" }}>

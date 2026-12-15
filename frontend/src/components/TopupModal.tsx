@@ -29,12 +29,12 @@ export default function TopupModal({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      style={{ background: "rgba(6, 10, 20, 0.7)" }}
+      style={{ background: "var(--color-scrim)" }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl p-6"
-        style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+        className="w-full max-w-md rounded-[24px] p-6 shadow-[8px_8px_0_var(--c-lime)]"
+        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-1">
@@ -55,7 +55,7 @@ export default function TopupModal({ onClose }: { onClose: () => void }) {
             <button
               onClick={onClose}
               className="w-full py-2.5 rounded-lg font-semibold text-sm"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              style={{ background: "var(--ink)", color: "var(--c-lime)" }}
             >
               Done
             </button>

@@ -10,34 +10,7 @@
 /* Hallmark · dropped the on-screen site's heads ("Find the right job. Ace the interview.", "Your whole job search, in one place.", "Then rehearse the questions people were actually asked") and its 12:41 menubar clock · they were a second copy of the homepage drawn on the 3D monitor; the hero, six moves and interviews sections carry the same content */
 /* Hallmark · answered F7 · the playful genre sets chips and match scores as pills; boxes and frames keep the card radius */
 
-/* Tokens. No other stylesheet in the app uses these names (checked), so they can live on :root. */
-:root {
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
-  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 4.6vw + 1rem, 5.5rem);
-  --text-section: clamp(2.25rem, 3vw + 1rem, 4rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-
-  --color-paper: oklch(97.6% 0.006 150); --color-paper-2: oklch(95% 0.012 152); --color-paper-3: oklch(91.5% 0.016 152);
-  --color-ink: oklch(28% 0.038 176); --color-ink-2: oklch(36% 0.045 172); --color-muted: oklch(49% 0.03 168);
-  --color-rule: oklch(88% 0.017 157);
-  --color-accent: oklch(93% 0.167 120); --color-accent-ink: oklch(28% 0.038 176); --color-focus: oklch(47% 0.13 160);
-  --color-night: oklch(22% 0.04 176); --color-night-2: oklch(30% 0.05 174); --color-night-ink: oklch(96% 0.02 130); --color-night-dim: oklch(80% 0.03 150);
-  --color-scrim: oklch(22% 0.04 176 / 0.65); --color-ink-wash: oklch(28% 0.038 176 / 0.14); --color-dots: oklch(96% 0.02 130 / 0.09); --color-orbit: oklch(93% 0.167 120 / 0.35); --color-lift: oklch(15% 0.04 176 / 0.55);
-
-  --c-lime: oklch(93% 0.167 120); --c-coral: oklch(75% 0.15 38); --c-sky: oklch(84% 0.09 228); --c-sun: oklch(90% 0.14 95); --c-mint: oklch(87% 0.11 168); --c-peach: oklch(87% 0.08 60);
-  --t-lime: oklch(96% 0.06 120); --t-coral: oklch(95% 0.035 38); --t-sky: oklch(96% 0.025 228); --t-sun: oklch(97% 0.045 95); --t-mint: oklch(96% 0.035 168); --t-peach: oklch(96% 0.03 60);
-
-  --font-display: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-outlier: "Fraunces", Georgia, serif;
-  --radius-panel: 40px; --radius-card: 24px; --radius-inner: 14px; --radius-chip: 10px; --radius-pill: 999px; --rule-hair: 1px; --edge: 2px;
-  --shadow-btn: 4px 4px 0 var(--c-coral); --shadow-lift: 0 30px 60px -20px var(--color-lift);
-  --nav-h: 80px;
-  --tracking-display: -0.04em; --display-weight: 700;
-}
+/* Tokens live in globals.css so the signed-in app shares them. */
 
 .hm { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.55; caret-color: var(--color-focus); }
 

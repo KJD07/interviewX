@@ -115,9 +115,9 @@ function OpeningsContent() {
     <>
       <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-label mb-2">Hiring workspace</p>
-          <h1 className="font-display text-[30px] font-bold leading-tight" style={{ color: "var(--ink)" }}>Job openings</h1>
-          <p className="mt-1 max-w-2xl text-sm" style={{ color: "var(--ink-dim)" }}>
+          <p className="ui-eyebrow mb-3.5">Hiring workspace</p>
+          <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em]" style={{ color: "var(--ink)" }}>Job openings</h1>
+          <p className="mt-3 max-w-2xl text-[15px] leading-snug" style={{ color: "var(--color-ink-2)" }}>
             Post a job on EvaluLabs. Candidates apply with their profile and answer your questions; you review them here and
             invite the ones you like to an AI interview. Live postings archive after {data?.max_live_days ?? 60} days, and
             archived ones are deleted with their applicants after {data?.purge_days ?? 15} days.
@@ -174,7 +174,7 @@ export default function EnterpriseOpeningsPage() {
   return (
     <ProtectedRoute>
       <AppShell enterprise>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <main className="mx-auto max-w-[1100px] px-4 pb-16 pt-8 sm:px-10 fade-up">
             <OpeningsContent />
           </main>

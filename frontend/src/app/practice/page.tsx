@@ -205,7 +205,7 @@ export default function PracticePage() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <PageContainer>
             {sel?.kind === "role" ? (
               <RolePractice id={sel.id} onBack={() => pick({ kind: "pick" })} />

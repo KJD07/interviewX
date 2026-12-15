@@ -106,7 +106,7 @@ function EntryList<T extends { [K in keyof T]: string }>({
   return (
     <div className="space-y-3">
       {items.map((item, i) => (
-        <div key={i} className="rounded-[14px] p-4" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+        <div key={i} className="rounded-[14px] p-4" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
           <div className="flex justify-between items-center gap-3 mb-3">
             <span className="text-sm font-semibold truncate" style={{ color: "var(--ink)" }}>{title(item) || "New entry"}</span>
             <button type="button" className="btn btn-danger btn-sm" onClick={() => onChange(items.filter((_, j) => j !== i))}>
@@ -702,7 +702,7 @@ function ProfileContent() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <PageContainer>
             <PageHeader
               eyebrow="Profile"
@@ -712,7 +712,7 @@ function ProfileContent() {
                 profile && (
                   <div className="ui-card px-4 py-3 w-full sm:w-56">
                     <div className="flex items-baseline justify-between mb-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>
+                      <span className="text-[11.5px] font-bold" style={{ color: "var(--ink-faint)" }}>
                         Profile
                       </span>
                       <span className="font-display text-[15px] font-bold tabular-nums" style={{ color: "var(--ink)" }}>

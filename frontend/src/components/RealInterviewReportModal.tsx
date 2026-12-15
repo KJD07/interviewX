@@ -11,8 +11,7 @@ interface Props {
 }
 
 const inputStyle =
-  "w-full rounded-xl px-3.5 py-2.5 text-sm bg-[var(--page)] border border-[var(--border-mid)] text-[var(--ink)] " +
-  "transition-colors focus:outline-none focus:border-[var(--accent)] disabled:opacity-40";
+  "ui-input !h-auto !py-2.5 disabled:opacity-40";
 
 function Field({
   label,
@@ -27,7 +26,7 @@ function Field({
 }) {
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wider mb-1.5" style={{ color: "var(--ink-dim)" }}>
+      <label className="block text-xs font-bold mb-1.5" style={{ color: "var(--ink-dim)" }}>
         {label}
       </label>
       {children}
@@ -183,11 +182,11 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-4 py-8"
-      style={{ background: "rgba(6, 10, 20, 0.7)" }}
+      style={{ background: "var(--color-scrim)" }}
     >
       <div
-        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl fade-up shadow-[0_20px_60px_rgba(15,23,42,0.35)]"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] fade-up shadow-[8px_8px_0_var(--c-lime)]"
+        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
       >
         {/* Decorative glow, matching the homepage hero */}
         <div
@@ -360,7 +359,7 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
                 onClick={goBack}
                 disabled={submitting}
                 className="px-5 py-3 rounded-full text-sm font-semibold transition-colors"
-                style={{ background: "var(--page)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}
+                style={{ background: "var(--page)", color: "var(--ink-dim)", border: "2px solid var(--ink)" }}
               >
                 Back
               </button>
@@ -377,7 +376,7 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
                   setStep(1);
                 }}
                 className="flex-1 py-3 rounded-full text-sm font-semibold transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Continue
               </button>
@@ -387,7 +386,7 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
               <button
                 onClick={onClose}
                 className="flex-1 py-3 rounded-full text-sm font-semibold transition-colors hover:opacity-90"
-                style={{ background: "var(--page)", color: "var(--ink)", border: "1px solid var(--border-mid)" }}
+                style={{ background: "var(--page)", color: "var(--ink)", border: "2px solid var(--ink)" }}
               >
                 Close
               </button>
@@ -397,7 +396,7 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
               <button
                 onClick={goNext}
                 className="flex-1 py-3 rounded-full text-sm font-semibold transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Continue
               </button>
@@ -408,7 +407,7 @@ export default function RealInterviewReportModal({ sessionId, onClose, onSubmitt
                 onClick={() => submit("yes")}
                 disabled={submitting}
                 className="flex-1 py-3 rounded-full text-sm font-semibold transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 {submitting ? "Submitting…" : "Submit"}
               </button>

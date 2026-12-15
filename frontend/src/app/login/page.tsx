@@ -60,7 +60,7 @@ function LoginContent() {
 
   return (
     <AuthPageShell
-      eyebrow="CANDIDATES · HIRING TEAMS"
+      eyebrow="Candidates · Hiring teams"
       title={
         <>
           One login for both sides of the <em className="font-accent">table</em>.
@@ -72,34 +72,34 @@ function LoginContent() {
         <div className="mt-3 grid grid-cols-2 gap-3">
           <Link
             href="/"
-            className="card-hover flex flex-col rounded-[18px] border border-white/15 bg-[color-mix(in_srgb,var(--ink)_86%,transparent)] p-4 text-[var(--page)] shadow-[0_10px_34px_rgba(23,42,32,0.14)] backdrop-blur-xl"
+            className="card-hover flex flex-col rounded-[18px] border-2 border-[var(--color-night-dim)] bg-[var(--color-night-2)] p-4 text-[var(--color-night-ink)]"
           >
-            <span className="font-mono text-[10px] tracking-[0.16em] text-[var(--lime)]">
-              EVALULABS
+            <span className="text-[12px] text-[var(--c-lime)] font-bold">
+              EvaluLabs
             </span>
-            <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
+            <span className="font-display mt-2 text-[18px] font-bold tracking-[-0.025em]">
               Mock interviews
             </span>
-            <span className="mt-1 hidden text-[13px] leading-snug text-[#C9C8BF] sm:block">
+            <span className="mt-1 hidden text-[13px] leading-snug text-[var(--color-night-dim)] sm:block">
               Verified company questions, voice mode, and a readiness score that climbs.
             </span>
           </Link>
           <Link
             href="/contact"
-            className="card-hover flex flex-col rounded-[18px] border border-white/50 bg-[color-mix(in_srgb,var(--lime)_82%,transparent)] p-4 text-[var(--ink)] shadow-[0_10px_34px_rgba(23,42,32,0.12)] backdrop-blur-xl"
+            className="card-hover flex flex-col rounded-[18px] border-2 border-[var(--ink)] bg-[var(--c-lime)] p-4 text-[var(--ink)]"
           >
-            <span className="font-mono text-[10px] tracking-[0.16em]">HIRE WITH US</span>
-            <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
+            <span className="text-[12px] font-bold">Hire with us</span>
+            <span className="font-display mt-2 text-[18px] font-bold tracking-[-0.025em]">
               Talk to sales
             </span>
-            <span className="mt-1 hidden text-[13px] leading-snug text-[#3C4118] sm:block">
+            <span className="mt-1 hidden text-[13px] leading-snug text-[var(--color-ink-2)] sm:block">
               Hiring teams and colleges don&apos;t self-serve. We stand up the workspace with you.
             </span>
           </Link>
         </div>
       }
     >
-      <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--olive)]">SIGN IN</p>
+      <p className="ui-eyebrow">Sign in</p>
       <h2 className="font-display mt-2 text-[22px] font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-[26px]">
         Welcome back
       </h2>
@@ -114,7 +114,7 @@ function LoginContent() {
 
       <div className="my-6 flex items-center gap-3">
         <div className="h-px flex-1 bg-[var(--border-mid)]" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-faint)]">
+        <span className="text-[11.5px] text-[var(--ink-faint)] font-bold">
           or email
         </span>
         <div className="h-px flex-1 bg-[var(--border-mid)]" />
@@ -179,7 +179,7 @@ function LoginContent() {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-full bg-[var(--ink)] py-3.5 text-[15px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] disabled:opacity-50"
+          className="btn btn-primary w-full !min-h-[52px] !text-[15px]"
         >
           {submitting ? "Signing in…" : "Sign in"}
         </button>

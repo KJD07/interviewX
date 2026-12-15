@@ -87,13 +87,13 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
       />
       <div className="relative grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
         <div>
-          <div className="mb-[18px] font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--lime)]">
+          <div className="mb-[18px] text-[11.5px] text-[var(--lime)] font-bold">
             Partnership program
           </div>
           <h1 className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] sm:text-[52px]">
             Refer people to EvaluLabs.
           </h1>
-          <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[#d0ded4]">
+          <p className="mt-[18px] max-w-[440px] text-base leading-relaxed text-[var(--color-night-dim)]">
             Request access to refer organizations and practice candidates. After approval you
             get a referral link and code for Enterprise and Practice, plus commission on
             attributed enterprise revenue.
@@ -115,13 +115,13 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div
-              className="rounded-xl border px-4 py-3 text-[13px] text-[#d0ded4]"
+              className="rounded-xl border px-4 py-3 text-[13px] text-[var(--color-night-dim)]"
               style={{ borderColor: "rgba(255,255,255,0.12)", background: "#17171A" }}
             >
               Email <strong className="text-[var(--hero-text)]">{user?.email}</strong>
             </div>
             <label className="block">
-              <span className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#d0ded4]">
+              <span className="mb-2 block text-[11.5px] text-[var(--color-night-dim)] font-bold">
                 Contact number
               </span>
               <input
@@ -142,7 +142,7 @@ function PartnerAccessRequestForm({ onSubmitted }: { onSubmitted: () => void }) 
             >
               {submitting ? "Submitting…" : "Request access →"}
             </button>
-            <p className="text-xs text-[#d0ded4]">
+            <p className="text-xs text-[var(--color-night-dim)]">
               One request per account. Your referral code and dashboard unlock after admin approval.
             </p>
           </form>
@@ -274,8 +274,8 @@ function PartnerDashboardContent() {
         {data && (
           <>
             <div className="mb-8">
-              <div className="font-label mb-2.5">B2B partner program</div>
-              <h1 className="font-display text-[32px] font-bold leading-none tracking-[-0.035em] text-[var(--ink)] sm:text-[44px]">
+              <div className="ui-eyebrow mb-3.5">B2B partner program</div>
+              <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em] text-[var(--ink)]">
                 Partner dashboard
               </h1>
               <p className="mt-3 max-w-[560px] text-sm leading-relaxed text-[var(--ink-dim)]">
@@ -307,22 +307,22 @@ function PartnerDashboardContent() {
               </p>
               <div className="space-y-3 mb-3">
                 <div>
-                  <div className="text-xs font-mono uppercase tracking-wide mb-1" style={{ color: "var(--ink-faint)" }}>
+                  <div className="text-[12px] tracking-wide mb-1 font-bold" style={{ color: "var(--ink-faint)" }}>
                     Practice (pricing)
                   </div>
                   <div
-                    className="rounded-xl px-4 py-3 font-mono text-sm break-all"
+                    className="rounded-xl px-4 py-3 text-sm break-all font-bold tabular-nums"
                     style={{ background: "var(--page)", color: "var(--ink)" }}
                   >
                     {practiceShareUrl}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs font-mono uppercase tracking-wide mb-1" style={{ color: "var(--ink-faint)" }}>
+                  <div className="text-[12px] tracking-wide mb-1 font-bold" style={{ color: "var(--ink-faint)" }}>
                     Enterprise
                   </div>
                   <div
-                    className="rounded-xl px-4 py-3 font-mono text-sm break-all"
+                    className="rounded-xl px-4 py-3 text-sm break-all font-bold tabular-nums"
                     style={{ background: "var(--page)", color: "var(--ink)" }}
                   >
                     {enterpriseShareUrl}
@@ -430,7 +430,7 @@ function PartnerDashboardContent() {
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-mono text-sm" style={{ color: "var(--ink)" }}>
+                          <div className="text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
                             {moneyFromPaise(row.commission_amount_paise, currency)}
                           </div>
                           <div className="text-xs" style={{ color: "var(--ink-dim)" }}>

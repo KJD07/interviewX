@@ -69,9 +69,9 @@ export default function TourHelpButton({ onStart }: { onStart?: () => void }) {
         <div
           role="menu"
           className="absolute bottom-full left-0 right-0 mb-2 rounded-[12px] p-1.5 z-10 shadow-[0_12px_32px_rgba(20,19,15,0.16)]"
-          style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+          style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
         >
-          <div className="px-2.5 pt-1.5 pb-1 font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>
+          <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold" style={{ color: "var(--ink-faint)" }}>
             Product tour
           </div>
           {items.map((item) => (

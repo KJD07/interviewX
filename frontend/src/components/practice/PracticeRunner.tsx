@@ -133,7 +133,7 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
                   <span className="tag">{q.source}</span>
                   <span className="tag tag-outline">{CATEGORY_LABEL[q.category]}</span>
                 </div>
-                <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                   Question {Math.min(idx, shown.length - 1) + 1} of {shown.length}
                 </span>
               </div>
@@ -176,7 +176,7 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
               )}
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                   {words} word{words === 1 ? "" : "s"}
                 </span>
                 <div className="flex flex-wrap gap-2">
@@ -211,7 +211,7 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
 
               {result && (
                 <div className="mt-5 pt-5 border-t space-y-4" style={{ borderColor: "var(--border)" }}>
-                  <div className="rounded-[14px] p-4" style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                  <div className="rounded-[14px] p-4" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
                     <div className="flex items-baseline justify-between gap-3 mb-2.5">
                       <span
                         className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] tabular-nums"
@@ -220,7 +220,7 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
                         {result.score}
                         <span className="text-[16px] font-medium" style={{ color: "var(--ink-faint)" }}>/10</span>
                       </span>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>
+                      <span className="text-[11.5px] font-bold" style={{ color: "var(--ink-faint)" }}>
                         Your score
                       </span>
                     </div>
@@ -249,8 +249,8 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
         </div>
 
         <aside className="grid grid-cols-2 lg:grid-cols-1 gap-4">
-          <StatTile label="Answered" value={scores.length} hint={`of ${questions.length}`} />
-          <StatTile label="Avg. score" value={avg ?? "—"} suffix={avg !== undefined ? "/10" : undefined} hint="This visit" />
+          <StatTile tone="lime" label="Answered" value={scores.length} hint={`of ${questions.length}`} />
+          <StatTile tone="sky" label="Avg. score" value={avg ?? "—"} suffix={avg !== undefined ? "/10" : undefined} hint="This visit" />
           <Card className="col-span-2 lg:col-span-1 !p-3">
             <div className="font-label mb-2 px-2 pt-1">Questions</div>
             <ol className="max-h-[360px] overflow-y-auto space-y-0.5">
@@ -264,12 +264,12 @@ export default function PracticeRunner({ questions }: { questions: PracticeQuest
                       className="w-full text-left flex items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-[13px] leading-snug"
                       style={{ background: active ? "var(--surface-2)" : "transparent", color: "var(--ink-dim)" }}
                     >
-                      <span className="font-mono text-[11px] mt-0.5 w-5 shrink-0" style={{ color: "var(--ink-faint)" }}>{i + 1}</span>
+                      <span className="text-[11px] mt-0.5 w-5 shrink-0 font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>{i + 1}</span>
                       <span className="flex-1 min-w-0 line-clamp-2" style={{ color: active ? "var(--ink)" : undefined }}>
                         {item.question_text}
                       </span>
                       {r && (
-                        <span className="font-mono text-[11px] font-semibold tabular-nums shrink-0" style={{ color: scoreColor(r.score) }}>
+                        <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: scoreColor(r.score) }}>
                           {r.score}
                         </span>
                       )}

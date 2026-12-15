@@ -56,7 +56,7 @@ export function ScoreSummary({ scores }: { scores: Record<string, number> | null
   if (entries.length === 0) return null;
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--ink-faint)" }}>
+      <p className="text-xs font-bold mb-2" style={{ color: "var(--ink-faint)" }}>
         AI assessment scores
       </p>
       <div className="ui-card grid items-center gap-6 p-5 sm:grid-cols-[auto_1fr]">
@@ -206,7 +206,7 @@ export function DecisionBar({ invite, onChanged, tour }: {
 
   return (
     <div data-tour={tour} className="flex flex-wrap items-center gap-2">
-      <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Decision</span>
+      <span className="text-xs font-bold" style={{ color: "var(--ink-faint)" }}>Decision</span>
       {(Object.keys(DECISION_STYLE) as Exclude<InviteDecision, "">[]).map((choice) => {
         const active = current === choice;
         const style = DECISION_STYLE[choice];

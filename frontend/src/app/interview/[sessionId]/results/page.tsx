@@ -26,27 +26,27 @@ function ScoreRing({ value, label }: { value: number | undefined; label: string 
           <circle
             cx="36" cy="36" r={radius}
             fill="none"
-            stroke="var(--border-mid)"
-            strokeWidth="6"
+            stroke="var(--color-ink-wash)"
+            strokeWidth="7"
           />
           <circle
             cx="36" cy="36" r={radius}
             fill="none"
             stroke={color}
-            strokeWidth="6"
+            strokeWidth="7"
             strokeLinecap="round"
             strokeDasharray={`${filled} ${circ}`}
             style={{ transition: "stroke-dasharray 0.8s ease" }}
           />
         </svg>
         <div
-          className="absolute inset-0 flex items-center justify-center text-lg font-bold"
+          className="absolute inset-0 flex items-center justify-center text-xl font-bold tabular-nums"
           style={{ color: value !== undefined ? color : "var(--ink-faint)" }}
         >
           {value !== undefined ? value : "—"}
         </div>
       </div>
-      <span className="max-w-[84px] text-center text-[10px] font-medium uppercase leading-tight tracking-[0.08em] sm:max-w-none sm:text-xs sm:tracking-wider" style={{ color: "var(--ink-dim)" }}>
+      <span className="max-w-[84px] text-center text-[12px] font-bold leading-tight sm:max-w-none sm:text-xs" style={{ color: "var(--ink-dim)" }}>
         {label}
       </span>
     </div>
@@ -73,7 +73,7 @@ function TranscriptBubble({ msg }: { msg: { role: "user" | "ai"; text: string; t
         className="max-w-[78%] rounded-xl px-4 py-2.5 text-sm leading-relaxed"
         style={
           isUser
-            ? { background: "rgba(99,102,241,0.1)", color: "var(--ink)", border: "1px solid rgba(99,102,241,0.2)" }
+            ? { background: "var(--t-lime)", color: "var(--ink)", border: "2px solid var(--ink)" }
             : { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border-mid)" }
         }
       >
@@ -310,20 +310,19 @@ export default function ResultsPage() {
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen" style={{ background: "var(--page)" }}>
+      <div className="min-h-screen">
 
         {/* Nav */}
         <nav
-          className="flex items-center justify-between px-6 py-4 border-b"
-          style={{ borderColor: "var(--surface)" }}
+          className="sticky top-0 z-30 flex items-center justify-between px-6 py-3.5 border-b-2"
+          style={{ borderColor: "var(--ink)", background: "var(--color-paper)" }}
         >
-          <span className="text-base font-bold tracking-tight" style={{ color: "var(--ink)" }}>
+          <span className="font-display text-lg font-bold tracking-tight" style={{ color: "var(--ink)" }}>
             EvaluLabs
           </span>
           <button
             onClick={() => router.push(plan.hasInsights ? "/dashboard" : "/companies")}
-            className="text-sm hover:underline"
-            style={{ color: "var(--ink-dim)" }}
+            className="btn btn-secondary btn-sm"
           >
             {plan.hasInsights ? "← Dashboard" : "← Companies"}
           </button>
@@ -334,12 +333,12 @@ export default function ResultsPage() {
           {/* Header */}
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <h1 className="font-display text-3xl font-bold" style={{ color: "var(--ink)" }}>
+              <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em]" style={{ color: "var(--ink)" }}>
                 Interview Results
               </h1>
               <span
-                className="text-xs font-medium px-2.5 py-1 rounded-full"
-                style={{ background: "rgba(63,143,94,0.1)", color: "var(--success)" }}
+                className="tag tag-success"
+                style={{ rotate: "-3deg" }}
               >
                 Completed
               </span>
@@ -353,22 +352,19 @@ export default function ResultsPage() {
           {/* Overall score banner */}
           <div
             className="ui-card px-5 py-6 flex flex-wrap items-center gap-6 sm:px-8"
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--border)",
-            }}
+            style={{ background: "var(--c-lime)" }}
           >
             <div
-              className="flex h-28 w-28 shrink-0 items-baseline justify-center rounded-full border-[7px] pt-8 text-3xl font-bold tabular-nums"
-              style={{ borderColor: overallColor, color: overallColor }}
+              className="flex h-28 w-28 shrink-0 items-baseline justify-center rounded-full border-[7px] pt-7 tabular-nums"
+              style={{ borderColor: overallColor, color: "var(--ink)", background: "var(--surface)", outline: "2px solid var(--ink)" }}
             >
-              {overall !== undefined ? overall : "—"}
-              <span className="text-sm font-normal" style={{ color: "var(--ink-faint)" }}>
+              <span className="ui-figure text-[44px]">{overall !== undefined ? overall : "—"}</span>
+              <span className="text-sm font-bold" style={{ color: "var(--color-ink-2)" }}>
                 /10
               </span>
             </div>
             <div className="min-w-[150px] flex-1">
-              <p className="text-xl font-semibold" style={{ color: "var(--ink)" }}>
+              <p className="font-display text-[26px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
                 Overall Score
               </p>
               <p className="text-sm mt-0.5" style={{ color: "var(--ink-dim)" }}>
@@ -387,8 +383,8 @@ export default function ResultsPage() {
             <div
               className="rounded-lg px-4 py-3 text-xs font-medium"
               style={{
-                background: "rgba(239,68,68,0.1)",
-                border: "1px solid rgba(239,68,68,0.25)",
+                background: "var(--t-coral)",
+                border: "2px solid var(--danger)",
                 color: "var(--danger)",
               }}
             >
@@ -399,10 +395,9 @@ export default function ResultsPage() {
           {/* Score breakdown — paid plans only */}
           {plan.hasInsights ? (
             <div
-              className="rounded-[18px] px-4 py-5 sm:px-6 sm:py-6"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              className="ui-card px-4 py-5 sm:px-6 sm:py-6"
             >
-              <h2 className="mb-5 text-sm font-semibold uppercase tracking-wider sm:mb-6" style={{ color: "var(--ink-dim)" }}>
+              <h2 className="font-display text-[21px] font-bold tracking-[-0.03em] mb-5 sm:mb-6" style={{ color: "var(--ink)" }}>
                 Score breakdown
               </h2>
               <div className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -425,7 +420,7 @@ export default function ResultsPage() {
               <button
                 onClick={() => router.push("/pricing")}
                 className="mt-4 px-5 py-2 rounded-full text-sm font-semibold"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 See upgrade options →
               </button>
@@ -435,10 +430,9 @@ export default function ResultsPage() {
           {/* Per-question grades behind the overall score */}
           {plan.hasInsights && s.insights?.questions && s.insights.questions.length > 0 && (
             <div
-              className="rounded-[18px] px-4 py-5 sm:px-6 sm:py-6"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              className="ui-card px-4 py-5 sm:px-6 sm:py-6"
             >
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider" style={{ color: "var(--ink-dim)" }}>
+              <h2 className="font-display text-[21px] font-bold tracking-[-0.03em] mb-2" style={{ color: "var(--ink)" }}>
                 Question by question
               </h2>
               <QuestionBreakdown questions={s.insights.questions} />
@@ -448,10 +442,9 @@ export default function ResultsPage() {
           {/* Feedback */}
           {s.feedback && (
             <div
-              className="rounded-xl px-6 py-5"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              className="ui-card px-6 py-5"
             >
-              <h2 className="text-sm font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--ink-dim)" }}>
+              <h2 className="font-display text-[21px] font-bold tracking-[-0.03em] mb-3" style={{ color: "var(--ink)" }}>
                 AI feedback
               </h2>
               <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: "var(--ink)" }}>
@@ -463,16 +456,15 @@ export default function ResultsPage() {
           {/* AI Insights — topic breakdown + improvement areas, paid plans only */}
           {plan.hasInsights && s.insights && (s.insights.topics?.length || s.insights.improvement_areas?.length) ? (
             <div
-              className="rounded-xl px-6 py-6"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              className="ui-card px-6 py-6"
             >
-              <h2 className="text-sm font-semibold uppercase tracking-wider mb-4" style={{ color: "var(--ink-dim)" }}>
+              <h2 className="font-display text-[21px] font-bold tracking-[-0.03em] mb-4" style={{ color: "var(--ink)" }}>
                 AI insights
               </h2>
 
               {s.insights.topics && s.insights.topics.length > 0 && (
                 <div className="mb-6">
-                  <p className="text-xs font-medium uppercase tracking-wider mb-3" style={{ color: "var(--ink-faint)" }}>
+                  <p className="text-xs font-bold mb-3" style={{ color: "var(--ink-faint)" }}>
                     Topic-by-topic
                   </p>
                   <div className="space-y-3">
@@ -503,7 +495,7 @@ export default function ResultsPage() {
 
               {s.insights.improvement_areas && s.insights.improvement_areas.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wider mb-3" style={{ color: "var(--ink-faint)" }}>
+                  <p className="text-xs font-bold mb-3" style={{ color: "var(--ink-faint)" }}>
                     Focus on next
                   </p>
                   <div className="space-y-3">
@@ -511,7 +503,7 @@ export default function ResultsPage() {
                       <div
                         key={i}
                         className="rounded-lg px-4 py-3"
-                        style={{ background: "rgba(99,102,241,0.06)", border: "1px solid rgba(99,102,241,0.15)" }}
+                        style={{ background: "var(--t-sky)", border: "2px solid var(--ink)" }}
                       >
                         <p className="text-sm font-semibold" style={{ color: "var(--accent)" }}>
                           {a.area}
@@ -529,18 +521,15 @@ export default function ResultsPage() {
 
           {/* Transcript toggle */}
           {s.transcript && s.transcript.length > 0 && (
-            <div
-              className="rounded-xl overflow-hidden"
-              style={{ border: "1px solid var(--border-mid)" }}
-            >
+            <div className="ui-card overflow-hidden">
               <button
                 onClick={() => setShowTranscript((v) => !v)}
                 className="w-full flex items-center justify-between px-6 py-4"
                 style={{ background: "var(--surface)" }}
               >
                 <h2
-                  className="text-sm font-semibold uppercase tracking-wider"
-                  style={{ color: "var(--ink-dim)" }}
+                  className="font-display text-[21px] font-bold tracking-[-0.03em]"
+                  style={{ color: "var(--ink)" }}
                 >
                   Transcript ({s.transcript.length} messages)
                 </h2>
@@ -590,20 +579,14 @@ export default function ResultsPage() {
           <div className="flex gap-3 pb-6">
             <button
               onClick={() => router.push("/companies")}
-              className="flex-1 py-3 rounded-full text-sm font-semibold"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              className="btn btn-lime flex-1 !min-h-[52px]"
             >
               Practice again
             </button>
             {plan.hasInsights && (
               <button
                 onClick={() => router.push("/dashboard")}
-                className="flex-1 py-3 rounded-full text-sm font-semibold"
-                style={{
-                  background: "var(--surface)",
-                  color: "var(--ink)",
-                  border: "1px solid var(--border-mid)",
-                }}
+                className="btn btn-secondary flex-1 !min-h-[52px]"
               >
                 Dashboard
               </button>

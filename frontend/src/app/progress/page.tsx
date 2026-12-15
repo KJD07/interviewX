@@ -26,13 +26,13 @@ function MomentumBadge({ momentum, onDark = false }: { momentum: number | null; 
   const down = momentum < -0.05;
   // On the ink card the light-surface red/green go muddy — use the tinted pair.
   const color = up
-    ? onDark ? "var(--lime)" : "var(--success)"
+    ? onDark ? "var(--c-lime)" : "var(--success)"
     : down
-    ? onDark ? "#E58A72" : "var(--danger)"
-    : onDark ? "#A3A29A" : "var(--ink-dim)";
+    ? onDark ? "var(--c-coral)" : "var(--danger)"
+    : onDark ? "var(--color-night-dim)" : "var(--ink-dim)";
   const arrow = up ? "↑" : down ? "↓" : "→";
   return (
-    <span className="font-mono text-xs" style={{ color }}>
+    <span className="text-xs font-bold tabular-nums" style={{ color }}>
       {arrow} {momentum > 0 ? "+" : ""}
       {momentum} / session
     </span>
@@ -50,10 +50,10 @@ function ConsistencyBadge({
   const label = { high: "Consistent", medium: "Somewhat consistent", low: "Inconsistent" }[consistency];
   return (
     <span
-      className="text-xs px-3 py-1.5 rounded-full"
+      className="text-xs font-bold px-3 py-1.5 rounded-full"
       style={
         onDark
-          ? { background: "rgba(216,250,75,0.16)", color: "var(--lime)" }
+          ? { background: "var(--c-lime)", color: "var(--ink)" }
           : { background: "var(--surface-2)", color: "var(--ink-dim)" }
       }
     >
@@ -93,7 +93,7 @@ export default function ProgressPage() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           {!isPro && (
             <nav
               className="flex items-center justify-between px-6 py-4 border-b"
@@ -132,7 +132,7 @@ export default function ProgressPage() {
             {loading ? (
               <div className="space-y-4 fade-up">
                 <Skeleton className="h-[220px] !rounded-[18px]" />
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-2">
                   {[1, 2, 3].map((n) => <SkeletonStatCard key={n} />)}
                 </div>
               </div>
@@ -153,27 +153,32 @@ export default function ProgressPage() {
               <>
                 {/* Hero readiness card */}
                 <div
-                  className="ui-card mb-4 grid grid-cols-1 gap-8 rounded-[18px] p-6 sm:p-7 lg:grid-cols-[1fr_1.1fr] lg:items-center"
-                  style={{ background: "var(--surface)", color: "var(--ink)" }}
+                  className="mb-6 grid grid-cols-1 gap-8 rounded-[28px] border-2 p-6 sm:p-8 lg:grid-cols-[1fr_1.1fr] lg:items-center"
+                  style={{
+                    borderColor: "var(--ink)",
+                    background: "radial-gradient(circle at 1px 1px, var(--color-dots) 1px, transparent 0) 0 0 / 28px 28px, var(--color-night)",
+                    color: "var(--color-night-ink)",
+                    boxShadow: "8px 8px 0 var(--c-lime)",
+                  }}
                 >
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] mb-3.5" style={{ color: "var(--olive)" }}>
+                    <div className="text-[12px] mb-3.5 font-bold" style={{ color: "var(--c-lime)" }}>
                       Overall readiness · last 3 avg
                     </div>
                     <div className="flex flex-wrap items-end gap-3.5 mb-3.5">
-                      <span className="font-display text-[52px] sm:text-[66px] font-bold leading-[0.9] tracking-[-0.05em] tabular-nums">
+                      <span className="ui-figure text-[72px] sm:text-[92px] tabular-nums" style={{ color: "var(--c-lime)" }}>
                         {heroScore ?? "—"}
                       </span>
-                      <span className="font-display text-[22px] mb-2" style={{ color: "var(--ink-faint)" }}>/10</span>
+                      <span className="font-display text-[22px] font-bold mb-2" style={{ color: "var(--color-night-dim)" }}>/10</span>
                       <span className="mb-3">
-                        <MomentumBadge momentum={data.momentum} />
+                        <MomentumBadge momentum={data.momentum} onDark />
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <ConsistencyBadge consistency={data.consistency} />
+                      <ConsistencyBadge consistency={data.consistency} onDark />
                       <span
-                        className="text-xs px-3 py-1.5 rounded-full"
-                        style={{ background: "var(--surface-2)", color: "var(--ink-dim)" }}
+                        className="text-xs font-bold px-3 py-1.5 rounded-full border-2"
+                        style={{ borderColor: "var(--color-night-dim)", color: "var(--color-night-ink)" }}
                       >
                         {data.total_completed} completed interview{data.total_completed === 1 ? "" : "s"}
                       </span>
@@ -182,14 +187,14 @@ export default function ProgressPage() {
                   <div>
                     <LineChart
                       data={data.overall_trend}
-                      color="var(--olive)"
-                      fill="rgba(19,101,73,0.14)"
+                      color="var(--c-lime)"
+                      fill="oklch(93% 0.167 120 / 0.14)"
                       height={96}
                       endDot
                     />
                     <div
-                      className="flex justify-between font-mono text-[10px] mt-2 uppercase"
-                      style={{ color: "var(--ink-dim)" }}
+                      className="flex justify-between text-[12px] mt-2 font-bold"
+                      style={{ color: "var(--color-night-dim)" }}
                     >
                       <span>Session 01</span>
                       <span>
@@ -303,15 +308,15 @@ function TopicsCard({ topics, router }: { topics: ProgressTopic[]; router: Retur
                 <div className="grid grid-cols-[1.15fr_1fr_34px_30px] items-center gap-3.5">
                   <span className="text-sm break-words" style={{ color: early ? "var(--ink-dim)" : "var(--ink)" }} title={t.name}>
                     {t.name}
-                    <span className="block font-mono text-[10px] uppercase tracking-[0.08em]" style={{ color }}>
+                    <span className="block text-[11.5px] font-bold" style={{ color }}>
                       {LEVEL_LABEL[t.level]}
                     </span>
                   </span>
                   <ScoreBar value={t.average} />
-                  <span className="font-mono text-[13px] font-bold text-right tabular-nums" style={{ color }}>
+                  <span className="text-[13px] font-bold text-right tabular-nums" style={{ color }}>
                     {t.average}
                   </span>
-                  <span className="font-mono text-[11px] text-right" style={{ color: "var(--ink-faint)" }} title="Questions graded on this topic">
+                  <span className="text-[11px] text-right font-bold tabular-nums" style={{ color: "var(--ink-faint)" }} title="Questions graded on this topic">
                     {t.attempts}×
                   </span>
                 </div>
@@ -386,9 +391,9 @@ function DetailedView({
     color: string;
     fill: string;
   }[] = [
-    { key: "communication", label: "Communication", color: "var(--success)", fill: "rgba(63,143,94,0.1)" },
-    { key: "technical", label: "Technical", color: "var(--ink)", fill: "rgba(12,12,11,0.07)" },
-    { key: "problem_solving", label: "Problem solving", color: "var(--warn)", fill: "rgba(180,115,30,0.12)" },
+    { key: "communication", label: "Communication", color: "var(--ink)", fill: "var(--c-sky)" },
+    { key: "technical", label: "Technical", color: "var(--ink)", fill: "var(--c-sun)" },
+    { key: "problem_solving", label: "Problem solving", color: "var(--ink)", fill: "var(--c-mint)" },
   ];
 
   const companySearch = useSearchAndPaginate(data.companies, (c) => c.company);
@@ -396,23 +401,23 @@ function DetailedView({
   return (
     <div className="space-y-4">
       {/* Per-dimension trendlines */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-2">
         {dims.map((d) => {
           const series = data.dimension_trends[d.key];
           const withValues = series.filter((v): v is number => typeof v === "number");
           const latest = withValues[withValues.length - 1];
           return (
-            <div key={d.key} className="ui-card p-5">
+            <div key={d.key} className="ui-card p-5" style={{ background: d.fill }}>
               <div className="flex items-baseline justify-between mb-3">
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-faint)" }}>
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>
                   {d.label}
                 </span>
-                <span className="font-display text-[24px] font-bold leading-none tracking-[-0.03em] tabular-nums" style={{ color: d.color }}>
+                <span className="ui-figure text-[40px] tabular-nums" style={{ color: d.color }}>
                   {latest ?? "—"}
-                  {latest !== undefined && <span className="text-[13px] font-medium" style={{ color: "var(--ink-faint)" }}>/10</span>}
+                  {latest !== undefined && <span className="font-display not-italic text-[14px] font-bold" style={{ color: "var(--color-ink-2)" }}>/10</span>}
                 </span>
               </div>
-              <LineChart data={series} color={d.color} fill={d.fill} height={56} />
+              <LineChart data={series} color={d.color} fill="oklch(28% 0.038 176 / 0.08)" height={56} />
             </div>
           );
         })}
@@ -460,7 +465,7 @@ function DetailedView({
                           <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
                             {c.attempts} attempt{c.attempts === 1 ? "" : "s"}
                           </span>
-                          <span className="font-mono text-[13px] font-bold tabular-nums" style={{ color }}>
+                          <span className="text-[13px] font-bold tabular-nums" style={{ color }}>
                             {c.average}/10
                           </span>
                         </span>

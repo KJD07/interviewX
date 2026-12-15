@@ -12,7 +12,7 @@ import InterviewInstructionsModal from "@/components/InterviewInstructionsModal"
 import PaginationControls from "@/components/PaginationControls";
 import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { SkeletonCard } from "@/components/Skeleton";
-import { PageContainer, PageHeader, EmptyState, Notice, SearchField, IconSpark } from "@/components/ui";
+import { PageContainer, PageHeader, EmptyState, Notice, SearchField, IconSpark, toneFor } from "@/components/ui";
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 
@@ -91,16 +91,12 @@ function ListCard({
       onClick={onClick}
       disabled={disabled}
       className="company-row ui-card w-full p-5 text-left flex flex-col items-stretch justify-between gap-5 disabled:opacity-40"
-      style={{
-        background: "var(--surface)",
-        borderColor: "var(--border)",
-      }}
     >
       <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
         {avatarLabel && (
           <span
-            className="company-avatar w-11 h-11 rounded-[11px] flex items-center justify-center font-mono text-[13px] font-bold shrink-0"
-            style={{ background: "var(--success-bg)", color: "var(--olive)" }}
+            className="company-avatar w-11 h-11 rounded-full border-2 flex items-center justify-center text-[13px] font-bold shrink-0 tabular-nums"
+            style={{ background: toneFor(avatarLabel), color: "var(--ink)", borderColor: "var(--ink)" }}
           >
             {avatarLabel}
           </span>
@@ -136,8 +132,8 @@ function formatTone(tone: string) {
 function TonePill({ tone }: { tone: string }) {
   return (
     <span
-      className="company-tonepill font-mono text-[10px] uppercase tracking-[0.08em] px-[11px] py-1.5 rounded-full"
-      style={{ background: "var(--page)", border: "1px solid var(--border)", color: "var(--ink-dim)" }}
+      className="company-tonepill text-[11.5px] px-[11px] py-1.5 rounded-full font-bold"
+      style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}
     >
       {formatTone(tone)}
     </span>
@@ -264,7 +260,7 @@ export default function CompaniesPage() {
   return (
     <ProtectedRoute redirect={false}>
       <AppShell>
-      <div className="min-h-screen" style={{ background: "var(--page)" }}>
+      <div className="min-h-screen">
 
         {/* Nav — only shown for free plan; paid plans use the sidebar instead */}
         {!isPro && (
@@ -362,7 +358,7 @@ export default function CompaniesPage() {
                     {sortMenuOpen && (
                       <div
                         className="absolute right-0 top-full mt-1.5 rounded-xl overflow-hidden z-10 shadow-[0_8px_24px_rgba(28,26,22,0.12)]"
-                        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+                        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
                       >
                         {[
                           { label: "A-Z", desc: false },
@@ -472,7 +468,7 @@ export default function CompaniesPage() {
                     {v.role.rounds.map((round, i) => (
                       <div key={round.id} className="ui-card card-hover p-5 flex flex-col gap-4">
                         <div className="flex items-center justify-between gap-3">
-                          <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>
+                          <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>
                             Round {String(i + 1).padStart(2, "0")}
                           </span>
                           <RoundTypeBadge type={round.round_type} />

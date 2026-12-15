@@ -36,7 +36,7 @@ function QuestionBuilder({ questions, onChange }: { questions: OpeningQuestion[]
       </p>
       <div className="space-y-3">
         {questions.map((q, i) => (
-          <div key={q.id} className="rounded-xl p-3" style={{ border: "1px solid var(--border-mid)", background: "var(--surface-alt)" }}>
+          <div key={q.id} className="rounded-xl p-3" style={{ border: "2px solid var(--ink)", background: "var(--color-paper-2)" }}>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 aria-label={`Question ${i + 1}`}

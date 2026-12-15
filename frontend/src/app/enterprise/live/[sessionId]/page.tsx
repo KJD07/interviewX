@@ -163,7 +163,7 @@ export default function LiveCameraViewPage() {
   return (
     <ProtectedRoute>
       <AppShell enterprise>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <main className="max-w-5xl mx-auto px-4 md:px-8 py-10 fade-up">
             <Link
               href="/enterprise/interviews"
@@ -172,16 +172,16 @@ export default function LiveCameraViewPage() {
             >
               ← Back to interviews
             </Link>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--ink-faint)" }}>
+            <p className="text-xs font-bold mb-1" style={{ color: "var(--ink-faint)" }}>
               Enterprise · Live candidate view
             </p>
-            <h1 className="font-display text-3xl font-bold mb-6" style={{ color: "var(--ink)" }}>
+            <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em] mb-7" style={{ color: "var(--ink)" }}>
               Session #{sessionId}
             </h1>
 
             <div
               className="rounded-3xl overflow-hidden shadow-[0_8px_32px_rgba(28,26,22,0.06)]"
-              style={{ border: "1px solid var(--border)", background: "var(--surface)" }}
+              style={{ border: "2px solid var(--ink)", background: "var(--surface)" }}
             >
               <div className="relative aspect-video" style={{ background: "var(--hero-bg)" }}>
                 {/* No audio track is ever published (the candidate's camera

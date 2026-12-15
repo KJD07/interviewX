@@ -43,7 +43,7 @@ export default function OpeningView({ id, initial }: { id: number; initial: Publ
             <div className="mt-3 flex flex-wrap gap-2">
               {openingFacts(opening).map((fact) => (
                 <span key={fact} className="rounded-full px-3 py-1 text-xs font-semibold"
-                  style={{ background: "var(--surface-alt)", border: "1px solid var(--border-mid)" }}>
+                  style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
                   {fact}
                 </span>
               ))}
@@ -59,16 +59,16 @@ export default function OpeningView({ id, initial }: { id: number; initial: Publ
             </div>
             {opening.skills.length > 0 && (
               <div className="mt-8">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>Skills</h2>
+                <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink-faint)" }}>Skills</h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {opening.skills.map((skill) => (
-                    <span key={skill} className="rounded-full px-2.5 py-1 text-xs" style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}>{skill}</span>
+                    <span key={skill} className="rounded-full px-2.5 py-1 text-xs" style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}>{skill}</span>
                   ))}
                 </div>
               </div>
             )}
             <div className="mt-8">
-              <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>About the role</h2>
+              <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink-faint)" }}>About the role</h2>
               <div className="mt-2 whitespace-pre-line text-[15px] leading-relaxed" style={{ color: "var(--ink)" }}>{opening.description}</div>
             </div>
             {opening.questions.length > 0 && (

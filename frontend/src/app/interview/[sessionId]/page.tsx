@@ -96,8 +96,8 @@ function TimerBadge({ secondsLeft }: { secondsLeft: number | null }) {
       className="hidden sm:flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums"
       style={
         low
-          ? { background: "rgba(239,68,68,0.12)", color: "var(--danger)" }
-          : { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border)" }
+          ? { background: "var(--t-coral)", color: "var(--danger)" }
+          : { background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }
       }
       title="Time remaining"
     >
@@ -173,9 +173,10 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
         <div
           className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-1 mr-2.5"
           style={{
-            background: "var(--accent-glow)",
-            color: "var(--accent)",
-            boxShadow: speaking ? "0 0 0 3px rgba(99,102,241,0.25)" : undefined,
+            background: "var(--c-lime)",
+            color: "var(--ink)",
+            border: "2px solid var(--ink)",
+            boxShadow: speaking ? "0 0 0 4px oklch(93% 0.167 120 / 0.6)" : undefined,
           }}
         >
           AI
@@ -193,10 +194,10 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
               className="rounded-2xl px-4 py-3 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap"
               style={
                 isUser
-                  ? { background: "var(--accent)", color: "var(--accent-ink)", borderBottomRightRadius: 4 }
+                  ? { background: "var(--ink)", color: "var(--color-paper)", borderBottomRightRadius: 4 }
                   : {
                       background: "var(--surface)",
-                      border: "1px solid var(--border-mid)",
+                      border: "2px solid var(--ink)",
                       color: "var(--ink)",
                       borderBottomLeftRadius: 4,
                     }
@@ -211,13 +212,14 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
             style={
               isUser
                 ? {
-                    background: "var(--accent)",
-                    color: "var(--accent-ink)",
+                    background: "var(--ink)",
+                    color: "var(--color-paper)",
+                    border: "2px solid var(--ink)",
                     borderBottomRightRadius: 4,
                   }
                 : {
-                    background: "var(--surface)",
-                    border: speaking ? "1px solid var(--accent)" : "1px solid var(--border-mid)",
+                    background: speaking ? "var(--t-lime)" : "var(--surface)",
+                    border: "2px solid var(--ink)",
                     color: "var(--ink)",
                     borderBottomLeftRadius: 4,
                   }
@@ -241,7 +243,7 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
       {isUser && (
         <div
           className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-1 ml-2.5"
-          style={{ background: "var(--surface)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}
+          style={{ background: "var(--surface)", color: "var(--ink-dim)", border: "2px solid var(--ink)" }}
         >
           You
         </div>
@@ -259,7 +261,7 @@ function InterimBubble({ text }: { text: string }) {
         <div
           className="rounded-2xl px-4 py-3 text-sm leading-relaxed italic"
           style={{
-            background: "rgba(99,102,241,0.35)",
+            background: "var(--c-lime)",
             color: "var(--ink)",
             borderBottomRightRadius: 4,
             border: "1px dashed rgba(255,255,255,0.35)",
@@ -270,7 +272,7 @@ function InterimBubble({ text }: { text: string }) {
       </div>
       <div
         className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-1 ml-2.5"
-        style={{ background: "rgba(239,68,68,0.15)", color: "var(--danger)" }}
+        style={{ background: "var(--t-coral)", color: "var(--danger)" }}
       >
         <span
           className="block w-2.5 h-2.5 rounded-full"
@@ -295,11 +297,11 @@ function EndModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      style={{ background: "rgba(6, 10, 20, 0.7)" }}
+      style={{ background: "var(--color-scrim)" }}
     >
       <div
         className="w-full max-w-sm rounded-xl p-6 fade-up"
-        style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+        style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
       >
         <h2 className="font-display text-base font-bold mb-2" style={{ color: "var(--ink)" }}>
           End interview?
@@ -1334,18 +1336,18 @@ export default function InterviewPage() {
   return (
     <ProtectedRoute>
       <div
-        className="flex flex-col"
-        style={{ height: "100dvh", background: "var(--page)" }}
+        className="app-canvas flex flex-col"
+        style={{ height: "100dvh" }}
       >
         {/* ── Full-screen entry prompt ── */}
         {showFullscreenPrompt && session && session.status === "in_progress" && (
           <div
             className="fixed inset-0 z-[60] flex items-center justify-center px-4"
-            style={{ background: "rgba(6, 10, 20, 0.7)" }}
+            style={{ background: "var(--color-scrim)" }}
           >
             <div
-              className="w-full max-w-sm rounded-[20px] p-8 text-center fade-up"
-              style={{ background: "var(--page)", border: "1px solid var(--border)" }}
+              className="w-full max-w-sm rounded-[28px] p-8 text-center fade-up shadow-[8px_8px_0_var(--c-lime)]"
+              style={{ background: "var(--color-paper)", border: "2px solid var(--ink)" }}
             >
               <div
                 className="inline-flex w-11 h-11 rounded-xl items-center justify-center text-lg mb-4"
@@ -1377,7 +1379,7 @@ export default function InterviewPage() {
                 onClick={enterFullscreen}
                 disabled={beginning}
                 className="w-full py-3.5 rounded-full text-sm font-semibold transition-opacity disabled:opacity-60"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 {beginning ? "Starting…" : "Start full-screen interview"}
               </button>
@@ -1389,11 +1391,11 @@ export default function InterviewPage() {
         {proctoringConsentNeeded && session && session.status === "in_progress" && (
           <div
             className="fixed inset-0 z-[65] flex items-center justify-center px-4"
-            style={{ background: "rgba(6, 10, 20, 0.7)" }}
+            style={{ background: "var(--color-scrim)" }}
           >
             <div
               className="w-full max-w-sm rounded-xl p-6 text-center fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <h2 className="font-display text-base font-bold mb-2" style={{ color: "var(--ink)" }}>
                 This interview is proctored
@@ -1408,7 +1410,7 @@ export default function InterviewPage() {
               <button
                 onClick={acceptProctoring}
                 className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 Allow camera & continue
               </button>
@@ -1438,11 +1440,11 @@ export default function InterviewPage() {
         {proctoringDisconnectSecondsLeft !== null && (
           <div
             className="fixed inset-0 z-[70] flex items-center justify-center px-4"
-            style={{ background: "rgba(6, 10, 20, 0.7)" }}
+            style={{ background: "var(--color-scrim)" }}
           >
             <div
               className="w-full max-w-sm rounded-xl p-6 text-center fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <h2 className="font-display text-base font-bold mb-2" style={{ color: "var(--danger)" }}>
                 Camera disconnected
@@ -1462,11 +1464,11 @@ export default function InterviewPage() {
         {exitWarning && (
           <div
             className="fixed inset-0 z-[70] flex items-center justify-center px-4"
-            style={{ background: "rgba(6, 10, 20, 0.7)" }}
+            style={{ background: "var(--color-scrim)" }}
           >
             <div
               className="w-full max-w-sm rounded-xl p-6 text-center fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <h2 className="font-display text-base font-bold mb-2" style={{ color: "var(--danger)" }}>
                 Come back to continue
@@ -1494,7 +1496,7 @@ export default function InterviewPage() {
                   }
                 }}
                 className="w-full py-2.5 rounded-full text-sm font-semibold transition-opacity mt-4"
-                style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                style={{ background: "var(--ink)", color: "var(--c-lime)" }}
               >
                 I&apos;m back — resume
               </button>
@@ -1506,11 +1508,11 @@ export default function InterviewPage() {
         {ending && autoExitReason && (
           <div
             className="fixed inset-0 z-[70] flex items-center justify-center px-4"
-            style={{ background: "rgba(6, 10, 20, 0.7)" }}
+            style={{ background: "var(--color-scrim)" }}
           >
             <div
               className="w-full max-w-sm rounded-xl p-6 text-center fade-up"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <h2 className="font-display text-base font-bold mb-2" style={{ color: "var(--danger)" }}>
                 Interview ended
@@ -1524,17 +1526,17 @@ export default function InterviewPage() {
 
         {/* ── Header ── */}
         <header
-          className="flex flex-wrap items-center justify-between bg-white px-4 py-3 shrink-0 border-b gap-2 sm:px-6"
-          style={{ borderColor: "var(--border)" }}
+          className="flex flex-wrap items-center justify-between bg-[var(--color-paper)] px-4 py-3 shrink-0 border-b-2 gap-2 sm:px-6"
+          style={{ borderColor: "var(--ink)" }}
         >
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="flex items-center gap-2 text-base font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
+            <span className="font-display flex items-center gap-2 text-base font-bold tracking-tight" style={{ color: "var(--ink)" }}>
               <Image src={icon} alt="" width={24} height={24} className="rounded-md" priority />
               EvaluLabs
             </span>
             <span
               className="hidden sm:block text-xs font-medium px-2.5 py-1 rounded-full"
-              style={{ background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border)" }}
+              style={{ background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }}
             >
               Session #{sessionId}
             </span>
@@ -1581,8 +1583,8 @@ export default function InterviewPage() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-opacity"
                 style={
                   speechEnabled
-                    ? { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border-mid)" }
-                    : { background: "var(--surface)", color: "var(--ink-faint)", border: "1px solid var(--border-mid)" }
+                    ? { background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }
+                    : { background: "var(--surface)", color: "var(--ink-faint)", border: "2px solid var(--ink)" }
                 }
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
@@ -1630,8 +1632,8 @@ export default function InterviewPage() {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-opacity disabled:opacity-30"
               style={
                 voiceMode
-                  ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                  : { background: "var(--surface)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }
+                  ? { background: "var(--ink)", color: "var(--c-lime)" }
+                  : { background: "var(--surface)", color: "var(--ink-dim)", border: "2px solid var(--ink)" }
               }
             >
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
@@ -1656,9 +1658,9 @@ export default function InterviewPage() {
               onClick={() => setShowEndModal(true)}
               className="px-3.5 py-1.5 rounded-full text-xs font-semibold transition-opacity"
               style={{
-                background: "rgba(239,68,68,0.12)",
+                background: "var(--t-coral)",
                 color: "var(--danger)",
-                border: "1px solid rgba(239,68,68,0.25)",
+                border: "2px solid var(--danger)",
               }}
             >
               End interview
@@ -1669,7 +1671,7 @@ export default function InterviewPage() {
         {voiceError && (
           <div
             className="px-4 py-2 text-xs text-center shrink-0"
-            style={{ background: "rgba(239,68,68,0.1)", color: "var(--danger)" }}
+            style={{ background: "var(--t-coral)", color: "var(--danger)" }}
           >
             {voiceError}
           </div>
@@ -1709,7 +1711,7 @@ export default function InterviewPage() {
                 className="rounded-2xl"
                 style={{
                   background: "var(--surface)",
-                  border: "1px solid var(--border-mid)",
+                  border: "2px solid var(--ink)",
                   borderBottomLeftRadius: 4,
                 }}
               >
@@ -1728,8 +1730,8 @@ export default function InterviewPage() {
 
         {/* ── Input bar ── */}
         <div
-          className="bg-white px-4 py-4 shrink-0 border-t max-h-[72vh] overflow-y-auto sm:px-6"
-          style={{ borderColor: "var(--border)" }}
+          className="bg-[var(--color-paper)] px-4 py-4 shrink-0 border-t-2 max-h-[72vh] overflow-y-auto sm:px-6"
+          style={{ borderColor: "var(--ink)" }}
         >
           {/* The workspace sits ABOVE the reply box rather than replacing it —
               a candidate has to be able to ask clarifying questions while
@@ -1777,7 +1779,7 @@ export default function InterviewPage() {
                   background: isListening ? "var(--danger)" : "var(--accent)",
                   boxShadow: isListening
                     ? "0 0 0 8px rgba(239,68,68,0.15)"
-                    : "0 0 0 8px rgba(99,102,241,0.15)",
+                    : "0 0 0 8px oklch(93% 0.167 120 / 0.45)",
                 }}
               >
                 <svg width="24" height="24" viewBox="0 0 16 16" fill="none">
@@ -1810,7 +1812,7 @@ export default function InterviewPage() {
                 className={`mx-auto max-w-5xl flex items-end gap-3 rounded-2xl px-4 py-3 focus-within:ring-2 focus-within:ring-emerald-700 ${openWorkspace ? "mt-3" : ""}`}
                 style={{
                   background: "var(--surface)",
-                  border: "1px solid var(--border-mid)",
+                  border: "2px solid var(--ink)",
                 }}
               >
                 <textarea
@@ -1845,7 +1847,7 @@ export default function InterviewPage() {
                   onClick={() => handleSend()}
                   disabled={!input.trim() || sending || aiTyping || timeUp}
                   className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-opacity disabled:opacity-30"
-                  style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+                  style={{ background: "var(--ink)", color: "var(--c-lime)" }}
                 >
                   {sending ? (
                     <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

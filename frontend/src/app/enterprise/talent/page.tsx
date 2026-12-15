@@ -8,22 +8,21 @@ import { organizations, ApiError } from "@/lib/api";
 import type { TalentCandidate, TalentSearchResult, TalentSuggestion } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
 
-const field = { borderColor: "var(--border-mid)", color: "var(--ink)", background: "var(--surface)" } as const;
 
 function scoreTone(score: number) {
-  if (score >= 75) return { bg: "var(--success-bg)", fg: "#2F6B48" };
-  if (score >= 50) return { bg: "rgba(180,115,30,0.12)", fg: "var(--warn)" };
-  return { bg: "var(--surface-2)", fg: "var(--ink-dim)" };
+  if (score >= 75) return { bg: "var(--c-lime)", fg: "var(--ink)" };
+  if (score >= 50) return { bg: "var(--c-sun)", fg: "var(--ink)" };
+  return { bg: "var(--color-paper-2)", fg: "var(--ink)" };
 }
 
 function Chip({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
     <span
-      className="rounded-xl px-2.5 py-0.5 text-xs"
+      className="rounded-full px-2.5 py-0.5 text-xs font-bold"
       style={
         muted
-          ? { border: "1px dashed var(--border-mid)", color: "var(--ink-faint)" }
-          : { background: "var(--surface-2)", color: "var(--ink)" }
+          ? { border: "1.5px dashed var(--ink)", color: "var(--color-ink-2)" }
+          : { background: "var(--color-paper-2)", color: "var(--ink)" }
       }
     >
       {children}
@@ -49,22 +48,22 @@ function CandidateCard({ c, rank }: { c: TalentCandidate | TalentSuggestion; ran
   ].filter(Boolean) as { href: string; label: string }[];
 
   return (
-    <li className="rounded-[16px] p-4 sm:p-5" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }}>
+    <li className="ui-card p-4 sm:p-5">
       <div className="flex items-start gap-4">
         {score !== null && (
           <div
-            className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[12px]"
-            style={{ background: tone.bg, color: tone.fg }}
+            className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-full border-2"
+            style={{ background: tone.bg, color: tone.fg, borderColor: "var(--ink)" }}
             title="Fit against your job description (0–100)"
           >
             <span className="font-display text-xl font-bold leading-none tabular-nums">{score}</span>
-            <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.1em]">fit</span>
+            <span className="mt-0.5 text-[11px] font-bold">fit</span>
           </div>
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            {rank !== undefined && <span className="font-mono text-[11px]" style={{ color: "var(--ink-faint)" }}>#{rank}</span>}
-            <h3 className="font-display text-lg font-semibold tracking-[-0.02em]" style={{ color: "var(--ink)" }}>{c.name}</h3>
+            {rank !== undefined && <span className="text-[11px] font-bold tabular-nums" style={{ color: "var(--ink-faint)" }}>#{rank}</span>}
+            <h3 className="font-display text-[19px] font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>{c.name}</h3>
           </div>
           {(c.headline || c.current_role) && (
             <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{c.headline || c.current_role}</p>
@@ -86,7 +85,7 @@ function CandidateCard({ c, rank }: { c: TalentCandidate | TalentSuggestion; ran
 
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
             {c.contact.email && (
-              <a href={`mailto:${c.contact.email}`} className="font-semibold underline underline-offset-2" style={{ color: "var(--ink)" }}>
+              <a href={`mailto:${c.contact.email}`} className="min-w-0 font-semibold underline underline-offset-2 [overflow-wrap:anywhere]" style={{ color: "var(--ink)" }}>
                 {c.contact.email}
               </a>
             )}
@@ -155,18 +154,18 @@ function TalentSearch() {
   return (
     <>
       <div className="mb-7">
-        <div className="font-label mb-2.5">Talent search</div>
-        <h1 className="font-display text-[30px] sm:text-[36px] font-bold leading-none tracking-[-0.035em]" style={{ color: "var(--ink)" }}>
+        <div className="ui-eyebrow mb-3.5">Talent search</div>
+        <h1 className="font-display text-[34px] sm:text-[46px] font-bold leading-none tracking-[-0.045em]" style={{ color: "var(--ink)" }}>
           Find candidates
         </h1>
-        <p className="mt-3 max-w-[620px] text-sm" style={{ color: "var(--ink-dim)" }}>
+        <p className="mt-3 max-w-[620px] text-[15px] leading-snug" style={{ color: "var(--color-ink-2)" }}>
           Paste your job description. We rank EvaluLabs candidates who have chosen to be visible to recruiters by how
           well their resume fits it: required skills, years of experience, job title and education.
         </p>
       </div>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-        <div className="rounded-[16px] p-4 sm:p-[22px]" style={{ border: "1px solid var(--border-mid)", background: "var(--surface)" }} data-tour="ent-talent">
+        <div className="ui-card p-4 sm:p-[22px]" data-tour="ent-talent">
           <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-title">
             Job title <span style={{ color: "var(--ink-faint)", fontWeight: 400 }}>(optional)</span>
           </label>
@@ -176,8 +175,7 @@ function TalentSearch() {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Backend Engineer"
             maxLength={200}
-            className="w-full rounded-lg border px-3 py-2 text-sm sm:max-w-md"
-            style={field}
+            className="ui-input sm:max-w-md"
           />
           <label className="mt-4 block text-xs font-semibold mb-1.5" style={{ color: "var(--ink)" }} htmlFor="talent-jd">
             Job description
@@ -189,15 +187,13 @@ function TalentSearch() {
             rows={10}
             maxLength={20000}
             placeholder="Paste the full JD, including responsibilities and requirements…"
-            className="w-full rounded-lg border px-3 py-2 text-sm leading-relaxed"
-            style={field}
+            className="ui-input"
           />
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               onClick={search}
               disabled={busy || jd.trim().length < 50}
-              className="rounded-xl px-5 py-2 text-sm font-semibold transition-opacity disabled:opacity-40"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              className="btn btn-primary"
             >
               {busy ? "Finding candidates…" : "Find top candidates"}
             </button>
@@ -210,7 +206,7 @@ function TalentSearch() {
 
         {!result && (
           <section className="min-w-0" aria-live="polite">
-            <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
+            <h2 className="font-display text-[22px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
               Suggested profiles
             </h2>
             {suggestionsError ? (
@@ -235,7 +231,7 @@ function TalentSearch() {
         {result && (
           <section className="min-w-0" aria-live="polite">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-display text-xl font-bold tracking-[-0.025em]" style={{ color: "var(--ink)" }}>
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
                 {result.results.length > 0 ? `Top ${result.results.length} candidates` : "No matching candidates yet"}
               </h2>
               <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
@@ -269,7 +265,7 @@ export default function EnterpriseTalentPage() {
   return (
     <ProtectedRoute>
       <AppShell enterprise>
-        <div className="min-h-screen" style={{ background: "var(--page)" }}>
+        <div className="min-h-screen">
           <main className="mx-auto max-w-[1320px] px-4 pb-16 pt-8 sm:px-10 fade-up">
             <TalentSearch />
           </main>

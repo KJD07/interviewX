@@ -33,7 +33,7 @@ export default function QuestionBreakdown({
               <span
                 key={t.name}
                 className="text-xs px-2 py-1 rounded-md tabular-nums"
-                style={{ background: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}
+                style={{ background: "var(--surface)", border: "2px solid var(--ink)", color: "var(--ink-dim)" }}
               >
                 {t.name} <span className="font-semibold" style={{ color: scoreTone(t.average) }}>{t.average}</span>
               </span>
@@ -60,7 +60,7 @@ export default function QuestionBreakdown({
             <li
               key={q.index}
               className="rounded-lg px-4 py-3"
-              style={{ background: "var(--surface)", border: "1px solid var(--border-mid)" }}
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <div className="flex items-start justify-between gap-3">
                 <p className="text-sm font-medium min-w-0" style={{ color: "var(--ink)" }}>
@@ -78,7 +78,7 @@ export default function QuestionBreakdown({
                     <span
                       key={tag}
                       className="text-[10px] px-1.5 py-0.5 rounded"
-                      style={{ background: "var(--surface-2)", color: "var(--ink-dim)", border: "1px solid var(--border-mid)" }}
+                      style={{ background: "var(--color-paper-2)", color: "var(--ink-dim)", border: "2px solid var(--ink)" }}
                     >
                       {tag}
                     </span>

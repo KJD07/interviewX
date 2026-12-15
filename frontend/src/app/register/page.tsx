@@ -181,7 +181,7 @@ export default function RegisterPage() {
 
   return (
     <AuthPageShell
-      eyebrow="START FREE"
+      eyebrow="Start free"
       title={
         <>
           Your first mock in under a <em className="font-accent">minute</em>.
@@ -192,13 +192,13 @@ export default function RegisterPage() {
       extra={
         <Link
           href="/contact"
-          className="mt-3 card-hover flex flex-col rounded-[18px] border border-white/50 bg-[color-mix(in_srgb,var(--lime)_82%,transparent)] p-4 text-[var(--ink)] shadow-[0_10px_34px_rgba(23,42,32,0.12)] backdrop-blur-xl"
+          className="mt-3 card-hover flex flex-col rounded-[18px] border-2 border-[var(--ink)] bg-[var(--c-lime)] p-4 text-[var(--ink)]"
         >
-          <span className="font-mono text-[10px] tracking-[0.16em]">HIRING TEAMS · COLLEGES</span>
-          <span className="font-display mt-2 text-[17px] font-semibold tracking-[-0.02em]">
+          <span className="text-[12px] font-bold">Hiring teams · Colleges</span>
+          <span className="font-display mt-2 text-[18px] font-bold tracking-[-0.025em]">
             Don&apos;t register here to hire.
           </span>
-          <span className="mt-1 hidden text-[13px] leading-snug text-[#3C4118] sm:block">
+          <span className="mt-1 hidden text-[13px] leading-snug text-[var(--color-ink-2)] sm:block">
             Enterprise workspaces are set up with our team. Talk to sales and we&apos;ll stand up
             your question bank, invites and scored reports.
           </span>
@@ -206,7 +206,7 @@ export default function RegisterPage() {
         </Link>
       }
     >
-      <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--olive)]">CREATE ACCOUNT</p>
+      <p className="ui-eyebrow">Create account</p>
       <h2 className="font-display mt-2 text-[22px] font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-[26px]">
         Start practising
       </h2>
@@ -217,7 +217,7 @@ export default function RegisterPage() {
 
       <div className="my-6 flex items-center gap-3">
         <div className="h-px flex-1 bg-[var(--border-mid)]" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-faint)]">
+        <span className="text-[11.5px] text-[var(--ink-faint)] font-bold">
           or email
         </span>
         <div className="h-px flex-1 bg-[var(--border-mid)]" />
@@ -351,7 +351,7 @@ export default function RegisterPage() {
         <button
           type="submit"
           disabled={submitting || !canSubmit}
-          className="w-full rounded-full bg-[var(--ink)] py-3.5 text-[15px] font-semibold text-[var(--page)] hover:bg-[var(--accent-dim)] disabled:opacity-50"
+          className="btn btn-primary w-full !min-h-[52px] !text-[15px]"
         >
           {submitting ? "Creating account…" : "Create account"}
         </button>
