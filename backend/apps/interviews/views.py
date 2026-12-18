@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import random
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
 
@@ -23,6 +24,9 @@ from apps.subscriptions.plans import (
     plan_limit_message,
 )
 from core.openrouter_client import (
+    FALLBACK_GRADING_MODEL,
+    GRADING_TIMEOUT,
+    MODEL as GRADING_MODEL,
     build_feedback_prompt,
     build_interviewer_turn_prompt,
     chat_completion,
@@ -683,6 +687,12 @@ SCORE_FIELDS = ("communication", "technical", "problem_solving", "overall")
 DIMENSION_FIELDS = SCORE_FIELDS[:3]
 MAX_EVIDENCE_PER_QUESTION = 4
 MAX_SCORE_WITH_MISSED_POINT = 8
+# A long interview is graded this many answered questions per call (one call
+# grades up to GRADE_BATCH_SIZE + 1). Asked for 10+ at once, the model kept
+# slipping on one of them, which used to fail the whole grade.
+GRADE_BATCH_SIZE = 5
+# Matches apps.interviews.scoring.MAX_ATTEMPTS: the last attempt switches model.
+GRADING_ATTEMPTS = 3
 # Stands in for the question bank on sessions that never recorded one, so the
 # answers are still graded as one block.
 NO_QUESTION_BANK = {
@@ -802,52 +812,82 @@ def _attach_rubrics(round_obj, questions):
     return attached
 
 
-def _validated_points_covered(raw, count):
-    """Indices of the question's key points the answer covered.
+def _normalized_point(text):
+    return " ".join(_normalize_for_check(str(text or "")).split())
+
+
+def _aligned_points_covered(raw, points):
+    """Indices of the question's key points the answer covered, or None when
+    the checks can't be lined up with the points at all.
 
     The model copies each point next to its verdict, in order, which keeps
     the verdicts lined up with the points far better than citing indices.
+    With one check per point they are read in order. Otherwise each point
+    takes the check that copied its text; a point with none is not covered.
     """
-    if not count:
+    if not points:
         return []
-    if not isinstance(raw, list) or len(raw) != count:
-        raise ValueError("Invalid key point checks")
-    covered = []
-    for index, check in enumerate(raw):
-        if not isinstance(check, dict) or type(check.get("covered")) is not bool:
-            raise ValueError("Invalid key point check")
-        if check["covered"]:
-            covered.append(index)
-    return covered
-
-
-def _validated_question_grades(raw, status, answers, turn_questions, *, require_evidence, point_counts=None):
-    """One grade per answered question. In a recruiter assessment every score
-    above 2 must cite that question's own candidate turns. `point_counts`
-    gives each question's number of key points to mark."""
-    point_counts = point_counts or {}
     if not isinstance(raw, list):
-        raise ValueError("Invalid question grades")
-    grades = {}
-    for item in raw:
+        return None
+    checks = [check for check in raw if isinstance(check, dict)]
+    if len(raw) == len(points) and len(checks) == len(points):
+        return [index for index, check in enumerate(checks) if check.get("covered") is True]
+    texts = [_normalized_point(point) for point in points]
+    used, covered, matched = set(), [], 0
+    for index, text in enumerate(texts):
+        for position, check in enumerate(checks):
+            copied = _normalized_point(check.get("point"))
+            if position in used or not copied or not text or not (copied == text or copied in text or text in copied):
+                continue
+            used.add(position)
+            matched += 1
+            if check.get("covered") is True:
+                covered.append(index)
+            break
+    return covered if matched else None
+
+
+def _check_question_grades(raw, status, answers, turn_questions, *, require_evidence, questions, only=None):
+    """Validate the model's per-question grades one question at a time.
+
+    Returns (grades, problems): the usable grades, and for each answered
+    question without one, why (fed back to the model in a repair pass). A
+    slip in one question no longer throws away the others. Citations of
+    turns that aren't that question's own answers are dropped rather than
+    rejected; in a recruiter assessment a score above 2 must still rest on
+    at least one of them. `only` limits the check to those questions.
+    """
+    expected = {index for index, value in status.items() if value == "answered" and (only is None or index in only)}
+    grades, problems = {}, {}
+    for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
-            raise ValueError("Invalid question grade")
+            continue
         index = item.get("question")
         # Skipped and unreached questions are scored by the server, not the model.
-        if type(index) is not int or status.get(index) != "answered" or index in grades:
+        if type(index) is not int or index not in expected or index in grades:
             continue
-        score = _validated_score(item.get("score"))
-        refs = item.get("evidence_turns") or []
-        if not isinstance(refs, list):
-            raise ValueError("Invalid grading evidence")
-        own = [ref for ref in refs if type(ref) is int and ref in answers and turn_questions.get(ref) == index]
-        if require_evidence:
-            if len(own) != len(refs):
-                raise ValueError("Invalid grading evidence reference")
-            if score > 2 and not 1 <= len(own) <= MAX_EVIDENCE_PER_QUESTION:
-                raise ValueError("Missing grading evidence")
-        points_covered = _validated_points_covered(item.get("key_point_checks"), point_counts.get(index, 0))
-        if point_counts.get(index) and len(points_covered) < point_counts[index]:
+        try:
+            score = _validated_score(item.get("score"))
+        except ValueError:
+            problems[index] = '"score" must be an integer from 0 to 10.'
+            continue
+        refs = item.get("evidence_turns")
+        refs = refs if isinstance(refs, list) else []
+        own = list(dict.fromkeys(
+            ref for ref in refs if type(ref) is int and ref in answers and turn_questions.get(ref) == index
+        ))[:MAX_EVIDENCE_PER_QUESTION]
+        if require_evidence and score > 2 and not own:
+            problems[index] = (
+                "it was scored above 2 without citing any turn_id of this question's own candidate answers "
+                f"(valid: {sorted(ref for ref in answers if turn_questions.get(ref) == index)[:12]})."
+            )
+            continue
+        points = questions[index].get("rubric_points") or []
+        points_covered = _aligned_points_covered(item.get("key_point_checks"), points)
+        if points_covered is None:
+            problems[index] = f'"key_point_checks" must copy each of its {len(points)} key points, in order.'
+            continue
+        if points and len(points_covered) < len(points):
             # The prompt reserves 9-10 for answers covering every key point.
             score = min(score, MAX_SCORE_WITH_MISSED_POINT)
         grades[index] = {
@@ -855,12 +895,122 @@ def _validated_question_grades(raw, status, answers, turn_questions, *, require_
             "covered": _optional_text(item.get("covered"), 400),
             "missed": _optional_text(item.get("missed"), 400),
             "wrong": _optional_text(item.get("wrong_claims"), 400),
-            "evidence": list(dict.fromkeys(own))[:MAX_EVIDENCE_PER_QUESTION],
+            "evidence": own,
             "points_covered": points_covered,
         }
-    if set(grades) != {index for index, value in status.items() if value == "answered"}:
-        raise ValueError("Missing question grade")
-    return grades
+        problems.pop(index, None)
+    for index in expected - set(grades) - set(problems):
+        problems[index] = 'it was missing from "questions": every answered question needs exactly one entry.'
+    return grades, problems
+
+
+def _lenient_text(value, limit):
+    """Model prose, trimmed to `limit` at a sentence or word end; "" if absent."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind(".\n"))
+    return (cut[:end + 1] if end > limit // 2 else cut.rsplit(" ", 1)[0]).strip()
+
+
+def _check_summary(result, *, detailed):
+    """The interview-level part of a grade: dimension scores, feedback and,
+    when `detailed`, topics and improvement areas. Returns (summary, problem);
+    malformed topics or improvements are skipped, not fatal."""
+    summary = {}
+    for key in DIMENSION_FIELDS:
+        try:
+            summary[key] = _validated_score(result.get(key))
+        except ValueError:
+            return None, f'"{key}" must be an integer from 0 to 10.'
+    summary["feedback"] = _lenient_text(result.get("feedback"), 2600)
+    if not summary["feedback"]:
+        return None, '"feedback" must be a 2-4 sentence summary.'
+    if detailed:
+        topics = []
+        for topic in result.get("topics") if isinstance(result.get("topics"), list) else []:
+            if not isinstance(topic, dict) or not _lenient_text(topic.get("name"), 120):
+                continue
+            try:
+                score = _validated_score(topic.get("score"))
+            except ValueError:
+                continue
+            topics.append({
+                "name": _lenient_text(topic["name"], 120), "score": score,
+                "note": _lenient_text(topic.get("note"), 600),
+            })
+        improvements = [
+            {"area": _lenient_text(item.get("area"), 160), "suggestion": _lenient_text(item.get("suggestion"), 650)}
+            for item in (result.get("improvement_areas") if isinstance(result.get("improvement_areas"), list) else [])
+            if isinstance(item, dict) and _lenient_text(item.get("area"), 160) and _lenient_text(item.get("suggestion"), 650)
+        ]
+        summary["topics"] = topics[:6]
+        summary["improvement_areas"] = improvements[:4]
+    return summary, ""
+
+
+def _grading_reply(messages, *, model, temperature, max_tokens):
+    """One grading call, parsed as a JSON object. A fallback model that the
+    provider rejects falls back to the default model."""
+    try:
+        raw = chat_completion(
+            messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=GRADING_TIMEOUT,
+            json_object=True,
+        )
+    except RuntimeError:
+        if model == GRADING_MODEL:
+            raise
+        logger.warning("Fallback grading model %s failed; using %s", model, GRADING_MODEL)
+        raw = chat_completion(
+            messages, model=GRADING_MODEL, max_tokens=max_tokens, temperature=temperature,
+            timeout=GRADING_TIMEOUT, json_object=True,
+        )
+    clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    result = json.loads(clean)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid grading result")
+    return result
+
+
+def _prepare_grading(transcript, questions):
+    evidence = _grading_evidence(transcript)
+    answers = {
+        index: turn["text"] for index, turn in enumerate(evidence)
+        if turn.get("role") == "user" and turn.get("kind") not in {"skip", "no_response"}
+        and _normalize_for_check(turn["text"]) not in _NON_ANSWER_PHRASES
+    }
+    turn_questions = _turn_questions(evidence, questions)
+    status = _question_status(evidence, turn_questions, answers, len(questions))
+    return evidence, answers, turn_questions, status
+
+
+def _auto_question_grade(index, question, answers, turn_questions):
+    """A zero-cost estimate for one answered question, from how much of its
+    key points (or reference answer) the answers put into words. Only used
+    when the AI grade could not be had, and always shown as automatic."""
+    from apps.careers.practice import score_answer
+
+    text = " ".join(answer for ref, answer in sorted(answers.items()) if turn_questions.get(ref) == index)
+    points = question.get("rubric_points") or []
+    covered = []
+    for point_index, point in enumerate(points):
+        result = score_answer(text, point)
+        total = len(result["covered"]) + len(result["missing"])
+        if total and len(result["covered"]) / total >= 0.5:
+            covered.append(point_index)
+    reference = " ".join([question.get("ideal_answer") or "", *points]).strip() or question["question_text"]
+    score = score_answer(text, reference)["score"]
+    if points:
+        score = (score + 10 * len(covered) / len(points)) / 2
+    # 9-10 needs a judgement of depth and precision that word overlap can't make.
+    score = min(score, MAX_SCORE_WITH_MISSED_POINT)
+    return {
+        "score": int(round(score)), "covered": "", "missed": "", "wrong": "", "evidence": [],
+        "points_covered": covered, "auto": True,
+    }
 
 
 def _question_results(questions, status, grades):
@@ -878,6 +1028,8 @@ def _question_results(questions, status, grades):
             "wrong": grade.get("wrong", ""),
             "tags": list(question.get("topic_tags") or []),
         }
+        if grade.get("auto"):
+            row["auto"] = True
         points = question.get("rubric_points") or []
         if points and status[index] == "answered":
             covered = set(grade.get("points_covered", []))
@@ -897,41 +1049,85 @@ def _overall_score(results, *, strict):
     return round(sum(counted) / len(counted), 1) if counted else 0
 
 
-def _grade_session(session):
+def _session_questions(session):
     round_obj = session.round
     questions = session.question_plan
     if not questions:
         round_obj, questions = _get_round_with_context(session.round_id)
-    questions = _attach_rubrics(round_obj, questions) if questions else [NO_QUESTION_BANK]
-    is_enterprise = bool(round_obj.role.company.organization_id or session.org_invite.exists())
+    return _attach_rubrics(round_obj, questions) if questions else [NO_QUESTION_BANK]
+
+
+def _is_assessment(session):
+    return bool(session.round.role.company.organization_id or session.org_invite.exists())
+
+
+def _grade_session(session, *, attempt=1, final=False):
+    round_obj = session.round
+    is_enterprise = _is_assessment(session)
     return grade_interview(
-        questions=questions,
+        questions=_session_questions(session),
         transcript=session.transcript,
         company_name=round_obj.role.company.name,
         role_title=round_obj.role.title,
         round_title=round_obj.title,
         assessment=is_enterprise,
         detailed=is_enterprise or has_insights(effective_plan(session.user)),
+        attempt=attempt,
+        # A recruiter must always get a result: on the last attempt, questions
+        # the model still can't grade are estimated and the report says so.
+        partial_ok=final and is_enterprise,
     )
 
 
-def grade_interview(*, questions, transcript, company_name, role_title, round_title, assessment, detailed):
+def provisional_grade(session):
+    """A recruiter interview's result when AI grading failed on every attempt:
+    every answered question estimated by `_auto_question_grade`, marked
+    provisional so the report says so and a retry can replace it. None for a
+    practice interview, which keeps its error and the candidate's retry."""
+    if not _is_assessment(session):
+        return None
+    questions = _session_questions(session)
+    _, answers, turn_questions, status = _prepare_grading(session.transcript, questions)
+    grades = {
+        index: _auto_question_grade(index, questions[index], answers, turn_questions)
+        for index, value in status.items() if value == "answered"
+    }
+    results = _question_results(questions, status, grades)
+    return {
+        "scores": {"overall": _overall_score(results, strict=True)},
+        "feedback": (
+            "AI grading could not be completed for this interview, so the score is an automatic estimate "
+            "from how many of each question's key points the answers mention. Retry the AI assessment for "
+            "a full report."
+        ),
+        "insights": {
+            "questions": results,
+            "provisional": {"auto_questions": len(grades), "reason": "ai_unavailable"},
+        },
+    }
+
+
+def grade_interview(
+    *, questions, transcript, company_name, role_title, round_title, assessment, detailed, attempt=1,
+    partial_ok=False,
+):
     """Grade one interview with the model and validate the result.
 
     No database access: `_grade_session` supplies the context, and the
     calibration command (`manage.py calibrate_grading`) calls this directly.
     `assessment` is a recruiter interview: stricter evidence rules, and
     unreached questions count as 0. Raises ValueError on an invalid reply.
+
+    A short interview is graded in one call; a long one in batches of
+    GRADE_BATCH_SIZE questions plus one summary call. Questions whose grade
+    is unusable get one repair call that says what was wrong. A later
+    `attempt` raises the temperature, and the last one uses the fallback
+    model, so a retry doesn't repeat the same reply. With `partial_ok`,
+    questions still ungraded after that are estimated (`_auto_question_grade`)
+    and the result is marked provisional instead of failing.
     """
     is_enterprise = assessment
-    evidence = _grading_evidence(transcript)
-    answers = {
-        index: turn["text"] for index, turn in enumerate(evidence)
-        if turn.get("role") == "user" and turn.get("kind") not in {"skip", "no_response"}
-        and _normalize_for_check(turn["text"]) not in _NON_ANSWER_PHRASES
-    }
-    turn_questions = _turn_questions(evidence, questions)
-    status = _question_status(evidence, turn_questions, answers, len(questions))
+    evidence, answers, turn_questions, status = _prepare_grading(transcript, questions)
     if not answers:
         return {
             "scores": dict.fromkeys(SCORE_FIELDS, 0),
@@ -939,29 +1135,71 @@ def grade_interview(*, questions, transcript, company_name, role_title, round_ti
             "insights": {"questions": _question_results(questions, status, {})},
         }
 
-    messages = build_feedback_prompt(
-        transcript=evidence,
-        company_name=company_name,
-        role_title=role_title,
-        round_title=round_title,
-        questions=questions,
-        question_status=status,
-        turn_questions=turn_questions,
-        detailed=detailed,
+    model = FALLBACK_GRADING_MODEL if attempt >= GRADING_ATTEMPTS else GRADING_MODEL
+    temperature = 0 if attempt <= 1 else 0.3
+    context = dict(
+        transcript=evidence, company_name=company_name, role_title=role_title, round_title=round_title,
+        questions=questions, question_status=status, turn_questions=turn_questions, detailed=detailed,
         require_evidence=is_enterprise,
     )
-    raw = chat_completion(messages, max_tokens=4000, temperature=0, json_object=True)
-    clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    result = json.loads(clean)
-    if not isinstance(result, dict):
-        raise ValueError("Invalid grading result")
-    grades = _validated_question_grades(
-        result.get("questions"), status, answers, turn_questions, require_evidence=is_enterprise,
-        point_counts={index: len(question.get("rubric_points") or []) for index, question in enumerate(questions)},
-    )
+
+    def ask(part, only=None, corrections=None, max_tokens=4000):
+        return _grading_reply(
+            build_feedback_prompt(**context, part=part, only_questions=only, corrections=corrections),
+            model=model, temperature=temperature, max_tokens=max_tokens,
+        )
+
+    def check(result, only=None):
+        return _check_question_grades(
+            result.get("questions"), status, answers, turn_questions, require_evidence=is_enterprise,
+            questions=questions, only=only,
+        )
+
+    answered = sorted(index for index, value in status.items() if value == "answered")
+    if len(answered) <= GRADE_BATCH_SIZE + 1:
+        result = ask("all")
+        grades, problems = check(result)
+        summary, summary_problem = _check_summary(result, detailed=detailed)
+    else:
+        # The batches and the summary are independent calls: run them at once,
+        # so a long interview takes about as long as a short one.
+        batches = [answered[start:start + GRADE_BATCH_SIZE] for start in range(0, len(answered), GRADE_BATCH_SIZE)]
+        with ThreadPoolExecutor(max_workers=len(batches) + 1) as pool:
+            summary_reply = pool.submit(ask, "summary", max_tokens=2000)
+            batch_replies = [pool.submit(ask, "questions", batch, max_tokens=3000) for batch in batches]
+            grades, problems = {}, {}
+            for batch, reply in zip(batches, batch_replies):
+                batch_grades, batch_problems = check(reply.result(), batch)
+                grades.update(batch_grades)
+                problems.update(batch_problems)
+            summary, summary_problem = _check_summary(summary_reply.result(), detailed=detailed)
+
+    if problems:
+        # One repair pass for just the questions that came back unusable.
+        repaired, problems = check(ask("questions", sorted(problems), problems, max_tokens=3000), sorted(problems))
+        grades.update(repaired)
+    if summary is None:
+        summary, summary_problem = _check_summary(ask("summary", max_tokens=2000), detailed=detailed)
+
+    if problems and not partial_ok:
+        first = min(problems)
+        raise ValueError(f"Invalid question grades for {len(problems)} question(s); question {first}: {problems[first]}")
+    for index in problems:
+        grades[index] = _auto_question_grade(index, questions[index], answers, turn_questions)
     question_results = _question_results(questions, status, grades)
-    scores = {key: _validated_score(result.get(key)) for key in DIMENSION_FIELDS}
-    scores["overall"] = _overall_score(question_results, strict=is_enterprise)
+    overall = _overall_score(question_results, strict=is_enterprise)
+    if summary is None:
+        if not partial_ok:
+            raise ValueError(f"Invalid grading summary: {summary_problem}")
+        summary = {
+            **dict.fromkeys(DIMENSION_FIELDS, overall),
+            "feedback": "The AI could not write a summary for this interview. See the question-by-question results.",
+            **({"topics": [], "improvement_areas": []} if detailed else {}),
+        }
+        problems = problems or {"summary": summary_problem}
+
+    scores = {key: summary[key] for key in DIMENSION_FIELDS}
+    scores["overall"] = overall
 
     quotes = []
     if is_enterprise:
@@ -971,32 +1209,18 @@ def grade_interview(*, questions, transcript, company_name, role_title, round_ti
                 if excerpt not in quotes and len(quotes) < 8:
                     quotes.append(excerpt)
 
-    feedback_text = _validated_text(result.get("feedback"), 2600)
     insights = {"questions": question_results}
     if detailed:
-        raw_topics = result.get("topics", [])
-        raw_improvements = result.get("improvement_areas", [])
-        if not isinstance(raw_topics, list) or not isinstance(raw_improvements, list):
-            raise ValueError("Invalid grading insights")
-        insights["topics"] = [
-            {
-                "name": _validated_text(topic["name"], 120),
-                "score": _validated_score(topic["score"]),
-                "note": _validated_text(topic["note"], 600),
-            }
-            for topic in raw_topics[:6]
-        ]
-        insights["improvement_areas"] = [
-            {
-                "area": _validated_text(item["area"], 160),
-                "suggestion": _validated_text(item["suggestion"], 650),
-            }
-            for item in raw_improvements[:4]
-        ]
+        insights["topics"] = summary["topics"]
+        insights["improvement_areas"] = summary["improvement_areas"]
     if quotes:
         insights["evidence"] = quotes
+    if problems:
+        insights["provisional"] = {
+            "auto_questions": sum(1 for index in problems if type(index) is int), "reason": "partial",
+        }
 
-    return {"scores": scores, "feedback": feedback_text, "insights": insights}
+    return {"scores": scores, "feedback": summary["feedback"], "insights": insights}
 
 
 class BeginInterviewView(APIView):

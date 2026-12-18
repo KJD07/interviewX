@@ -206,6 +206,8 @@ export interface RegisterResponse {
   detail: string;
   email: string;
   requires_verification: true;
+  /** Send back with the code (verify / resend); the code works only with it. */
+  signup_token: string;
 }
 
 // One planned question's grade. "skipped": asked but not answered (scores 0);
@@ -225,6 +227,8 @@ export interface QuestionResult {
   tags?: string[];
   /** Answered questions with a generated checklist: which key points the answer covered. */
   key_points?: { point: string; covered: boolean }[];
+  /** Scored automatically from key-point coverage because AI grading failed (recruiter reports only). */
+  auto?: boolean;
 }
 
 export interface InterviewInsights {
@@ -232,6 +236,8 @@ export interface InterviewInsights {
   evidence?: string[];
   topics?: { name: string; score: number; note: string }[];
   improvement_areas?: { area: string; suggestion: string }[];
+  /** Set when some or all question scores are automatic estimates (AI grading failed). */
+  provisional?: { auto_questions: number; reason: "partial" | "ai_unavailable" };
 }
 
 // A code/system-design submission attached to a transcript turn, or (with
@@ -532,18 +538,18 @@ export const auth = {
       false
     ),
 
-  verifyEmail: (email: string, code: string) =>
+  verifyEmail: (email: string, code: string, signup_token: string) =>
     request<AuthResponse>(
       "/api/auth/verify-email/",
-      { method: "POST", body: JSON.stringify({ email, code }) },
+      { method: "POST", body: JSON.stringify({ email, code, signup_token }) },
       true,
       false
     ),
 
-  resendOtp: (email: string) =>
-    request<{ detail: string }>(
+  resendOtp: (email: string, signup_token: string) =>
+    request<{ detail: string; code?: string }>(
       "/api/auth/resend-otp/",
-      { method: "POST", body: JSON.stringify({ email }) },
+      { method: "POST", body: JSON.stringify({ email, signup_token }) },
       true,
       false
     ),
@@ -1141,6 +1147,8 @@ export interface OrgCandidateInvite {
   feedback?: string | null;
   session_status: "in_progress" | "scoring" | "completed" | "abandoned" | null;
   scoring_error?: string;
+  /** The score is (partly) an automatic estimate because AI grading failed; Retry can replace it. */
+  scoring_provisional?: boolean;
   email_delivery?: "pending" | "sent" | "failed" | null;
   end_reason: string | null;
   // Time from pressing Begin to the end; null until the interview has ended.
@@ -1183,6 +1191,20 @@ export interface TalentSearchResult {
   required_skills: string[];
 }
 
+/** A finished interview as the recruiter reads it (no drafts, no private rubric). */
+export interface InviteTranscript {
+  questions: { index: number; question: string }[];
+  turns: {
+    speaker: "interviewer" | "candidate";
+    text: string;
+    /** "", "follow_up", "clarification", "nudge", "skip", "no_response", … */
+    kind: string;
+    question: number | null;
+    at: string | null;
+    workspace?: { type: string; language: string };
+  }[];
+}
+
 export const organizations = {
   dashboard: () => request<OrgDashboard>("/api/enterprise/dashboard/"),
 
@@ -1213,6 +1235,8 @@ export const organizations = {
 
   retryAssessment: (inviteId: number) =>
     request<{ status: "queued" }>(`/api/enterprise/invites/${inviteId}/retry-assessment/`, { method: "POST" }),
+  inviteTranscript: (inviteId: number) =>
+    request<InviteTranscript>(`/api/enterprise/invites/${inviteId}/transcript/`),
 
   talentSearch: (description: string, title = "", limit = 20) =>
     request<TalentSearchResult>("/api/enterprise/talent-search/", {

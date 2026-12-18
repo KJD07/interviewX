@@ -9,9 +9,10 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { auth, tokens, AUTH_EXPIRED_EVENT } from "@/lib/api";
+import { ApiError, auth, tokens, AUTH_EXPIRED_EVENT } from "@/lib/api";
 import type { TourEntry, TourKey, User } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
+import { signupToken } from "@/lib/signupToken";
 import {
   addPendingTour,
   clearPendingTour,
@@ -30,7 +31,8 @@ interface AuthContextValue {
     password2: string
   ) => Promise<{ email: string }>;
   verifyEmail: (email: string, code: string) => Promise<void>;
-  resendOtp: (email: string) => Promise<void>;
+  /** Resolves to the server's answer code, e.g. "ALREADY_VERIFIED". */
+  resendOtp: (email: string) => Promise<string | undefined>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (
     email: string,
@@ -132,7 +134,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [userId, sendTour]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const data = await auth.login(email, password);
+    let data;
+    try {
+      data = await auth.login(email, password);
+    } catch (err) {
+      // Unverified account: a code was emailed; keep its token for the verify page.
+      const body = err instanceof ApiError ? (err.body as { signup_token?: string; email?: string } | undefined) : undefined;
+      if (body?.signup_token) signupToken.set(body.email || email, body.signup_token);
+      throw err;
+    }
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
     trackEvent("login_completed", { method: "email" });
@@ -147,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ) => {
       // No tokens yet — the account isn't usable until the OTP is verified.
       const data = await auth.register(email, username, password, password2);
+      signupToken.set(data.email, data.signup_token);
       trackEvent("signup_started", { method: "email" });
       return { email: data.email };
     },
@@ -154,14 +165,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const verifyEmail = useCallback(async (email: string, code: string) => {
-    const data = await auth.verifyEmail(email, code);
+    const data = await auth.verifyEmail(email, code, signupToken.get(email));
+    signupToken.clear(email);
     tokens.set(data.access, data.refresh);
     persistUser(data.user);
     trackEvent("signup_completed", { method: "email" });
   }, [persistUser]);
 
   const resendOtp = useCallback(async (email: string) => {
-    await auth.resendOtp(email);
+    const res = await auth.resendOtp(email, signupToken.get(email));
+    return res.code;
   }, []);
 
   const forgotPassword = useCallback(async (email: string) => {

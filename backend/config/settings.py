@@ -174,7 +174,7 @@ _NUM_PROXIES = os.environ.get("DRF_NUM_PROXIES", "").strip()
 REST_FRAMEWORK = {
     "NUM_PROXIES": int(_NUM_PROXIES) if _NUM_PROXIES.isdigit() else None,
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.SessionAwareJWTAuthentication",
     ),
     "DEFAULT_THROTTLE_CLASSES": (
         "rest_framework.throttling.AnonRateThrottle",
@@ -252,6 +252,18 @@ if not DEBUG:
     # (Render, Railway, nginx, etc.) so Django knows the original request
     # was HTTPS even though it reaches this process over plain HTTP.
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# --- Logging ---
+# App loggers (interview grading, job sweeps…) go to stderr with a time and
+# level. Without a root handler, `manage.py run_interview_workers` printed
+# bare messages through Python's last-resort handler.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)-8s %(name)s %(message)s"}},
+    "handlers": {"stderr": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["stderr"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+}
 
 # --- OpenRouter (used starting Phase 4) ---
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")

@@ -72,6 +72,13 @@ class InterviewSession(models.Model):
     scoring_available_at = models.DateTimeField(null=True, blank=True)
     scoring_claim = models.UUIDField(null=True, blank=True)
     scoring_attempts = models.PositiveSmallIntegerField(default=0)
+    # Why the latest grading attempt failed (exception and check), kept after a
+    # later success. Internal: shown in Django admin, never to users.
+    scoring_last_error = models.TextField(blank=True, default="")
+    # The published result is (partly) an automatic estimate because AI
+    # grading failed on the last attempt; insights["provisional"] says how
+    # much. A recruiter can retry it (request_scoring(regrade=True)).
+    scoring_provisional = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-started_at"]

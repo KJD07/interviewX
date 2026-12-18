@@ -30,32 +30,10 @@ export default function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const emailPrefix = useMemo(
-    () => email.trim().split("@")[0].toLowerCase(),
-    [email]
-  );
-  const passwordLower = useMemo(() => password.toLowerCase(), [password]);
-  const usernameLower = useMemo(
-    () => username.trim().toLowerCase(),
-    [username]
-  );
-
   const passwordMinLength = useMemo(() => password.length >= 8, [password]);
   const passwordNotNumeric = useMemo(
     () => (password.length > 0 ? !/^[0-9]+$/.test(password) : true),
     [password]
-  );
-  const passwordNotSimilarToUsername = useMemo(
-    () =>
-      usernameLower.length > 0
-        ? !passwordLower.includes(usernameLower)
-        : true,
-    [passwordLower, usernameLower]
-  );
-  const passwordNotSimilarToEmail = useMemo(
-    () =>
-      emailPrefix.length > 0 ? !passwordLower.includes(emailPrefix) : true,
-    [emailPrefix, passwordLower]
   );
   const passwordsMatch = useMemo(
     () => (password2.length > 0 ? password === password2 : false),
@@ -72,9 +50,7 @@ export default function RegisterPage() {
       passwordMinLength &&
       passwordNotNumeric &&
       password2.length > 0 &&
-      passwordsMatch &&
-      passwordNotSimilarToUsername &&
-      passwordNotSimilarToEmail,
+      passwordsMatch,
     [
       email,
       username,
@@ -82,21 +58,24 @@ export default function RegisterPage() {
       passwordNotNumeric,
       password2,
       passwordsMatch,
-      passwordNotSimilarToUsername,
-      passwordNotSimilarToEmail,
     ]
   );
 
   // Where to go after signing up (e.g. back to a job opening's apply page).
-  const [next, setNext] = useState("/");
-  useEffect(() => setNext(nextFromLocation("/")), []);
+  const [next, setNext] = useState("/dashboard");
+  useEffect(() => setNext(nextFromLocation()), []);
+  // "?next=…" to carry the destination to sign-in / verify links ("" for the default).
+  const nextParam = nextQuery(next === "/dashboard" ? null : next);
 
   useEffect(() => {
-    if (user) router.replace(nextFromLocation("/"));
+    if (user) router.replace(nextFromLocation());
   }, [user, router]);
 
   const handleGoogleStart = useCallback(() => setSubmitting(true), []);
-  const handleGoogleError = useCallback((message: string) => setError(message), []);
+  const handleGoogleError = useCallback((message: string) => {
+    setError(message);
+    setSubmitting(false);
+  }, []);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -114,14 +93,6 @@ export default function RegisterPage() {
         return;
       }
 
-      if (!passwordNotSimilarToUsername || !passwordNotSimilarToEmail) {
-        setFieldErrors({
-          password:
-            "Password should not be too similar to your username or email.",
-        });
-        return;
-      }
-
       if (!passwordsMatch) {
         setFieldErrors({ password2: "Passwords don't match." });
         return;
@@ -130,7 +101,7 @@ export default function RegisterPage() {
       setSubmitting(true);
       try {
         const result = await register(email, username, password, password2);
-        router.push(`/verify-email?email=${encodeURIComponent(result.email)}${nextQuery(next === "/" ? null : next).replace("?", "&")}`);
+        router.push(`/verify-email?email=${encodeURIComponent(result.email)}${nextParam.replace("?", "&")}`);
       } catch (err) {
         if (err instanceof ApiError) {
           const body = err.body;
@@ -164,15 +135,13 @@ export default function RegisterPage() {
       }
     },
     [
-      next,
+      nextParam,
       email,
       username,
       password,
       password2,
       passwordMinLength,
       passwordNotNumeric,
-      passwordNotSimilarToEmail,
-      passwordNotSimilarToUsername,
       passwordsMatch,
       register,
       router,
@@ -287,15 +256,8 @@ export default function RegisterPage() {
               <p style={{ color: passwordNotNumeric ? "var(--success)" : "var(--danger)" }}>
                 • Cannot be only numbers
               </p>
-              <p
-                style={{
-                  color:
-                    passwordNotSimilarToUsername && passwordNotSimilarToEmail
-                      ? "var(--success)"
-                      : "var(--danger)",
-                }}
-              >
-                • Should not be too similar to username or email
+              <p style={{ color: "var(--ink-faint)" }}>
+                • Not too similar to your username or email, and not a common password
               </p>
             </div>
           )}
@@ -359,7 +321,7 @@ export default function RegisterPage() {
 
       <p className="mt-6 text-center text-sm text-[var(--ink-faint)]">
         Already have an account?{" "}
-        <Link href="/login" className="font-semibold text-[var(--olive)] hover:underline">
+        <Link href={`/login${nextParam}`} className="font-semibold text-[var(--olive)] hover:underline">
           Sign in
         </Link>
       </p>

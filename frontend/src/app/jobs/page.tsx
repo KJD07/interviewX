@@ -11,6 +11,7 @@ import { PageContainer, PageHeader, Card, EmptyState, Notice, ScoreBar, IconBrie
 import Link from "next/link";
 import { careers, ApiError } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
+import { openingPath } from "@/lib/openings";
 import type {
   AtsKeyword, AtsQuota, CandidateProfile, Job, JobFilters, ResumeCheckResult, TailoredResumeResult, WorkMode,
 } from "@/lib/api";
@@ -628,7 +629,7 @@ function JobCard({
           </button>
           {job.opening_id != null ? (
             // The organization posted it here: apply on EvaluLabs with the candidate's profile.
-            <Link href={`/openings/${job.opening_id}/apply`} className="btn btn-primary btn-sm">
+            <Link href={`${openingPath({ id: job.opening_id, title: job.title, organization: job.company })}/apply`} className="btn btn-primary btn-sm">
               {job.application_status ? "View application" : "Apply"}
             </Link>
           ) : (

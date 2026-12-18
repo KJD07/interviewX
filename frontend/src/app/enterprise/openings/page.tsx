@@ -5,7 +5,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import { useTourReady } from "@/context/TourContext";
 import { ApiError, organizations, type OpeningStatus, type OrgOpening, type OrgOpeningList } from "@/lib/api";
-import { openingFacts } from "@/lib/openings";
+import { openingFacts, openingPath } from "@/lib/openings";
 import OpeningEditor from "./OpeningEditor";
 
 const TABS: { status: OpeningStatus; label: string }[] = [
@@ -46,7 +46,7 @@ function OpeningRow({ opening, onChanged, onEdit }: { opening: OrgOpening; onCha
     }
   };
   const copyLink = async () => {
-    const link = `${window.location.origin}/openings/${opening.id}`;
+    const link = `${window.location.origin}${openingPath(opening)}`;
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);

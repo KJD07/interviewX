@@ -5,7 +5,7 @@ import MarketingNav from "@/components/MarketingNav";
 import MarketingFooter from "@/components/MarketingFooter";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError, jobOpenings, type PublicOpening } from "@/lib/api";
-import { openingFacts } from "@/lib/openings";
+import { openingFacts, openingPath } from "@/lib/openings";
 import { nextQuery } from "@/lib/redirect";
 import "@/app/landing.css";
 
@@ -18,12 +18,15 @@ export default function OpeningView({ id, initial }: { id: number; initial: Publ
   // Only when the server couldn't reach the API: load it in the browser.
   useEffect(() => {
     if (initial) return;
-    jobOpenings.get(id).then(setOpening).catch((err) => {
+    jobOpenings.get(id).then((loaded) => {
+      setOpening(loaded);
+      if (window.location.pathname !== openingPath(loaded)) window.history.replaceState(null, "", openingPath(loaded));
+    }).catch((err) => {
       if (err instanceof ApiError && err.status === 404) setMissing(true);
     });
   }, [id, initial]);
 
-  const applyPath = `/openings/${id}/apply`;
+  const applyPath = `${opening ? openingPath(opening) : `/openings/${id}`}/apply`;
   const applyHref = user ? applyPath : `/login${nextQuery(applyPath)}`;
 
   return (

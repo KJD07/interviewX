@@ -42,9 +42,7 @@ def _dispatch_grades(stop, pool, concurrency):
             pool.submit(grade, claim)
         else:
             slots.release()
-            # An empty tuple means an exhausted job was retired. Keep draining.
-            if claim is None:
-                stop.wait(3)
+            stop.wait(3)
 
 
 class Command(BaseCommand):

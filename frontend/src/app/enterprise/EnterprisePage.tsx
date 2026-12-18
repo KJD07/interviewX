@@ -14,7 +14,7 @@ import EnterprisePricingCard from "@/components/EnterprisePricingCard";
 import {
   STATUS_STYLE, StatusBadge, ScoreSummary, formatDate, formatDuration, formatScores,
   mergeInvite, questionTally, useInviteDetails, type InviteDetailEntry,
-  DecisionBadge, DecisionBar,
+  DecisionBadge, DecisionBar, AssessmentNotice,
 } from "./InterviewReport";
 import InviteApplicantsCard from "./openings/InviteApplicants";
 import { answeredScore, scoreTone, topicSummary } from "@/lib/questionVerdict";
@@ -624,18 +624,10 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
   onQueued: (id: number) => void;
   onInviteChanged: (row: OrgCandidateInvite) => void;
 }) {
-  const [retryState, setRetryState] = useState<"idle" | "sending" | "failed">("idle");
-  const retryAssessment = async () => {
-    setRetryState("sending");
-    try {
-      await organizations.retryAssessment(invite.id);
-      onQueued(invite.id);
-      setRetryState("idle");
-    } catch {
-      setRetryState("failed");
-    }
-  };
   const completed = invite.session_status === "completed";
+  // Submitted but without a report (being scored, or scoring failed): the
+  // transcript is still there to read.
+  const awaitingReport = invite.session_status === "scoring";
   const questions = invite.insights?.questions ?? [];
   const tally = questionTally(questions);
   const onAnswered = answeredScore(questions);
@@ -654,14 +646,29 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
             <dd className="text-sm" style={{ color: "var(--ink)" }}>{invite.end_reason ?? "Not recorded"}</dd>
           </dl>
         )}
-        {hasScores ? (
-          <ScoreSummary scores={invite.scores} />
+        <AssessmentNotice invite={invite} onQueued={onQueued} />
+
+        {hasScores && completed ? (
+          <ScoreSummary scores={invite.scores} provisional={invite.scoring_provisional} />
         ) : !invite.scoring_error && (
           <p className="text-sm" style={{ color: "var(--ink-faint)" }}>
-            {invite.session_status === "scoring" ? "Assessment in progress. Results will appear here." : invite.candidate_status === "finished"
+            {awaitingReport ? "Assessment in progress. Results will appear here." : invite.candidate_status === "finished"
               ? "No assessment is available for this interview."
               : "The candidate has not submitted the interview."}
           </p>
+        )}
+
+        {awaitingReport && (
+          <button
+            type="button"
+            onClick={onOpenReport}
+            onMouseEnter={loadReportPanel}
+            onFocus={loadReportPanel}
+            className="rounded-full px-4 py-2 text-sm font-semibold hover:opacity-90"
+            style={{ background: "var(--ink)", color: "var(--page)" }}
+          >
+            Read the transcript →
+          </button>
         )}
 
         {detail === "loading" && (
@@ -674,7 +681,7 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
           </p>
         )}
 
-        {invite.feedback && (
+        {invite.feedback && invite.insights?.provisional?.reason !== "ai_unavailable" && (
           <div>
             <p className="text-xs font-bold mb-2" style={{ color: "var(--ink-faint)" }}>
               AI suggestion
@@ -687,21 +694,6 @@ function CandidateDetail({ invite, detail, onRetryDetail, onOpenReport, onQueued
           <p className="text-sm" style={{ color: "var(--warn)" }}>
             Invite email could not be delivered. Copy the invite link to share it.
           </p>
-        )}
-
-        {invite.scoring_error && (
-          <div className="space-y-2 text-sm">
-            <p>{invite.scoring_error}</p>
-            {retryState === "failed" && <p>Could not restart the assessment. Refresh and try again.</p>}
-            <button
-              type="button"
-              className="underline disabled:opacity-40"
-              disabled={retryState === "sending"}
-              onClick={retryAssessment}
-            >
-              Retry assessment
-            </button>
-          </div>
         )}
 
         {completed && (
@@ -831,6 +823,8 @@ function compareInvites(a: OrgCandidateInvite, b: OrgCandidateInvite, { key, dir
     const second = key === "score" ? b.scores?.overall : b.duration_seconds;
     if (first == null) return second == null ? 0 : 1;
     if (second == null) return -1;
+    // A provisional (automatic) score is never ranked among the AI-graded ones.
+    if (key === "score" && !!a.scoring_provisional !== !!b.scoring_provisional) return a.scoring_provisional ? 1 : -1;
     return dir === "desc" ? second - first : first - second;
   }
   let result = 0;
@@ -877,27 +871,54 @@ function defaultInterviewColumns(liveCameraEnabled: boolean): OrgTableColumn[] {
   ];
 }
 
-// The score, or why there isn't one yet: still being graded, or grading
-// failed (with a retry right in the row, no need to open it). `textOnly` is
-// for places already inside a button (the mobile card), where Retry would be a
-// nested button: there it says "Failed" and the retry stays in the opened card.
+// The score (tagged Provisional when it is an automatic estimate), or why
+// there isn't one yet: still being graded, or grading failed (with a retry
+// right in the row, no need to open it). `textOnly` is for places already
+// inside a button (the mobile card), where Retry would be a nested button:
+// there it says "Scoring failed" and the retry stays in the opened card.
 function ScoreCell({ invite, onQueued, className = "", textOnly = false }: {
   invite: OrgCandidateInvite;
   onQueued: (id: number) => void;
   className?: string;
   textOnly?: boolean;
 }) {
-  const [retry, setRetry] = useState<"idle" | "sending" | "failed">("idle");
-  const score = formatScores(invite.scores);
-  if (score || invite.session_status !== "scoring") {
-    return <span className={`text-sm tabular-nums${className}`} style={{ color: "var(--ink-dim)" }}>{score ?? "—"}</span>;
-  }
-  if (!invite.scoring_error) {
+  const score = invite.session_status === "completed" ? formatScores(invite.scores) : null;
+  if (invite.session_status === "scoring" && !invite.scoring_error) {
     return <span className={`text-xs italic${className}`} style={{ color: "var(--ink-faint)" }}>Scoring…</span>;
   }
-  if (textOnly) {
-    return <span className={`text-xs${className}`} style={{ color: "var(--danger)" }}>Failed</span>;
+  if (score) {
+    return (
+      <span className={`inline-flex flex-col items-start gap-0.5 text-sm tabular-nums${className}`} style={{ color: "var(--ink-dim)" }}>
+        {score}
+        {invite.scoring_provisional && (
+          <span
+            className="rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none"
+            style={{ background: "#fff0cf", color: "#83500c" }}
+            title="Automatic estimate: AI grading failed. Open the row to retry."
+          >
+            Provisional
+          </span>
+        )}
+      </span>
+    );
   }
+  if (invite.session_status !== "scoring") {
+    return <span className={`text-sm tabular-nums${className}`} style={{ color: "var(--ink-dim)" }}>—</span>;
+  }
+  if (textOnly) {
+    return <span className={`text-xs${className}`} style={{ color: "var(--danger)" }}>Scoring failed</span>;
+  }
+  return (
+    <span className={`inline-flex flex-col items-start gap-0.5 text-xs leading-tight${className}`} style={{ color: "var(--danger)" }}>
+      Scoring failed
+      <RetryLink invite={invite} onQueued={onQueued} />
+    </span>
+  );
+}
+
+// The table cell's compact Retry (a link, not the pill button).
+function RetryLink({ invite, onQueued }: { invite: OrgCandidateInvite; onQueued: (id: number) => void }) {
+  const [retry, setRetry] = useState<"idle" | "sending" | "failed">("idle");
   const retryAssessment = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setRetry("sending");
@@ -910,19 +931,16 @@ function ScoreCell({ invite, onQueued, className = "", textOnly = false }: {
     }
   };
   return (
-    <span className={`text-xs${className}`} style={{ color: "var(--danger)" }}>
-      {retry === "failed" ? "Retry failed · " : "Failed · "}
-      <button
-        type="button"
-        onClick={retryAssessment}
-        onKeyDown={(e) => e.stopPropagation()}
-        disabled={retry === "sending"}
-        className="font-semibold underline disabled:opacity-40"
-        aria-label={`Retry the assessment for ${invite.candidate_email}`}
-      >
-        {retry === "sending" ? "Retrying…" : "Retry"}
-      </button>
-    </span>
+    <button
+      type="button"
+      onClick={retryAssessment}
+      onKeyDown={(e) => e.stopPropagation()}
+      disabled={retry === "sending"}
+      className="font-semibold underline disabled:opacity-40"
+      aria-label={`Retry the assessment for ${invite.candidate_email}`}
+    >
+      {retry === "sending" ? "Retrying…" : retry === "failed" ? "Retry failed, try again" : "Retry"}
+    </button>
   );
 }
 
@@ -1345,6 +1363,7 @@ function InvitesTable({ invites, columns, rounds, liveCameraEnabled, onQueued, o
         onClose={closeReport}
         onRetry={() => details.retry(reportId)}
         onInviteChanged={onInviteChanged}
+        onQueued={onQueued}
       />
     )}
     </>
@@ -1508,7 +1527,7 @@ function EnterprisePageContent({ view = "overview" }: { view?: EnterpriseView })
   // The row moves to "scoring", which adds it to pollIds and restarts polling.
   function assessmentQueued(id: number) {
     setInvites((current) => current && current.map((invite) => invite.id === id
-      ? { ...invite, session_status: "scoring", scoring_error: "" } : invite));
+      ? { ...invite, session_status: "scoring", scoring_error: "", scoring_provisional: false, scores: null } : invite));
   }
 
   // Only offer the recruiter tour to members of an organization.

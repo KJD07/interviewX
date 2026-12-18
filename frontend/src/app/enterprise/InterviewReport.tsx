@@ -51,13 +51,17 @@ const SCORE_LABELS: Record<string, string> = {
 };
 
 /** Overall ring plus the dimension bars. Renders nothing without scores. */
-export function ScoreSummary({ scores }: { scores: Record<string, number> | null }) {
+export function ScoreSummary({ scores, provisional = false }: {
+  scores: Record<string, number> | null;
+  /** The score is an automatic estimate (AI grading failed), not the AI's. */
+  provisional?: boolean;
+}) {
   const entries = scores ? Object.entries(scores).filter(([key]) => key in SCORE_LABELS) : [];
   if (entries.length === 0) return null;
   return (
     <div>
       <p className="text-xs font-bold mb-2" style={{ color: "var(--ink-faint)" }}>
-        AI assessment scores
+        {provisional ? "Provisional scores (partly or fully estimated)" : "AI assessment scores"}
       </p>
       <div className="ui-card grid items-center gap-6 p-5 sm:grid-cols-[auto_1fr]">
         {scores?.overall !== undefined && (
@@ -228,6 +232,78 @@ export function DecisionBar({ invite, onChanged, tour }: {
         );
       })}
       {error && <span className="text-xs" role="alert" style={{ color: "var(--danger)" }}>{error}</span>}
+    </div>
+  );
+}
+
+/** Grade the interview again: one whose scoring failed, or one with a provisional score. */
+export function RetryAssessmentButton({ invite, onQueued, label = "Retry assessment", className = "" }: {
+  invite: OrgCandidateInvite;
+  onQueued: (id: number) => void;
+  label?: string;
+  className?: string;
+}) {
+  const [state, setState] = useState<"idle" | "sending" | "failed">("idle");
+  const retry = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setState("sending");
+    try {
+      await organizations.retryAssessment(invite.id);
+      setState("idle");
+      onQueued(invite.id);
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={retry}
+        onKeyDown={(e) => e.stopPropagation()}
+        disabled={state === "sending"}
+        className={`rounded-full px-3.5 py-1.5 text-sm font-semibold disabled:opacity-50 ${className}`}
+        style={{ background: "var(--surface)", color: "var(--ink)", border: "2px solid var(--ink)" }}
+      >
+        {state === "sending" ? "Retrying…" : label}
+      </button>
+      {state === "failed" && (
+        <span className="text-xs" role="alert" style={{ color: "var(--danger)" }}>
+          Could not restart the assessment. Refresh and try again.
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Why there is no AI score yet, or why the score shown is provisional, with
+ * Retry. Renders nothing for an ordinary graded or in-progress interview.
+ */
+export function AssessmentNotice({ invite, onQueued }: {
+  invite: OrgCandidateInvite;
+  onQueued: (id: number) => void;
+}) {
+  const failed = invite.session_status === "scoring" && !!invite.scoring_error;
+  if (!failed && !invite.scoring_provisional) return null;
+  const partial = invite.insights?.provisional?.reason === "partial";
+  return (
+    <div
+      role="status"
+      className="space-y-2 rounded-lg px-4 py-3 text-sm"
+      style={{ background: failed ? "rgba(179,64,42,0.08)" : "#fff7e3", border: `2px solid ${failed ? "var(--danger)" : "#b8862f"}` }}
+    >
+      <p className="font-semibold" style={{ color: "var(--ink)" }}>
+        {failed ? "Scoring failed" : "Provisional score"}
+      </p>
+      <p style={{ color: "var(--ink-dim)" }}>
+        {failed
+          ? "The AI assessment could not be generated. The candidate's answers are saved: open the transcript to read them."
+          : partial
+            ? `AI grading failed for ${invite.insights?.provisional?.auto_questions ?? "some"} question(s), so those are scored automatically from the key points the answers mention. The rest is the AI assessment.`
+            : "AI grading could not be completed, so this score is an automatic estimate from the key points the answers mention. Retry for the full AI assessment."}
+      </p>
+      <RetryAssessmentButton invite={invite} onQueued={onQueued} label={failed ? "Retry assessment" : "Retry AI assessment"} />
     </div>
   );
 }

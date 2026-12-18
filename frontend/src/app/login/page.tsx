@@ -33,7 +33,10 @@ function LoginContent() {
     if (user) router.replace(redirectPath);
   }, [user, router, redirectPath]);
 
-  const handleGoogleError = useCallback((msg: string) => setError(msg), []);
+  const handleGoogleError = useCallback((msg: string) => {
+    setError(msg);
+    setSubmitting(false);
+  }, []);
   const handleGoogleStart = useCallback(() => setSubmitting(true), []);
 
   const handleSubmit = async (e: React.FormEvent) => {

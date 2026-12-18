@@ -24,6 +24,7 @@ from .views import (
     OrgInviteStartView,
     OrgQuestionTemplateView,
     OrgQuestionUploadView,
+    OrgInviteTranscriptView,
     OrgRetryAssessmentView,
     OrgTopicInsightsView,
     ProctoringEventCreateView,
@@ -49,6 +50,7 @@ urlpatterns = [
     path("invites/<int:invite_id>/", OrgCandidateInviteDetailView.as_view(), name="enterprise-invite-detail"),
     path("invites/<int:invite_id>/decision/", OrgInviteDecisionView.as_view(), name="enterprise-invite-decision"),
     path("invites/<int:invite_id>/retry-assessment/", OrgRetryAssessmentView.as_view(), name="enterprise-retry-assessment"),
+    path("invites/<int:invite_id>/transcript/", OrgInviteTranscriptView.as_view(), name="enterprise-invite-transcript"),
     path("invites/<str:token>/start/", OrgInviteStartView.as_view(), name="enterprise-invite-start"),
     path(
         "sessions/<int:session_id>/proctoring-events/",

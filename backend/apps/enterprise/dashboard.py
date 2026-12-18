@@ -166,6 +166,8 @@ def recent_activity(organization, limit=RECENT_ACTIVITY_LIMIT):
         ):
             overall = session.scores.get("overall") if isinstance(session.scores, dict) else None
             score_bit = f" — {overall}/10" if overall is not None else ""
+            if score_bit and session.scoring_provisional:
+                score_bit += " (provisional)"
             verb = "finished" if session.status == InterviewSession.Status.COMPLETED else "left"
             events.append({
                 "text": f"{email} {verb} {round_title}{score_bit}",

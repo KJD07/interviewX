@@ -347,7 +347,7 @@ class OrgDashboardActivityTests(TestCase):
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")
-    def test_retry_rejects_unsubmitted_evidence_and_accepts_corrected_grade(self, grader):
+    def test_retry_estimates_an_unsupported_grade_then_replaces_it(self, grader):
         session = InterviewSession.objects.create(
             user=self.user, round=self.round, status="scoring", scoring_error="Failed",
             transcript=[{"role": "ai", "text": "Which protocol?"}, {"role": "user", "text": "TCP"}],
@@ -355,14 +355,22 @@ class OrgDashboardActivityTests(TestCase):
         invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         url = f"/api/enterprise/invites/{invite.pk}/retry-assessment/"
         grade = dict(communication=8, technical=8, problem_solving=8, feedback="Correct protocol.", topics=[], improvement_areas=[])
-        for reference, status in [(0, "scoring"), (1, "completed")]:
+        # Citing the interviewer's turn is no evidence: the 8 can't stand, and
+        # after the repair pass repeats it the question is estimated instead.
+        for reference, provisional in [(0, True), (1, False)]:
             question = {"question": 0, "score": 8, "covered": "TCP.", "missed": "", "evidence_turns": [reference]}
             grader.return_value = json.dumps({**grade, "questions": [question]})
             self.assertEqual(self.client.post(url).status_code, 202)
             row, = self.client.get("/api/enterprise/invites/").json()
-            self.assertEqual(row["session_status"], status)
-            self.assertEqual(bool(row["scoring_error"]), status == "scoring")
-            self.assertEqual(bool(row["scores"]), status == "completed")
+            self.assertEqual(row["session_status"], "completed")
+            self.assertEqual(row["scoring_provisional"], provisional)
+            self.assertEqual(row["scoring_error"], "")
+            detail = self.client.get(f"/api/enterprise/invites/{invite.pk}/").json()
+            self.assertEqual(detail["insights"]["questions"][0].get("auto", False), provisional)
+            self.assertEqual("provisional" in detail["insights"], provisional)
+        self.assertEqual(row["scores"]["overall"], 8)
+        # A real grade is no longer retried.
+        self.assertEqual(self.client.post(url).status_code, 409)
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")
@@ -380,16 +388,73 @@ class OrgDashboardActivityTests(TestCase):
         )
         self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         grade = dict(communication=6, technical=6, problem_solving=6, feedback="Mixed.", topics=[], improvement_areas=[])
-        grader.return_value = json.dumps({**grade, "questions": [
-            {"question": 0, "score": 9, "covered": "Redis.", "missed": "", "evidence_turns": [3]},
-            {"question": 1, "score": 2, "covered": "", "missed": "No structure named.", "evidence_turns": []},
-        ]})
-        with self.assertLogs("apps.interviews.scoring", "WARNING") as logs:
-            row, = self.client.get("/api/enterprise/invites/").json()
-        self.assertEqual(row["session_status"], "scoring")
-        self.assertTrue(row["scoring_error"])
-        # The log names the check that rejected the grade, not just ValueError.
-        self.assertIn("reason=Invalid grading evidence reference", logs.output[0])
+        wrong = {"question": 0, "score": 9, "covered": "Redis.", "missed": "", "evidence_turns": [3]}
+        fixed = {**wrong, "evidence_turns": [1]}
+        grader.side_effect = [
+            json.dumps({**grade, "questions": [
+                wrong, {"question": 1, "score": 2, "covered": "", "missed": "No structure named.", "evidence_turns": []},
+            ]}),
+            json.dumps({"questions": [fixed]}),
+        ]
+        row, = self.client.get("/api/enterprise/invites/").json()
+        # Question 1's grade is kept; only question 0 is asked again, told why.
+        self.assertEqual(row["session_status"], "completed")
+        self.assertFalse(row["scoring_provisional"])
+        self.assertEqual(row["scores"]["overall"], 5.5)
+        repair = grader.call_args_list[1].args[0]
+        self.assertIn("question 0: it was scored above 2 without citing", repair[0]["content"])
+        self.assertEqual([q["question"] for q in json.loads(repair[1]["content"])["question_bank"]], [0])
+
+    def test_recruiter_reads_the_transcript_without_drafts_or_rubric(self):
+        session = InterviewSession.objects.create(
+            user=self.user, round=self.round, status="scoring", scoring_error="Failed",
+            question_plan=[{"question_text": "Write a sum function.", "question_type": "coding", "ideal_answer": "SECRET rubric"}],
+            transcript=[
+                {"role": "ai", "question": 0, "text": "Write a sum function.", "ts": "t0"},
+                {"role": "user", "question": 0, "kind": "draft", "text": "draft",
+                 "workspace": {"type": "coding", "content": "def s(", "draft": True}},
+                {"role": "user", "question": 0, "text": "Candidate submitted code:\n...",
+                 "workspace": {"type": "coding", "content": "def s(a, b): return a + b", "language": "python"}},
+                {"role": "ai", "for_question": 0, "kind": "follow_up", "text": "Complexity?"},
+                {"role": "user", "question": 0, "kind": "no_response", "text": "(No response)"},
+            ],
+        )
+        invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
+        res = self.client.get(f"/api/enterprise/invites/{invite.pk}/transcript/")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertNotIn("SECRET", json.dumps(body))
+        self.assertEqual(body["questions"], [{"index": 0, "question": "Write a sum function."}])
+        self.assertEqual([(t["speaker"], t["text"]) for t in body["turns"]], [
+            ("interviewer", "Write a sum function."),
+            ("candidate", "def s(a, b): return a + b"),
+            ("interviewer", "Complexity?"),
+            ("candidate", "(No response)"),
+        ])
+        self.assertEqual(body["turns"][1]["workspace"], {"type": "coding", "language": "python"})
+        self.assertEqual((body["turns"][2]["kind"], body["turns"][2]["question"]), ("follow_up", 0))
+
+        InterviewSession.objects.filter(pk=session.pk).update(status=InterviewSession.Status.IN_PROGRESS)
+        self.assertEqual(self.client.get(f"/api/enterprise/invites/{invite.pk}/transcript/").status_code, 409)
+        other = User.objects.create_user(username="outsider", email="outsider@other.test", password="pw12345!")
+        other_org = Organization.objects.create(
+            name="Other", contact_email="o@other.test", contract_ends=timezone.now() + timedelta(days=9),
+        )
+        OrganizationMember.objects.create(organization=other_org, user=other, role=OrganizationMember.Role.ADMIN)
+        client = APIClient()
+        client.force_authenticate(other)
+        self.assertEqual(client.get(f"/api/enterprise/invites/{invite.pk}/transcript/").status_code, 404)
+
+    def test_provisional_score_is_marked_in_the_export(self):
+        invite = self._finished("auto@acme.test", overall=4.5)
+        InterviewSession.objects.filter(pk=invite.session_id).update(scoring_provisional=True)
+        OrgCandidateInvite.objects.filter(pk=invite.pk).update(decision="selected")
+        rows = list(csv.reader(io.StringIO(
+            self.client.get("/api/enterprise/invites/export/").content.decode("utf-8").lstrip("\ufeff"),
+        )))
+        self.assertEqual(rows[1][2], "4.5 (provisional)")
+        row, = self.client.get("/api/enterprise/invites/").json()
+        self.assertTrue(row["scoring_provisional"])
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
     @patch("apps.interviews.views.chat_completion")
@@ -810,6 +875,13 @@ class TopicInsightsTests(TestCase):
     @staticmethod
     def _row(score, tags, status="answered"):
         return {"index": 0, "question": "Q", "type": "other", "status": status, "score": score, "tags": tags}
+
+    def test_provisional_grades_are_left_out(self):
+        for email in ("a@x.test", "b@x.test", "c@x.test"):
+            self._graded(email, [self._row(2, ["Database Indexing"])])
+        InterviewSession.objects.filter(org_invite__candidate_email="c@x.test").update(scoring_provisional=True)
+        rounds = self.client.get("/api/enterprise/topic-insights/").json()["rounds"]
+        self.assertEqual(rounds[0]["candidates"], 2)
 
     def test_topics_listed_once_two_candidates_are_graded(self):
         self._graded("a@x.test", [self._row(2, ["Database Indexing"]), self._row(8, ["Database Indexing"]), self._row(9, ["Hash Maps"])])

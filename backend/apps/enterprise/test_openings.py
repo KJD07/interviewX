@@ -92,7 +92,7 @@ class JobOpeningTests(TestCase):
         self.assertEqual(public.status_code, 200)
         self.assertEqual(public.json()["organization"], "Acme Hiring")
         mirror = Job.objects.get(source="evalulabs", external_id=str(opening.pk))
-        self.assertEqual(mirror.url, f"http://localhost:3000/openings/{opening.pk}")
+        self.assertRegex(mirror.url, rf"^http://localhost:3000/openings/{opening.pk}/[a-z0-9-]+-at-acme-hiring$")
         self.assertTrue(mirror.in_india)
         with patch("apps.careers.feeds.refresh_if_stale"):  # no background sweep thread in tests
             listed = self.cand.get("/api/careers/jobs/", {"q": "backend"}).json()["results"]

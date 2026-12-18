@@ -170,6 +170,8 @@ class OrgTopicInsightsView(APIView):
             InterviewSession.objects.filter(
                 org_invite__organization=membership.organization,
                 status=InterviewSession.Status.COMPLETED,
+                # An automatic estimate would skew the weak-topic rollups.
+                scoring_provisional=False,
             )
             .select_related("round__role")
             .only("id", "round_id", "insights", "round__title", "round__role__title")
@@ -543,7 +545,7 @@ class OrgShortlistExportView(APIView):
                 round_title=F("round__title"),
             )
             .order_by("role_title", "round_title", F("overall").desc(nulls_last=True), "candidate_email")
-            .values("pk", "candidate_email", "role_title", "round_title", "overall", "topics")
+            .values("pk", "candidate_email", "role_title", "round_title", "overall", "topics", "session__scoring_provisional")
             .iterator(chunk_size=500)
         )
         # Question tags only for rows whose grader topics are empty (rare), so
@@ -564,7 +566,7 @@ class OrgShortlistExportView(APIView):
             writer.writerow([
                 _csv_safe(row["candidate_email"]),
                 _csv_safe(f"{row['role_title']} — {row['round_title']}"),
-                "" if overall is None else f"{overall:g}",
+                "" if overall is None else f"{overall:g}" + (" (provisional)" if row["session__scoring_provisional"] else ""),
                 _csv_safe("; ".join(_topic_names(row["topics"], tags.get(row["pk"])))),
             ])
 
@@ -581,6 +583,10 @@ class OrgShortlistExportView(APIView):
 
 
 class OrgRetryAssessmentView(APIView):
+    """POST /api/enterprise/invites/<id>/retry-assessment/ — grade the
+    interview again: one whose grading failed, or one whose published result
+    is provisional (an automatic estimate after AI grading failed)."""
+
     permission_classes = [IsAuthenticated]
 
     def post(self, request, invite_id):
@@ -591,16 +597,100 @@ class OrgRetryAssessmentView(APIView):
             return Response({"detail": "Not found."}, status=404)
         session = InterviewSession.objects.filter(
             org_invite__pk=invite_id, org_invite__organization_id=membership.organization_id,
-        ).only("status", "scoring_error", "user_id").first()
+        ).only("status", "scoring_error", "scoring_provisional", "user_id").first()
         if session is None:
             return Response({"detail": "Not found."}, status=404)
-        if session.status != InterviewSession.Status.SCORING or not session.scoring_error:
-            return Response({"detail": "There is no failed assessment to retry."}, status=409)
+        failed = session.status == InterviewSession.Status.SCORING and session.scoring_error
+        provisional = session.status == InterviewSession.Status.COMPLETED and session.scoring_provisional
+        if not (failed or provisional):
+            return Response({"detail": "There is no failed or provisional assessment to retry."}, status=409)
         try:
-            request_scoring(session.pk, session.user_id)
+            request_scoring(session.pk, session.user_id, regrade=True)
         except InterviewSession.DoesNotExist:
             return Response({"detail": "Not found."}, status=404)
         return Response({"status": "queued"}, status=202)
+
+
+def recruiter_transcript(session):
+    """The interview as the recruiter reads it: every interviewer and
+    candidate turn in order, a code or design submission as what was
+    submitted, and no drafts. Question texts only: never the private rubric."""
+    turns = []
+    for turn in session.transcript or []:
+        workspace = turn.get("workspace") or {}
+        if turn.get("kind") == "draft" or workspace.get("draft"):
+            continue
+        candidate = turn.get("role") == "user"
+        question = turn.get("question", turn.get("for_question"))
+        row = {
+            "speaker": "candidate" if candidate else "interviewer",
+            "text": (workspace.get("content") if candidate and workspace else turn.get("text")) or "",
+            "kind": turn.get("kind") or "",
+            "question": question if type(question) is int else None,
+            "at": turn.get("ts") or None,
+        }
+        if candidate and workspace:
+            row["workspace"] = {"type": workspace.get("type", ""), "language": workspace.get("language", "")}
+        turns.append(row)
+    questions = [
+        {"index": index, "question": (question.get("question_text") or "")[:1500]}
+        for index, question in enumerate(session.question_plan or [])
+    ]
+    return {"questions": questions, "turns": turns}
+
+
+class OrgInviteTranscriptView(APIView):
+    """GET /api/enterprise/invites/<id>/transcript/ — the finished interview's
+    transcript. Shown with the report, and on its own while the assessment is
+    being generated or has failed, so the candidate's answers are always there."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, invite_id):
+        membership = _get_membership(request.user)
+        if membership is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        session = InterviewSession.objects.filter(
+            org_invite__pk=invite_id, org_invite__organization_id=membership.organization_id,
+        ).only("status", "awaiting_begin", "transcript", "question_plan").first()
+        if session is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        if session.status == InterviewSession.Status.IN_PROGRESS or session.awaiting_begin:
+            return Response(
+                {"detail": "The transcript is available once the interview has ended."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        response = Response(recruiter_transcript(session))
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+def mask_email(email: str) -> str:
+    """"rahul@thapar.edu" -> "r•••@thapar.edu": enough to recognise your own
+    address, not enough to read someone else's."""
+    local, _, domain = (email or "").strip().partition("@")
+    return f"{local[:1]}•••@{domain}" if local and domain else "•••"
+
+
+def _invite_access_denied(invite, user):
+    """None if this signed-in user may use the invite, else the 403 to send.
+
+    The page uses `code` to offer the right way out: WRONG_ACCOUNT -> sign out
+    and sign in as the invited address (shown partly hidden, since anyone
+    holding the link can see it); EMAIL_NOT_VERIFIED -> verify this account.
+    """
+    if invite.candidate_email.strip().casefold() != user.email.strip().casefold():
+        return Response({
+            "detail": "This invite was sent to a different email address. Sign in with that address to open it.",
+            "code": "WRONG_ACCOUNT",
+            "invited_email": mask_email(invite.candidate_email),
+        }, status=403)
+    if not user.is_email_verified:
+        return Response({
+            "detail": "Verify your email address to open this invite.",
+            "code": "EMAIL_NOT_VERIFIED",
+        }, status=403)
+    return None
 
 
 class OrgInviteStartView(APIView):
@@ -617,11 +707,9 @@ class OrgInviteStartView(APIView):
         )
         if invite is None:
             return Response({"detail": "Invite not found."}, status=404)
-        if (
-            not request.user.is_email_verified
-            or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
-        ):
-            return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+        denied = _invite_access_denied(invite, request.user)
+        if denied:
+            return denied
 
         session = invite.session if invite.session_id and invite.session.user_id == request.user.pk else None
         if session is None:
@@ -671,11 +759,9 @@ class OrgInviteStartView(APIView):
             except OrgCandidateInvite.DoesNotExist:
                 return Response({"detail": "Invite not found."}, status=404)
 
-            if (
-                not request.user.is_email_verified
-                or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
-            ):
-                return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+            denied = _invite_access_denied(invite, request.user)
+            if denied:
+                return denied
 
             if invite.status == OrgCandidateInvite.Status.PENDING and invite.is_expired:
                 invite.status = OrgCandidateInvite.Status.EXPIRED

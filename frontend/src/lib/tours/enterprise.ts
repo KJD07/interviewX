@@ -5,7 +5,7 @@ import type { TourDef } from "./types";
 // aren't members of an org don't get toured through empty pages.
 export const enterpriseTour: TourDef = {
   key: "enterprise",
-  version: 7,
+  version: 8,
   title: "Take a quick tour of EvaluLabs for teams",
   intro: "See how to set up questions, invite candidates, read their reports and find new talent.",
   paths: ["/enterprise/dashboard", "/enterprise/interviews", "/enterprise/openings", "/enterprise/candidate", "/enterprise/talent", "/enterprise/questions"],
@@ -139,7 +139,17 @@ export const enterpriseTour: TourDef = {
       demo: "ent-report",
       since: 5,
       title: "Track interviews and reports",
-      body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score, duration or expiry, and choose how many show per page. Duration is how long a finished candidate spent in the interview, from pressing Begin to the end. While an interview is being graded its score says Scoring…; if grading fails it says Failed, with Retry right in the row. Open a finished interview for a short summary: why it ended, its scores, the start of the AI suggestion and a tally of its questions. View full report opens the whole report in a side panel: a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, excerpts from the candidate's answers, improvement areas and a score for each topic. The panel has its own link (Copy link) to share with your team, and Back or Esc closes it. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+      body: "Filter invites by stage, click a column header (or use Sort by) to sort by candidate, role, status, score, duration or expiry, and choose how many show per page. Duration is how long a finished candidate spent in the interview, from pressing Begin to the end. While an interview is being graded its score says Scoring…; if grading fails it says Scoring failed, with Retry right in the row. Open a finished interview for a short summary: why it ended, its scores, the start of the AI suggestion and a tally of its questions. View full report opens the whole report in a side panel: a verdict for each question (Strong, Acceptable, Weak or Not answered) with a checklist of the key points a good answer covers, excerpts from the candidate's answers, improvement areas and a score for each topic. The panel has its own link (Copy link) to share with your team, and Back or Esc closes it. You only upload questions: their topics and key points are worked out for you. The overall score averages every question in the round, so a question the candidate didn't answer or reach counts as 0. When some went unanswered, the report also shows the score on the questions they did answer. If live camera is enabled for your organization, Watch live opens the interview as it happens.",
+    },
+    {
+      id: "scoring-states",
+      route: "/enterprise/interviews",
+      target: "ent-candidates",
+      placement: "bottom",
+      demo: "ent-scoring",
+      since: 8,
+      title: "Answers are never lost",
+      body: "Every finished interview keeps its transcript. Open the row and choose Read the transcript (or View full report, then Interview transcript) to see each question, the candidate's answers, follow-ups and submitted code. If the AI assessment fails, the row says Scoring failed with Retry. If it fails again, a Provisional score is shown: an automatic estimate from the key points the answers mention, with Auto-scored on those questions. Provisional scores sort below AI-graded ones and are marked in the shortlist CSV, and Retry AI assessment replaces them with the full report.",
     },
     {
       id: "decide",

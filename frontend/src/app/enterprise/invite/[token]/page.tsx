@@ -26,7 +26,7 @@ import { INTERVIEW_INSTRUCTIONS } from "@/components/InterviewInstructionsModal"
 // unavailable camera from burning the invite: the link stays PENDING and
 // usable again later (different device/browser) if access can't be granted
 // here.
-type Step = "loading" | "details" | "ready" | "requesting_media" | "starting" | "error" | "load_error";
+type Step = "loading" | "details" | "ready" | "requesting_media" | "starting" | "error" | "load_error" | "wrong_account";
 
 function formatExpiry(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -47,10 +47,21 @@ const STATE_NOTES: Partial<Record<InviteDetails["state"], string>> = {
 export default function InviteStartPage() {
   const params = useParams<{ token: string }>();
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
   const [step, setStep] = useState<Step>("loading");
   const [error, setError] = useState("");
   const [details, setDetails] = useState<InviteDetails | null>(null);
+  // Set when the invite went to another address: shown partly hidden ("r•••@thapar.edu").
+  const [invitedEmail, setInvitedEmail] = useState("");
+
+  /** Signed in as someone else: offer to switch account instead of a dead end. */
+  const showWrongAccount = (err: unknown) => {
+    if (!(err instanceof ApiError) || err.code !== "WRONG_ACCOUNT") return false;
+    const body = err.body as { invited_email?: string } | undefined;
+    setInvitedEmail(body?.invited_email ?? "");
+    setStep("wrong_account");
+    return true;
+  };
 
   useEffect(() => {
     if (authLoading || !user || step !== "loading") return;
@@ -63,7 +74,7 @@ export default function InviteStartPage() {
         setStep("details");
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || showWrongAccount(err)) return;
         setError(err instanceof ApiError ? err.detail : "Could not load this invite.");
         setStep("load_error");
       });
@@ -95,6 +106,7 @@ export default function InviteStartPage() {
       const res = await organizations.invites.start(params.token);
       router.replace(`/interview/${res.session_id}`);
     } catch (err) {
+      if (showWrongAccount(err)) return;
       setError(err instanceof ApiError ? err.detail : "Could not start this interview.");
       setStep("error");
     }
@@ -114,6 +126,29 @@ export default function InviteStartPage() {
               <p className="text-sm" style={{ color: "var(--danger)" }}>
                 {error}
               </p>
+            </div>
+          )}
+
+          {step === "wrong_account" && (
+            <div
+              className="rounded-[20px] p-6 shadow-lg fade-up"
+              style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
+            >
+              <p className="text-xs font-bold mb-1" style={{ color: "var(--accent)" }}>
+                Interview invitation
+              </p>
+              <h2 className="font-display text-xl font-bold mb-2" style={{ color: "var(--ink)" }}>
+                This invite is for another account
+              </h2>
+              <p className="text-sm mb-5" style={{ color: "var(--ink-dim)" }}>
+                You&apos;re signed in as <strong style={{ color: "var(--ink)" }}>{user?.email}</strong>, but this invite
+                was sent to <strong style={{ color: "var(--ink)" }}>{invitedEmail || "a different address"}</strong>.
+                Sign in with that address (or create an account with it) to open the interview.
+              </p>
+              {/* Signing out lets ProtectedRoute send you to sign-in, then back to this invite. */}
+              <button type="button" onClick={logout} className="btn btn-primary w-full">
+                Sign out and switch account
+              </button>
             </div>
           )}
 
