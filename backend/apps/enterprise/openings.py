@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from datetime import timedelta
 
 from django.conf import settings
@@ -147,6 +148,23 @@ def can_go_live(opening: JobOpening) -> str:
     return f"Add {', '.join(missing)} before going live." if missing else ""
 
 
+def opening_slug(opening: JobOpening) -> str:
+    """Words for the public page's URL: "senior-backend-engineer-at-acme".
+
+    The page lives at /openings/<id>/<words>; only the id is looked up.
+    Keep in step with `openingSlug` in frontend/src/lib/openings.ts.
+    """
+    text = unicodedata.normalize("NFKD", f"{opening.title} at {opening.organization.name}")
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:80].rstrip("-")
+
+
+def public_url(opening: JobOpening) -> str:
+    words = opening_slug(opening)
+    path = f"/openings/{opening.pk}/{words}" if words else f"/openings/{opening.pk}"
+    return f"{settings.FRONTEND_URL.rstrip('/')}{path}"
+
+
 # ------------------------------------------------------------------- mirror
 
 def sync_mirror(opening: JobOpening) -> None:
@@ -163,7 +181,7 @@ def sync_mirror(opening: JobOpening) -> None:
             "title": opening.title[:300],
             "company": opening.organization.name[:200],
             "location": opening.location[:200],
-            "url": f"{settings.FRONTEND_URL.rstrip('/')}/openings/{opening.pk}",
+            "url": public_url(opening),
             "description": opening.description,
             "tags": [],
             "skills": list(dict.fromkeys([*(opening.skills or []),

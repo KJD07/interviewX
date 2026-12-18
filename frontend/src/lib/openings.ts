@@ -39,3 +39,31 @@ export function openingFacts(o: {
     experienceLabel(o.exp_min, o.exp_max),
   ].filter(Boolean);
 }
+
+/**
+ * Words for a public opening's URL: "senior-backend-engineer-at-acme".
+ * The page lives at /openings/<id>/<words>; only the id is looked up, so a
+ * renamed opening's old links still resolve (and redirect to the new words).
+ * Keep in step with `opening_slug` in backend/apps/enterprise/openings.py.
+ */
+export function openingSlug(o: { title: string; organization: string }) {
+  return `${o.title} at ${o.organization}`
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/, "");
+}
+
+/** "/openings/42/senior-backend-engineer-at-acme" (just "/openings/42" if the title has no latin letters or digits). */
+export function openingPath(o: { id: number; title: string; organization: string }) {
+  const words = openingSlug(o);
+  return words ? `/openings/${o.id}/${words}` : `/openings/${o.id}`;
+}
+
+/** The opening id from the URL's first segment; null if it isn't one. */
+export function openingIdParam(segment: string): number | null {
+  return /^\d{1,12}$/.test(segment) ? Number(segment) : null;
+}
