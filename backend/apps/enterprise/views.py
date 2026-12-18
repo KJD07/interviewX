@@ -603,6 +603,34 @@ class OrgRetryAssessmentView(APIView):
         return Response({"status": "queued"}, status=202)
 
 
+def mask_email(email: str) -> str:
+    """"rahul@thapar.edu" -> "r•••@thapar.edu": enough to recognise your own
+    address, not enough to read someone else's."""
+    local, _, domain = (email or "").strip().partition("@")
+    return f"{local[:1]}•••@{domain}" if local and domain else "•••"
+
+
+def _invite_access_denied(invite, user):
+    """None if this signed-in user may use the invite, else the 403 to send.
+
+    The page uses `code` to offer the right way out: WRONG_ACCOUNT -> sign out
+    and sign in as the invited address (shown partly hidden, since anyone
+    holding the link can see it); EMAIL_NOT_VERIFIED -> verify this account.
+    """
+    if invite.candidate_email.strip().casefold() != user.email.strip().casefold():
+        return Response({
+            "detail": "This invite was sent to a different email address. Sign in with that address to open it.",
+            "code": "WRONG_ACCOUNT",
+            "invited_email": mask_email(invite.candidate_email),
+        }, status=403)
+    if not user.is_email_verified:
+        return Response({
+            "detail": "Verify your email address to open this invite.",
+            "code": "EMAIL_NOT_VERIFIED",
+        }, status=403)
+    return None
+
+
 class OrgInviteStartView(APIView):
     """Start or resume the verified candidate's private assessment."""
 
@@ -617,11 +645,9 @@ class OrgInviteStartView(APIView):
         )
         if invite is None:
             return Response({"detail": "Invite not found."}, status=404)
-        if (
-            not request.user.is_email_verified
-            or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
-        ):
-            return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+        denied = _invite_access_denied(invite, request.user)
+        if denied:
+            return denied
 
         session = invite.session if invite.session_id and invite.session.user_id == request.user.pk else None
         if session is None:
@@ -671,11 +697,9 @@ class OrgInviteStartView(APIView):
             except OrgCandidateInvite.DoesNotExist:
                 return Response({"detail": "Invite not found."}, status=404)
 
-            if (
-                not request.user.is_email_verified
-                or invite.candidate_email.strip().casefold() != request.user.email.strip().casefold()
-            ):
-                return Response({"detail": "Verify the email address this invite was sent to."}, status=403)
+            denied = _invite_access_denied(invite, request.user)
+            if denied:
+                return denied
 
             if invite.status == OrgCandidateInvite.Status.PENDING and invite.is_expired:
                 invite.status = OrgCandidateInvite.Status.EXPIRED

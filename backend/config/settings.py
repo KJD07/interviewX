@@ -174,7 +174,7 @@ _NUM_PROXIES = os.environ.get("DRF_NUM_PROXIES", "").strip()
 REST_FRAMEWORK = {
     "NUM_PROXIES": int(_NUM_PROXIES) if _NUM_PROXIES.isdigit() else None,
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.SessionAwareJWTAuthentication",
     ),
     "DEFAULT_THROTTLE_CLASSES": (
         "rest_framework.throttling.AnonRateThrottle",

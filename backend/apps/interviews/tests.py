@@ -357,6 +357,22 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         )
         self.start_url = f"/api/enterprise/invites/{self.invite.token}/start/"
 
+    def test_other_account_is_told_which_address_and_cannot_start(self):
+        other = User.objects.create_user(username="someone", email="someone@gmail.com", is_email_verified=True)
+        client = APIClient()
+        client.force_authenticate(other)
+        for response in (client.get(self.start_url), client.post(self.start_url)):
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["code"], "WRONG_ACCOUNT")
+            self.assertEqual(response.json()["invited_email"], "a•••@example.com")
+        self.assertIsNone(OrgCandidateInvite.objects.get(pk=self.invite.pk).session_id)
+
+        self.user.is_email_verified = False
+        self.user.save(update_fields=["is_email_verified"])
+        response = self.client.get(self.start_url)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["code"], "EMAIL_NOT_VERIFIED")
+
     def _start_and_begin(self):
         session_id = self.client.post(self.start_url).json()["session_id"]
         self.assertEqual(self.client.post(f"/api/interviews/{session_id}/begin/").status_code, 200)

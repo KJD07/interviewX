@@ -16,7 +16,9 @@ def _get_user_from_token(token: str):
         user = User.objects.get(pk=validated["user_id"], is_active=True)
     except (TokenError, KeyError, User.DoesNotExist):
         return AnonymousUser()
-    return user
+    from apps.accounts.authentication import token_still_valid
+
+    return user if token_still_valid(user, validated) else AnonymousUser()
 
 
 class JWTAuthMiddleware:

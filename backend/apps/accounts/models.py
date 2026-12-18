@@ -177,6 +177,9 @@ class User(AbstractUser):
         unique=True,
         help_text="Google's stable account id ('sub' claim), set for Google sign-ins.",
     )
+    # Access/refresh tokens issued before this moment are refused (set on a
+    # password reset, so a stolen session stops working). Null = no cutoff.
+    tokens_valid_after = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "User"
@@ -274,6 +277,16 @@ class EmailOTP(_OneTimeCodeMixin, models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     is_used = models.BooleanField(default=False)
     attempts = models.PositiveSmallIntegerField(default=0)
+    # Ties the code to the browser that asked for it (sign-up or sign-in).
+    # The code works only together with this token, so whoever triggers a
+    # code for someone else's address can't use it, and the real owner's
+    # code isn't spent by someone else signing up with their email.
+    signup_token = models.CharField(max_length=64, blank=True, db_index=True)
+    # A sign-up over an existing unverified account: the username and
+    # (hashed) password to apply once this code proves the mailbox. Blank =
+    # keep the account's current ones.
+    pending_username = models.CharField(max_length=150, blank=True)
+    pending_password = models.CharField(max_length=128, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -281,12 +294,19 @@ class EmailOTP(_OneTimeCodeMixin, models.Model):
     def __str__(self) -> str:
         return f"OTP for {self.user.email} ({'used' if self.is_used else 'active'})"
 
+    @staticmethod
+    def new_signup_token() -> str:
+        return secrets.token_urlsafe(32)
 
     @classmethod
-    def generate_for_user(cls, user: "User") -> "EmailOTP":
-        cls.objects.filter(user=user, is_used=False).update(is_used=True)
+    def generate_for_user(cls, user: "User", signup_token: str = "", pending_username: str = "",
+                          pending_password: str = "") -> "EmailOTP":
+        # A new code replaces only earlier codes of the same sign-up, never
+        # another browser's.
+        cls.objects.filter(user=user, is_used=False, signup_token=signup_token).update(is_used=True)
         code = "".join(secrets.choice("0123456789") for _ in range(cls.OTP_LENGTH))
-        return cls.objects.create(user=user, code=code)
+        return cls.objects.create(user=user, code=code, signup_token=signup_token,
+                                  pending_username=pending_username, pending_password=pending_password)
 
     @property
     def is_expired(self) -> bool:

@@ -206,6 +206,8 @@ export interface RegisterResponse {
   detail: string;
   email: string;
   requires_verification: true;
+  /** Send back with the code (verify / resend); the code works only with it. */
+  signup_token: string;
 }
 
 // One planned question's grade. "skipped": asked but not answered (scores 0);
@@ -532,18 +534,18 @@ export const auth = {
       false
     ),
 
-  verifyEmail: (email: string, code: string) =>
+  verifyEmail: (email: string, code: string, signup_token: string) =>
     request<AuthResponse>(
       "/api/auth/verify-email/",
-      { method: "POST", body: JSON.stringify({ email, code }) },
+      { method: "POST", body: JSON.stringify({ email, code, signup_token }) },
       true,
       false
     ),
 
-  resendOtp: (email: string) =>
-    request<{ detail: string }>(
+  resendOtp: (email: string, signup_token: string) =>
+    request<{ detail: string; code?: string }>(
       "/api/auth/resend-otp/",
-      { method: "POST", body: JSON.stringify({ email }) },
+      { method: "POST", body: JSON.stringify({ email, signup_token }) },
       true,
       false
     ),

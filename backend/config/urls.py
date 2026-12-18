@@ -8,7 +8,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
-from rest_framework_simplejwt.views import TokenRefreshView
+from apps.accounts.token_views import SessionAwareTokenRefreshView
 
 from apps.accounts.activity import RecordActivityView
 from apps.accounts.product_analytics_api import ProductAnalyticsView
@@ -26,7 +26,7 @@ urlpatterns = [
     path("api/analytics/referral/", include("apps.accounts.insights_urls")),
     path("api/analytics/activity/", RecordActivityView.as_view()),
     path("api/analytics/product/", ProductAnalyticsView.as_view()),
-    path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("api/auth/token/refresh/", SessionAwareTokenRefreshView.as_view(), name="token-refresh"),
     path("api/companies/", include("apps.companies.urls")),
     path("api/interviews/", include("apps.interviews.urls")),
     path("api/careers/", include("apps.careers.urls")),

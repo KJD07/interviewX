@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
-import { getRedirectPath } from "@/lib/redirect";
+import { getRedirectPath, nextQuery } from "@/lib/redirect";
+import { signupToken } from "@/lib/signupToken";
 
 function VerifyEmailForm() {
   const { verifyEmail, resendOtp, user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const emailFromQuery = searchParams.get("email") || "";
-  const redirectPath = getRedirectPath(searchParams.get("next"), "/");
+  const redirectPath = getRedirectPath(searchParams.get("next"));
+  const next = nextQuery(searchParams.get("next"));
 
   const [email, setEmail] = useState(emailFromQuery);
   const [code, setCode] = useState("");
@@ -20,6 +22,10 @@ function VerifyEmailForm() {
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  // A code works only with the token this browser got when it signed up or
+  // signed in; without one there is nothing to verify here.
+  const [hasToken, setHasToken] = useState(true);
+  useEffect(() => setHasToken(Boolean(signupToken.get(email))), [email]);
 
   useEffect(() => {
     if (user) router.replace(redirectPath);
@@ -40,6 +46,12 @@ function VerifyEmailForm() {
       await verifyEmail(email, code);
       router.push(redirectPath);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "ALREADY_VERIFIED") {
+        signupToken.clear(email);
+        router.push(`/login${next}`);
+        return;
+      }
+      if (err instanceof ApiError && err.code === "SIGNUP_EXPIRED") setHasToken(false);
       setError(err instanceof ApiError ? err.detail : "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
@@ -52,10 +64,16 @@ function VerifyEmailForm() {
     setInfo("");
     setResending(true);
     try {
-      await resendOtp(email);
+      const answer = await resendOtp(email);
+      if (answer === "ALREADY_VERIFIED") {
+        signupToken.clear(email);
+        router.push(`/login${next}`);
+        return;
+      }
       setInfo("A new code has been sent to your email.");
       setCooldown(30);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "SIGNUP_EXPIRED") setHasToken(false);
       setError(err instanceof ApiError ? err.detail : "Couldn't resend the code. Try again shortly.");
     } finally {
       setResending(false);
@@ -80,6 +98,16 @@ function VerifyEmailForm() {
             Enter the 6-digit code we emailed you to verify your account.
           </p>
         </div>
+
+        {!hasToken && (
+          <p
+            className="mb-5 text-sm rounded px-3 py-2"
+            style={{ background: "var(--t-sun)", border: "2px solid var(--ink)", color: "var(--ink)" }}
+          >
+            To get a code that works here, <Link href={`/login${next}`} className="font-semibold underline">sign in</Link>{" "}
+            or <Link href={`/register${next}`} className="font-semibold underline">sign up again</Link> on this device.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
@@ -167,7 +195,7 @@ function VerifyEmailForm() {
           <button
             type="button"
             onClick={handleResend}
-            disabled={resending || cooldown > 0 || !email}
+            disabled={resending || cooldown > 0 || !email || !hasToken}
             className="font-medium hover:underline disabled:opacity-50 disabled:no-underline"
             style={{ color: "var(--accent)" }}
           >
@@ -176,7 +204,7 @@ function VerifyEmailForm() {
         </p>
 
         <p className="mt-2 text-sm text-center" style={{ color: "var(--ink-faint)" }}>
-          <Link href="/login" className="hover:underline" style={{ color: "var(--accent)" }}>
+          <Link href={`/login${next}`} className="hover:underline" style={{ color: "var(--accent)" }}>
             Back to sign in
           </Link>
         </p>
