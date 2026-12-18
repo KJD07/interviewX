@@ -14,7 +14,8 @@ from .models import InterviewSession
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
-LEASE_DURATION = timedelta(minutes=3)
+# Long enough for a graded batch round plus a repair call at GRADING_TIMEOUT each.
+LEASE_DURATION = timedelta(minutes=8)
 # How long a ready job may sit unclaimed before a status poll grades it itself.
 WORKER_GRACE = timedelta(seconds=20)
 SCORING_ERROR = "We could not generate the assessment. Please retry scoring."
@@ -65,7 +66,12 @@ def abandon_if_invite_expired(session):
     return True
 
 
-def request_scoring(session_id, user_id, *, reason=InterviewSession.EndReason.CANDIDATE_ENDED):
+def request_scoring(session_id, user_id, *, reason=InterviewSession.EndReason.CANDIDATE_ENDED, regrade=False):
+    """Submit an interview for grading, or put a failed grade back in the queue.
+
+    `regrade` (the recruiter's Retry) also re-queues a completed recruiter
+    interview whose result is provisional, to try the AI grade again.
+    """
     with transaction.atomic():
         session = InterviewSession.objects.select_for_update().get(pk=session_id, user_id=user_id)
         if session.awaiting_begin:
@@ -79,11 +85,17 @@ def request_scoring(session_id, user_id, *, reason=InterviewSession.EndReason.CA
             if _seconds_remaining(session) <= 0:
                 reason = InterviewSession.EndReason.TIME_EXPIRED
             queue_scoring(session, reason=reason)
-        elif session.status == InterviewSession.Status.SCORING and session.scoring_error:
+        elif (session.status == InterviewSession.Status.SCORING and session.scoring_error) or (
+            regrade and session.status == InterviewSession.Status.COMPLETED and session.scoring_provisional
+        ):
+            session.status = InterviewSession.Status.SCORING
             session.scoring_error = ""
             session.scoring_attempts = 0
+            session.scoring_claim = None
             session.scoring_available_at = timezone.now()
-            session.save(update_fields=["scoring_error", "scoring_attempts", "scoring_available_at"])
+            session.save(update_fields=[
+                "status", "scoring_error", "scoring_attempts", "scoring_claim", "scoring_available_at",
+            ])
 
     if session.status == InterviewSession.Status.SCORING:
         notify_scoring(session)
@@ -102,12 +114,16 @@ def _claim(session_id):
         if session is None:
             return None
         if session.scoring_attempts >= MAX_ATTEMPTS:
-            session.scoring_error = SCORING_ERROR
-            session.scoring_available_at = None
-            session.scoring_claim = None
-            session.save(update_fields=["scoring_error", "scoring_available_at", "scoring_claim"])
-            return ()
-        session.scoring_attempts += 1
+            # Every attempt was claimed and none came back (the process died or
+            # was redeployed mid-grade). Lease it once more with attempts past
+            # MAX_ATTEMPTS: grade_claim then settles it without the model.
+            logger.warning(
+                "Interview grading exhausted without a result: session=%s attempts=%s",
+                session.pk, session.scoring_attempts,
+            )
+            session.scoring_attempts = MAX_ATTEMPTS + 1
+        else:
+            session.scoring_attempts += 1
         session.scoring_claim = uuid4()
         session.scoring_available_at = now + LEASE_DURATION
         session.save(update_fields=["scoring_attempts", "scoring_claim", "scoring_available_at"])
@@ -119,9 +135,28 @@ def run_scoring_job(session_id=None, *, time_expired=False):
     claim = _claim(session_id)
     if claim is None:
         return False
-    if not claim:
-        return True
     return grade_claim(claim, time_expired=time_expired)
+
+
+def _settle_failed_grade(claimed, session, reason):
+    """The last attempt failed: publish a provisional result for a recruiter
+    interview (see views.provisional_grade), or record the error. Returns the
+    grade to publish, or None once the error is recorded."""
+    from .views import provisional_grade
+
+    try:
+        grade = provisional_grade(session)
+    except Exception:
+        logger.exception("Provisional grading failed: session=%s", session.pk)
+        grade = None
+    if grade is None:
+        claimed.update(
+            scoring_claim=None, scoring_error=SCORING_ERROR, scoring_last_error=reason, scoring_available_at=None,
+        )
+        logger.warning("Interview grading gave up: session=%s reason=%s", session.pk, reason)
+        return None
+    logger.warning("Interview published a provisional grade: session=%s reason=%s", session.pk, reason)
+    return grade
 
 
 def grade_claim(claim, *, time_expired=False):
@@ -142,23 +177,35 @@ def grade_claim(claim, *, time_expired=False):
     inline = scoring_runs_inline()
     if not inline:
         connections.close_all()
-    try:
-        grade = _grade_session(session)
-    except Exception as exc:
-        # The message says which check rejected the grade (e.g. "Missing grading
-        # evidence"); without it a failing session can't be diagnosed from the logs.
-        logger.warning(
-            "Interview grading failed: session=%s attempt=%s error=%s reason=%s",
-            session_id, attempts, type(exc).__name__, str(exc)[:300],
-        )
-        terminal = inline or attempts >= MAX_ATTEMPTS
-        claimed.update(
-            scoring_claim=None,
-            scoring_error=SCORING_ERROR if terminal else "",
-            scoring_available_at=None if terminal else timezone.now() + timedelta(seconds=5 * 2 ** (attempts - 1)),
-        )
-        return True
+    final = inline or attempts >= MAX_ATTEMPTS
+    last_error = None
+    if attempts > MAX_ATTEMPTS:
+        last_error = "No attempt finished (the worker stopped mid-grade)."
+        grade = _settle_failed_grade(claimed, session, last_error)
+        if grade is None:
+            return True
+    else:
+        try:
+            grade = _grade_session(session, attempt=attempts, final=final)
+        except Exception as exc:
+            # The message says which check rejected the grade (e.g. "Missing grading
+            # evidence"); without it a failing session can't be diagnosed from the logs.
+            last_error = f"{type(exc).__name__}: {exc}"[:500]
+            logger.warning(
+                "Interview grading failed: session=%s attempt=%s error=%s reason=%s",
+                session_id, attempts, type(exc).__name__, str(exc)[:300],
+            )
+            if not final:
+                claimed.update(
+                    scoring_claim=None, scoring_error="", scoring_last_error=last_error,
+                    scoring_available_at=timezone.now() + timedelta(seconds=5 * 2 ** (attempts - 1)),
+                )
+                return True
+            grade = _settle_failed_grade(claimed, session, last_error)
+            if grade is None:
+                return True
 
+    provisional = bool(grade["insights"].get("provisional"))
     with transaction.atomic():
         completed = claimed.update(
             **grade,
@@ -168,6 +215,8 @@ def grade_claim(claim, *, time_expired=False):
             scoring_claim=None,
             scoring_available_at=None,
             scoring_error="",
+            scoring_provisional=provisional,
+            **({"scoring_last_error": last_error} if last_error else {}),
         )
         if completed:
             OrgCandidateInvite.objects.filter(session_id=session_id).update(status=OrgCandidateInvite.Status.COMPLETED)

@@ -663,21 +663,35 @@ class PerQuestionScoringTests(TestCase):
         self.assertNotIn("key_points", record["question_bank"][2])
 
     @patch("apps.interviews.views.chat_completion")
-    def test_missing_or_misaligned_key_point_checks_fail_the_grade(self, llm):
+    def test_misaligned_key_point_checks_are_matched_by_their_text(self, llm):
         plan = [dict(q) for q in self.session.question_plan]
         plan[0]["rubric_points"] = ["Names a hash map", "Explains O(1) lookup"]
         self.session.question_plan = plan
         self.session.save(update_fields=["question_plan"])
-        reply = json.loads(grade_reply({0: 7, 2: 6}))
-        reply["questions"][0]["key_point_checks"] = [{"point": "Names a hash map", "covered": True}]
+        reply = json.loads(grade_reply({0: 9, 2: 6}))
+        reply["questions"][0]["key_point_checks"] = [{"point": "Explains O(1) lookup.", "covered": True}]
         llm.return_value = json.dumps(reply)
         self._end()
-        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
-        self.assertTrue(self.session.scoring_error)
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        row = self.session.insights["questions"][0]
+        self.assertEqual([kp["covered"] for kp in row["key_points"]], [False, True])
+        # A point not checked counts as missed, which caps the score.
+        self.assertEqual(row["score"], 8)
+
+    @patch("apps.interviews.views.chat_completion")
+    def test_missing_key_point_checks_fail_a_practice_grade(self, llm):
+        plan = [dict(q) for q in self.session.question_plan]
+        plan[0]["rubric_points"] = ["Names a hash map", "Explains O(1) lookup"]
+        self.session.question_plan = plan
+        self.session.save(update_fields=["question_plan"])
         llm.return_value = grade_reply({0: 7, 2: 6})
         self._end()
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
         self.assertTrue(self.session.scoring_error)
+        self.assertIn("key_point_checks", self.session.scoring_last_error)
+        # One repair call for the unusable question, told what was wrong.
+        self.assertEqual(llm.call_count, 2)
+        self.assertIn("question 0:", llm.call_args.args[0][0]["content"])
 
     @patch("apps.interviews.views.chat_completion")
     def test_rubric_generated_after_the_interview_started_is_used(self, llm):
@@ -881,3 +895,218 @@ class GradingCalibrationTests(TestCase):
         reply["questions"][0]["key_point_checks"][1]["covered"] = True
         llm.return_value = json.dumps(reply)
         self.assertEqual(grade_interview(**kwargs)["insights"]["questions"][0]["score"], 10)
+
+
+def _long_interview(count=8, points=("States the idea", "Gives an example")):
+    """A recruiter-style interview with `count` answered questions, each with
+    an answer and a follow-up answer."""
+    plan, transcript = [], []
+    for index in range(count):
+        plan.append({
+            "question_text": f"Question {index}?", "question_type": "other", "ideal_answer": "",
+            "rubric_points": list(points), "topic_tags": [],
+        })
+        transcript += [
+            {"role": "ai", "question": index, "text": f"Question {index}?"},
+            {"role": "user", "question": index, "kind": "answer", "text": f"Answer {index} states the idea."},
+            {"role": "ai", "for_question": index, "kind": "follow_up", "text": "Example?"},
+            {"role": "user", "question": index, "kind": "answer", "text": f"An example for {index}."},
+        ]
+    return plan, transcript
+
+
+def _fake_grader(*, bad=(), score=7):
+    """A chat_completion stand-in that answers whichever part it is asked for:
+    a grade for each question in the record (citing that question's first
+    turn), the summary fields, or both. Questions in `bad` cite no evidence."""
+    def reply(messages, **kwargs):
+        record = json.loads(messages[1]["content"])
+        system = messages[0]["content"]
+        first_turn = {}
+        for turn in record["transcript"]:
+            if "turn_id" in turn:
+                first_turn.setdefault(turn["question"], turn["turn_id"])
+        result = {}
+        if '"questions": [' in system:
+            result["questions"] = [
+                {
+                    "question": q["question"], "score": score, "covered": "ok", "missed": "", "wrong_claims": "",
+                    "evidence_turns": [] if q["question"] in bad else [first_turn[q["question"]]],
+                    "key_point_checks": [{"point": p, "covered": True} for p in q.get("key_points", [])],
+                }
+                for q in record["question_bank"] if q["status"] == "answered"
+            ]
+        if '"communication"' in system:
+            result.update(
+                communication=6, technical=7, problem_solving=5, feedback="Solid overall.",
+                topics=[{"name": "Caching", "score": 7, "note": "Fine."}, {"bad": "topic"}],
+                improvement_areas=[{"area": "Depth", "suggestion": "Go deeper."}],
+            )
+        return json.dumps(result)
+    return reply
+
+
+class GradingRecoveryTests(TestCase):
+    """Long interviews are graded in batches, a bad question is repaired or
+    estimated instead of failing everything, and retries change the call."""
+
+    def _grade(self, transcript, plan, **kwargs):
+        from .views import grade_interview
+
+        return grade_interview(
+            questions=plan, transcript=transcript, company_name="C", role_title="R", round_title="T",
+            assessment=True, detailed=True, **kwargs,
+        )
+
+    def test_long_interview_is_graded_in_batches_plus_a_summary(self):
+        plan, transcript = _long_interview(8)
+        with patch("apps.interviews.views.chat_completion", side_effect=_fake_grader()) as llm:
+            result = self._grade(transcript, plan)
+        parts = sorted(
+            (len(json.loads(call.args[0][1]["content"])["question_bank"]), '"communication"' in call.args[0][0]["content"])
+            for call in llm.call_args_list
+        )
+        # Two question batches (5 + 3, no summary fields) and one summary over all 8.
+        self.assertEqual(parts, [(3, False), (5, False), (8, True)])
+        for call in llm.call_args_list:
+            self.assertEqual(call.kwargs["timeout"], 120)
+            record = json.loads(call.args[0][1]["content"])
+            asked = {q["question"] for q in record["question_bank"]}
+            self.assertTrue(all(turn["question"] in asked for turn in record["transcript"]))
+        self.assertEqual(result["scores"], {"communication": 6, "technical": 7, "problem_solving": 5, "overall": 7.0})
+        self.assertEqual([q["score"] for q in result["insights"]["questions"]], [7] * 8)
+        self.assertNotIn("provisional", result["insights"])
+        # The malformed topic is dropped, not fatal.
+        self.assertEqual([t["name"] for t in result["insights"]["topics"]], ["Caching"])
+
+    def test_short_interview_is_one_call(self):
+        plan, transcript = _long_interview(6)
+        with patch("apps.interviews.views.chat_completion", side_effect=_fake_grader()) as llm:
+            self._grade(transcript, plan)
+        self.assertEqual(llm.call_count, 1)
+
+    def test_unfixable_question_raises_unless_partial_results_are_allowed(self):
+        plan, transcript = _long_interview(8)
+        with patch("apps.interviews.views.chat_completion", side_effect=_fake_grader(bad={6})):
+            with self.assertRaisesRegex(ValueError, "question 6: it was scored above 2"):
+                self._grade(transcript, plan)
+            result = self._grade(transcript, plan, partial_ok=True)
+        rows = result["insights"]["questions"]
+        self.assertTrue(rows[6]["auto"])
+        self.assertEqual(sum(1 for row in rows if row.get("auto")), 1)
+        self.assertEqual(result["insights"]["provisional"], {"auto_questions": 1, "reason": "partial"})
+        self.assertEqual(result["scores"]["technical"], 7)
+
+    def test_retries_change_temperature_then_model(self):
+        from core.openrouter_client import FALLBACK_GRADING_MODEL, MODEL
+
+        plan, transcript = _long_interview(2)
+        seen = []
+        for attempt in (1, 2, 3):
+            with patch("apps.interviews.views.chat_completion", side_effect=_fake_grader()) as llm:
+                self._grade(transcript, plan, attempt=attempt)
+            seen.append((llm.call_args.kwargs["model"], llm.call_args.kwargs["temperature"]))
+        self.assertEqual(seen, [(MODEL, 0), (MODEL, 0.3), (FALLBACK_GRADING_MODEL, 0.3)])
+
+    def test_rejected_fallback_model_falls_back_to_the_default(self):
+        from core.openrouter_client import MODEL
+
+        plan, transcript = _long_interview(2)
+        grader = _fake_grader()
+
+        def reply(messages, **kwargs):
+            if kwargs["model"] != MODEL:
+                raise RuntimeError("OpenRouter returned 404: no such model")
+            return grader(messages, **kwargs)
+
+        with patch("apps.interviews.views.chat_completion", side_effect=reply) as llm:
+            self._grade(transcript, plan, attempt=3)
+        self.assertEqual([call.kwargs["model"] for call in llm.call_args_list][-1], MODEL)
+
+    def test_over_long_feedback_is_trimmed_not_rejected(self):
+        from .views import _check_summary
+
+        summary, problem = _check_summary(
+            {"communication": 5, "technical": 5, "problem_solving": 5, "feedback": "Good point. " * 400},
+            detailed=False,
+        )
+        self.assertEqual(problem, "")
+        self.assertLessEqual(len(summary["feedback"]), 2600)
+        self.assertTrue(summary["feedback"].endswith("."))
+
+
+@patch("apps.interviews.scoring.scoring_runs_inline", return_value=False)
+class GradingQueueRecoveryTests(TestCase):
+    """What the worker does when grading fails, and when it never finishes."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="cand", email="cand@example.com", is_email_verified=True)
+        org = Organization.objects.create(
+            name="Example Org", contact_email="hiring@example.com", contract_ends=timezone.now() + timedelta(days=1),
+        )
+        company = Company.objects.create(name="Example Org", organization=org, kind="enterprise")
+        self.round = Round.objects.create(role=Role.objects.create(company=company, title="Engineer"), title="Tech")
+        plan, transcript = _long_interview(2, points=("Names a hash map", "Explains constant time lookup"))
+        transcript[1]["text"] = "I would use a hash map, it gives constant time lookup on average."
+        self.session = InterviewSession.objects.create(
+            user=self.user, round=self.round, question_plan=plan, transcript=transcript,
+            status=InterviewSession.Status.SCORING, scoring_available_at=timezone.now(),
+        )
+        self.invite = OrgCandidateInvite.objects.create(
+            organization=org, round=self.round, candidate_email=self.user.email, session=self.session,
+            status=OrgCandidateInvite.Status.STARTED, expires_at=timezone.now() + timedelta(days=1),
+        )
+
+    def _run(self):
+        from .scoring import run_scoring_job
+
+        with patch("apps.interviews.scoring.connections"):
+            run_scoring_job(self.session.pk)
+        self.session.refresh_from_db()
+        InterviewSession.objects.filter(pk=self.session.pk).update(scoring_available_at=timezone.now())
+
+    def test_failed_attempts_back_off_then_publish_a_provisional_grade(self, _inline):
+        with patch("apps.interviews.views.chat_completion", side_effect=RuntimeError("OpenRouter returned 402")):
+            with self.assertLogs("apps.interviews.scoring", "WARNING") as logs:
+                self._run()
+            self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+            self.assertEqual(self.session.scoring_error, "")
+            self.assertIn("402", self.session.scoring_last_error)
+            self.assertIn("reason=OpenRouter returned 402", logs.output[0])
+            self._run()
+            self._run()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        self.assertTrue(self.session.scoring_provisional)
+        self.assertEqual(self.session.insights["provisional"]["reason"], "ai_unavailable")
+        rows = self.session.insights["questions"]
+        self.assertTrue(all(row["auto"] for row in rows))
+        self.assertEqual([kp["covered"] for kp in rows[0]["key_points"]], [True, True])
+        self.assertGreater(rows[0]["score"], rows[1]["score"])
+        self.assertEqual(set(self.session.scores), {"overall"})
+        self.invite.refresh_from_db()
+        self.assertEqual(self.invite.status, OrgCandidateInvite.Status.COMPLETED)
+
+    def test_attempts_that_never_finish_still_end_in_a_result(self, _inline):
+        # Three claims whose worker died mid-grade: no attempt recorded a result.
+        InterviewSession.objects.filter(pk=self.session.pk).update(scoring_attempts=3)
+        with patch("apps.interviews.views.chat_completion") as llm, self.assertLogs("apps.interviews.scoring", "WARNING"):
+            self._run()
+        llm.assert_not_called()
+        self.assertEqual(self.session.status, InterviewSession.Status.COMPLETED)
+        self.assertTrue(self.session.scoring_provisional)
+        self.assertIn("worker stopped", self.session.scoring_last_error)
+
+    def test_practice_interview_keeps_the_error_instead(self, _inline):
+        self.invite.delete()
+        company = Company.objects.create(name="Practice Co")
+        InterviewSession.objects.filter(pk=self.session.pk).update(
+            round=Round.objects.create(role=Role.objects.create(company=company, title="SDE"), title="Screen"),
+            scoring_attempts=2,
+        )
+        with patch("apps.interviews.views.chat_completion", return_value="not json"), \
+                self.assertLogs("apps.interviews.scoring", "WARNING"):
+            self._run()
+        self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+        self.assertTrue(self.session.scoring_error)
+        self.assertFalse(self.session.scoring_provisional)
+        self.assertIn("JSONDecodeError", self.session.scoring_last_error)

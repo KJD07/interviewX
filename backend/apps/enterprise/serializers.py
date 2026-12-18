@@ -58,6 +58,9 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
     insights = serializers.SerializerMethodField()
     session_status = serializers.CharField(source="session.status", read_only=True, default=None)
     scoring_error = serializers.SerializerMethodField()
+    # The published score is (partly) an automatic estimate: AI grading
+    # failed, and a retry can replace it. See InterviewSession.scoring_provisional.
+    scoring_provisional = serializers.SerializerMethodField()
     email_delivery = serializers.SerializerMethodField()
     end_reason = serializers.SerializerMethodField()
     # How long the candidate spent in the interview, from pressing Begin to
@@ -69,13 +72,13 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
         fields = [
             "id", "candidate_email", "round", "round_title", "role_title",
             "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "expires_at", "scoring_error", "email_delivery", "end_reason", "session_status",
-            "duration_seconds", "decision",
+            "insights", "session", "created_at", "expires_at", "scoring_error", "scoring_provisional", "email_delivery", "end_reason",
+            "session_status", "duration_seconds", "decision",
         ]
         read_only_fields = [
             "id", "token", "status", "candidate_status", "scores", "feedback",
-            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "email_delivery", "end_reason", "session_status",
-            "duration_seconds", "decision",
+            "insights", "session", "created_at", "round_title", "role_title", "scoring_error", "scoring_provisional", "email_delivery", "end_reason",
+            "session_status", "duration_seconds", "decision",
         ]
 
     def get_duration_seconds(self, obj):
@@ -129,6 +132,9 @@ class OrgCandidateInviteSerializer(serializers.ModelSerializer):
 
     def get_scoring_error(self, obj):
         return obj.session.scoring_error if obj.session_id else ""
+
+    def get_scoring_provisional(self, obj):
+        return bool(obj.session_id and obj.session.status == "completed" and obj.session.scoring_provisional)
 
     def get_email_delivery(self, obj):
         if obj.email_failed:

@@ -776,6 +776,95 @@ function EnterpriseOpeningsDemo() {
   );
 }
 
+// Phases: idle → click the failed row → its notice → click "Read the transcript →" → transcript panel.
+const SCORING_PHASES = [1300, 900, 2200, 900, 3800];
+
+function EnterpriseScoringDemo() {
+  const { phase, still } = usePhases(SCORING_PHASES, 4);
+  const open = phase >= 2;
+  const panelOpen = phase === 4;
+  const finished = { background: "var(--success-bg)", color: "#2F6B48" };
+  const provisional = { background: "#fff0cf", color: "#83500c" };
+  // Same wording as the real table cell (ScoreCell), notice (AssessmentNotice) and transcript (TranscriptSection).
+  const turns: [string, string, string][] = [
+    ["Interviewer", "", "How would you cache product pages?"],
+    ["Candidate", "", "A CDN in front, Redis for the API with a TTL…"],
+    ["Interviewer", " · Follow-up", "How do you invalidate on a price change?"],
+    ["Candidate", "", "Publish an event and delete the key."],
+  ];
+  return (
+    <Frame path="/enterprise/interviews">
+      <div className="px-3.5 pt-2 pb-1.5">
+        <div className="font-display text-[13px] font-bold leading-tight" style={{ color: "var(--ink)" }}>Invited candidates</div>
+      </div>
+      <div className="px-3.5 space-y-1">
+        {[
+          { email: "arjun.r@example.com", score: "Scoring failed · Retry", danger: true },
+          { email: "meera.p@example.com", score: "4.1/10", tag: true },
+          { email: "priya.s@example.com", score: "7.8/10" },
+        ].map((row, i) => (
+          <div key={row.email}>
+            <div
+              className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-[9px] px-3 py-[3px]"
+              style={{ border: "1px solid var(--border)", background: i === 0 && open ? "var(--surface-2)" : undefined }}
+            >
+              <span className="text-[11px] font-semibold truncate" style={{ color: "var(--ink)" }}>{row.email}</span>
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium" style={finished}>Finished</span>
+              <span className="text-[10.5px] tabular-nums whitespace-nowrap" style={{ color: row.danger ? "var(--danger)" : "var(--ink-dim)" }}>
+                {row.score}
+                {row.tag && <span className="ml-1 rounded px-1 py-0.5 text-[9px] font-semibold" style={provisional}>Provisional</span>}
+              </span>
+            </div>
+            {i === 0 && open && (
+              <motion.div {...fade} className="space-y-1 px-3 py-1">
+                <div className="rounded-md px-2 py-1 text-[9.5px]" style={{ background: "rgba(179,64,42,0.08)", border: "1.5px solid var(--danger)" }}>
+                  <span className="font-semibold" style={{ color: "var(--ink)" }}>Scoring failed</span>
+                  <span style={{ color: "var(--ink-dim)" }}> · The candidate&apos;s answers are saved: open the transcript to read them.</span>
+                  <span className="ml-1 rounded-full px-1.5 py-0.5 font-semibold" style={{ border: "1.5px solid var(--ink)", color: "var(--ink)" }}>Retry assessment</span>
+                </div>
+                <span
+                  className="inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-shadow duration-300"
+                  style={{ background: "var(--ink)", color: "var(--page)", boxShadow: phase === 3 ? "0 0 0 3px var(--lime)" : "none" }}
+                >
+                  Read the transcript →
+                </span>
+              </motion.div>
+            )}
+          </div>
+        ))}
+      </div>
+      {panelOpen && (
+        <motion.div
+          initial={{ x: "100%" }}
+          animate={{ x: 0 }}
+          transition={{ duration: still ? 0 : 0.35, ease: "easeOut" }}
+          className="absolute inset-y-0 right-0 w-[64%] space-y-1 overflow-hidden px-3 py-2"
+          style={{ background: "var(--surface)", borderLeft: "1px solid var(--border-mid)", boxShadow: "-8px 0 24px rgba(15,23,42,0.18)" }}
+        >
+          <div className="truncate pb-1 text-[11px] font-bold" style={{ color: "var(--ink)", borderBottom: "1px solid var(--border)" }}>arjun.r@example.com</div>
+          <div className="text-[10px] font-semibold" style={{ color: "var(--ink)" }}>Interview transcript</div>
+          <div className="text-[9px] font-bold" style={{ color: "var(--ink-faint)" }}>Q1. How would you cache product pages?</div>
+          {turns.map(([who, kind, text], j) => (
+            <motion.div
+              key={j}
+              {...fade}
+              transition={{ delay: still ? 0 : 0.15 * j }}
+              className="rounded-md px-2 py-1 text-[9.5px]"
+              style={who === "Candidate"
+                ? { background: "var(--surface)", border: "1.5px solid var(--ink)", color: "var(--ink)" }
+                : { background: "var(--surface-2)", color: "var(--ink-dim)" }}
+            >
+              <div className="text-[8.5px] font-semibold" style={{ color: "var(--ink-faint)" }}>{who}{kind}</div>
+              {text}
+            </motion.div>
+          ))}
+        </motion.div>
+      )}
+      {!still && <Cursor x={phase >= 3 ? "22%" : phase >= 1 ? "12%" : "80%"} y={phase >= 3 ? "62%" : phase >= 1 ? "30%" : "20%"} clicking={phase === 1 || phase === 3} />}
+    </Frame>
+  );
+}
+
 const DEMOS: Record<DemoKey, () => ReactElement> = {
   voice: VoiceDemo,
   results: ResultsDemo,
@@ -783,6 +872,7 @@ const DEMOS: Record<DemoKey, () => ReactElement> = {
   "ats-check": AtsCheckDemo,
   "ats-improve": AtsImproveDemo,
   "ent-report": EnterpriseReportDemo,
+  "ent-scoring": EnterpriseScoringDemo,
   "ent-topics": EnterpriseTopicsDemo,
   talent: TalentDemo,
   "ent-openings": EnterpriseOpeningsDemo,

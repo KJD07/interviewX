@@ -70,6 +70,15 @@ export default function QuestionBreakdown({
                 <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color }}>
                   {label}
                   {q.score !== null && ` · ${q.score}/10`}
+                  {q.auto && (
+                    <span
+                      className="ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{ background: "#fff0cf", color: "#83500c" }}
+                      title="AI grading failed for this question, so its score is estimated from the key points the answer mentions."
+                    >
+                      Auto-scored
+                    </span>
+                  )}
                 </span>
               </div>
               {q.tags && q.tags.length > 0 && (

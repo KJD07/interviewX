@@ -13,9 +13,11 @@ REAL_REPORT_REWARD_CREDITS = 5
 
 @admin.register(InterviewSession)
 class InterviewSessionAdmin(admin.ModelAdmin):
-    list_display = ("id", "user", "round", "started_at", "ended_at")
-    list_filter = ("round__role__company",)
-    readonly_fields = ("transcript", "scores", "feedback", "started_at", "ended_at")
+    list_display = ("id", "user", "round", "status", "scoring_provisional", "started_at", "ended_at")
+    list_filter = ("status", "scoring_provisional", "round__role__company")
+    readonly_fields = (
+        "transcript", "scores", "feedback", "started_at", "ended_at", "scoring_attempts", "scoring_last_error",
+    )
     search_fields = ("user__username", "user__email")
 
 

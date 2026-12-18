@@ -4,9 +4,12 @@
 // sections (and QuestionBreakdown) aren't in the Interviews tab's first download.
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { OrgCandidateInvite } from "@/lib/api";
+import { organizations } from "@/lib/api";
+import type { InviteTranscript, OrgCandidateInvite } from "@/lib/api";
 import QuestionBreakdown from "@/components/QuestionBreakdown";
-import { DecisionBar, ScoreSummary, StatusBadge, formatDuration, type InviteDetailEntry } from "./InterviewReport";
+import {
+  AssessmentNotice, DecisionBar, ScoreSummary, StatusBadge, formatDuration, type InviteDetailEntry,
+} from "./InterviewReport";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, summary, [tabindex]:not([tabindex="-1"])';
 
@@ -18,7 +21,97 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function InterviewReportPanel({ invite, entry, onClose, onRetry, onInviteChanged }: {
+const TURN_LABEL: Record<string, string> = {
+  follow_up: "Follow-up",
+  clarification: "Clarifying question",
+  nudge: "Nudge",
+  skip: "Skipped",
+  no_response: "No answer",
+};
+
+/**
+ * Every interviewer and candidate turn of a finished interview, grouped by
+ * question. Loaded when opened; shown with the report and on its own while
+ * the assessment is being generated or has failed.
+ */
+function TranscriptSection({ inviteId, startOpen }: { inviteId: number; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const [data, setData] = useState<InviteTranscript | "loading" | "failed" | null>(null);
+
+  useEffect(() => {
+    if (!open || data !== null) return;
+    setData("loading");
+    organizations.inviteTranscript(inviteId).then(setData).catch(() => setData("failed"));
+  }, [open, data, inviteId]);
+
+  const questionText = (index: number | null) =>
+    typeof data === "object" && data && index != null ? data.questions.find((q) => q.index === index)?.question : undefined;
+
+  return (
+    <section>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center justify-between rounded-lg px-4 py-3 text-left text-sm font-semibold"
+        style={{ background: "var(--surface-2)", border: "2px solid var(--ink)", color: "var(--ink)" }}
+      >
+        Interview transcript
+        <span aria-hidden>{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {data === "loading" || data === null ? (
+            <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Loading the transcript…</p>
+          ) : data === "failed" ? (
+            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+              Could not load the transcript.{" "}
+              <button type="button" className="underline" onClick={() => setData(null)}>Try again</button>
+            </p>
+          ) : data.turns.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Nothing was said in this interview.</p>
+          ) : (
+            <ol className="space-y-2">
+              {data.turns.map((turn, index) => {
+                const candidate = turn.speaker === "candidate";
+                const opensQuestion = !candidate && !turn.kind && turn.question != null
+                  && data.turns.findIndex((t) => t.speaker === "interviewer" && !t.kind && t.question === turn.question) === index;
+                return (
+                  <li key={index}>
+                    {opensQuestion && (
+                      <p className="mt-3 mb-1 text-xs font-bold" style={{ color: "var(--ink-faint)" }}>
+                        Q{(turn.question ?? 0) + 1}. {questionText(turn.question)}
+                      </p>
+                    )}
+                    <div
+                      className="rounded-lg px-3 py-2 text-sm"
+                      style={candidate
+                        ? { background: "var(--surface)", border: "2px solid var(--ink)", color: "var(--ink)" }
+                        : { background: "var(--surface-2)", color: "var(--ink-dim)" }}
+                    >
+                      <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--ink-faint)" }}>
+                        {candidate ? "Candidate" : "Interviewer"}
+                        {TURN_LABEL[turn.kind] ? ` · ${TURN_LABEL[turn.kind]}` : ""}
+                        {turn.workspace ? ` · ${turn.workspace.type === "coding" ? `Code${turn.workspace.language ? ` (${turn.workspace.language})` : ""}` : "Design"} submitted` : ""}
+                      </p>
+                      {turn.workspace ? (
+                        <pre className="overflow-x-auto whitespace-pre-wrap text-xs font-mono">{turn.text}</pre>
+                      ) : (
+                        <p className="whitespace-pre-wrap">{turn.text}</p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function InterviewReportPanel({ invite, entry, onClose, onRetry, onInviteChanged, onQueued }: {
   /** Row merged with its detail; undefined while a shared link's invite loads. */
   invite: OrgCandidateInvite | undefined;
   entry: InviteDetailEntry | undefined;
@@ -26,6 +119,8 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
   onRetry: () => void;
   /** A Select / Reject made here; updates the table row underneath. */
   onInviteChanged: (row: OrgCandidateInvite) => void;
+  /** A Retry made here; the row shows "Scoring…" until the new grade lands. */
+  onQueued: (id: number) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -85,6 +180,8 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
 
   const insights = invite?.insights;
   const completed = invite?.session_status === "completed";
+  // Submitted: there is a transcript to read, whatever the assessment's state.
+  const submitted = completed || invite?.session_status === "scoring";
 
   return createPortal(
     <div className="fixed inset-0 z-50" onKeyDown={onKeyDown}>
@@ -154,24 +251,31 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
           ) : !invite || (completed && typeof entry !== "object") ? (
             <p className="text-sm" style={{ color: "var(--ink-faint)" }}>Loading the report…</p>
           ) : !completed ? (
-            <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
-              {invite.session_status === "scoring"
-                ? invite.scoring_error
-                  ? "The assessment failed. Retry it from the candidate's row."
-                  : "The assessment is still being generated. The report appears here once it's ready."
-                : "There is no report yet: the candidate hasn't finished this interview."}
-            </p>
+            <>
+              {invite.session_status === "scoring" && invite.scoring_error ? (
+                <AssessmentNotice invite={invite} onQueued={onQueued} />
+              ) : (
+                <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
+                  {invite.session_status === "scoring"
+                    ? "The assessment is still being generated. The report appears here once it's ready; the candidate's answers are below."
+                    : "There is no report yet: the candidate hasn't finished this interview."}
+                </p>
+              )}
+              {submitted && <TranscriptSection inviteId={invite.id} startOpen />}
+            </>
           ) : (
             <>
+              <AssessmentNotice invite={invite} onQueued={onQueued} />
+
               {invite.end_reason && (
                 <p className="text-sm" style={{ color: "var(--ink-dim)" }}>
                   <span className="font-semibold" style={{ color: "var(--ink)" }}>Reason for ending:</span> {invite.end_reason}
                 </p>
               )}
 
-              <ScoreSummary scores={invite.scores} />
+              <ScoreSummary scores={invite.scores} provisional={invite.scoring_provisional} />
 
-              {invite.feedback && (
+              {invite.feedback && invite.insights?.provisional?.reason !== "ai_unavailable" && (
                 <section>
                   <SectionTitle>AI suggestion</SectionTitle>
                   <p className="text-sm whitespace-pre-line" style={{ color: "var(--ink)" }}>{invite.feedback}</p>
@@ -232,6 +336,8 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
                   </div>
                 </section>
               )}
+
+              <TranscriptSection inviteId={invite.id} startOpen={false} />
             </>
           )}
         </div>
