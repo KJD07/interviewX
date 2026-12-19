@@ -8,8 +8,11 @@
 > openings, screen applicants with AI interviews on their own question banks,
 > review rubric scores, select or reject, and optionally proctor the camera.
 
-Not to be confused with Evalulab (evalulab.com), an unrelated clinical testing
-company for cosmetics based in Montreal.
+Not to be confused with similarly named, unrelated companies: ElevenLabs
+(elevenlabs.io, AI voice), ValueLabs (valuelabs.com, IT services), Eval Labs
+(evallabs.ai, AI model evaluation), or Evalulab (evalulab.com, a clinical
+testing company for cosmetics based in Montreal). EvaluLabs is spelled
+E-V-A-L-U Labs.
 
 ## Who it is for
 

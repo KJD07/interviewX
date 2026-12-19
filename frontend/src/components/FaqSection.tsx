@@ -110,6 +110,27 @@ export function FaqAccordion({
   );
 }
 
+/** Turns "evalulabs.com/<path>" in an answer into a link, keeping the text identical to the FAQ JSON-LD. */
+function linkSitePaths(text: string): ReactNode {
+  const parts = text.split(/(evalulabs\.com\/[a-z-]+)/);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <Link
+        key={part}
+        href={part.slice("evalulabs.com".length)}
+        className="font-bold underline decoration-[var(--lime)] decoration-4 underline-offset-4 hover:decoration-[var(--ink)]"
+      >
+        {part}
+      </Link>
+    ) : (
+      part
+    ),
+  );
+}
+
+const HOME_ITEMS = HOME_FAQS.map((f) => ({ ...f, answer: linkSitePaths(f.answer) }));
+
 export default function FaqSection() {
-  return <FaqAccordion items={HOME_FAQS} heading="Questions we get a lot." />;
+  return <FaqAccordion items={HOME_ITEMS} heading="Questions we get a lot." />;
 }

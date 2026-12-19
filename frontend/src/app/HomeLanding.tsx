@@ -528,6 +528,7 @@ export default function HomeLanding() {
           <div className="container hm-hero-grid">
             <div className="hm-hero-text">
               <h1 id="hm-hero-h">
+                <span className="hm-kicker">Free job portal and AI mock interviews</span>
                 <motion.span className="hm-line" {...rise(0)}>Your whole job search,</motion.span>
                 <motion.span className="hm-line hm-line-2" {...rise(0.12)}>on one screen.</motion.span>
               </h1>
@@ -568,6 +569,9 @@ export default function HomeLanding() {
               <h2 id="hm-close-h">Stop job hunting by guesswork.</h2>
               <p className="lead">Upload your resume and see jobs ranked for you in minutes.</p>
               <Link href={startHref} className="hm-btn hm-btn-ink">{cta}</Link>
+              <Link href="/enterprise" className="hm-link" style={{ "--tone": "var(--color-ink)" } as CSSProperties}>
+                Hiring? See our hiring management platform
+              </Link>
             </div>
             <div className="hm-fan" aria-hidden="true">
               {POOL.slice(0, 3).map((j, i) => (

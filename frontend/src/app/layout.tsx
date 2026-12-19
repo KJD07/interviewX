@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   title: {
     // Every page keeps the brand in the title — the strongest single signal
     // for the "evalulabs" query.
-    default: "EvaluLabs | Free Candidate Portal and AI Interview Platform",
+    default: "EvaluLabs | Free Job Portal, ATS Check & AI Mock Interviews",
     template: "%s | EvaluLabs",
   },
   description: BRAND_DESCRIPTION,
@@ -62,7 +62,7 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     locale: "en_US",
     url: `${SITE_URL}/`,
-    title: "EvaluLabs | Free Candidate Portal and AI Interview Platform",
+    title: "EvaluLabs | Free Job Portal, ATS Check & AI Mock Interviews",
     description: BRAND_DESCRIPTION,
     images: [{ url: `${SITE_URL}/og.png`, width: 1200, height: 630, alt: SITE_NAME }],
   },
@@ -70,7 +70,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     site: TWITTER_HANDLE,
     creator: TWITTER_HANDLE,
-    title: "EvaluLabs | Free Candidate Portal and AI Interview Platform",
+    title: "EvaluLabs | Free Job Portal, ATS Check & AI Mock Interviews",
     description: BRAND_DESCRIPTION,
     images: [`${SITE_URL}/og.png`],
   },

@@ -11,6 +11,17 @@ export const SITE_NAME = "EvaluLabs";
 export const TWITTER_HANDLE = "@evaluLabs";
 export const TWITTER_URL = "https://x.com/evaluLabs";
 export const LINKEDIN_URL = "https://www.linkedin.com/company/evalulabs/";
+export const INSTAGRAM_URL = "https://www.instagram.com/evalulabs_/";
+export const WELLFOUND_URL = "https://wellfound.com/company/evalulabs";
+
+/**
+ * Names search engines and AI assistants confuse with EvaluLabs: Bing rewrites
+ * "evalulabs" to "valuelabs" and suggests "elevenlabs"; Google suggests
+ * "evam labs"; evalulab.com (no s) is a cosmetics lab. Used in the
+ * Organization schema, the homepage FAQ and llms.txt.
+ */
+export const DISAMBIGUATION =
+  "EvaluLabs (evalulabs.com) is an independent job search and AI interview platform. It is not affiliated with ElevenLabs (AI voice), ValueLabs (IT services), Eval Labs (AI model evaluation) or Evalulab (a cosmetics testing lab in Montreal).";
 
 /**
  * Brand-defining sentence. Reused by metadata, JSON-LD and llms.txt.
@@ -84,10 +95,11 @@ export function pageMetadata({
 }
 
 /**
- * Entity signals for the "evalulabs" brand query. `evalulab.com` (an unrelated
- * cosmetics lab) currently owns that SERP, so Organization + WebSite markup
- * with an explicit `alternateName` is what tells Google these are two
- * different entities.
+ * Entity signals for the "evalulabs" brand query. Similar names share that
+ * SERP (see DISAMBIGUATION), so Organization + WebSite markup with explicit
+ * `alternateName`, `disambiguatingDescription` and `sameAs` profiles is what
+ * tells search engines and AI assistants these are different entities.
+ * (Dec 2026: #1 on Google India for "evalulabs"; Bing mixes in "valuelabs".)
  */
 export function organizationSchema() {
   return {
@@ -95,7 +107,8 @@ export function organizationSchema() {
     "@type": "Organization",
     "@id": `${SITE_URL}/#organization`,
     name: SITE_NAME,
-    alternateName: ["Evalulabs", "Evalu Labs", "EvaluLabs AI"],
+    alternateName: ["Evalulabs", "Evalu Labs", "EvaluLabs AI", "evalulabs.com"],
+    disambiguatingDescription: DISAMBIGUATION,
     url: SITE_URL,
     logo: {
       "@type": "ImageObject",
@@ -104,7 +117,7 @@ export function organizationSchema() {
       height: 512,
     },
     description: BRAND_DESCRIPTION,
-    sameAs: [LINKEDIN_URL, TWITTER_URL],
+    sameAs: [LINKEDIN_URL, TWITTER_URL, INSTAGRAM_URL, WELLFOUND_URL],
     contactPoint: [
       {
         "@type": "ContactPoint",

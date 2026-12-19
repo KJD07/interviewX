@@ -4,7 +4,9 @@ Canonical site: https://www.evalulabs.com
 
 EvaluLabs is a free candidate portal and AI interview platform operated as a
 web app. For hiring teams it is a hiring management platform (EvaluLabs
-Enterprise). It is not Evalulab (evalulab.com), a cosmetics testing lab in Montreal.
+Enterprise). It is not affiliated with ElevenLabs (AI voice), ValueLabs (IT services), Eval Labs
+(evallabs.ai, AI model evaluation) or Evalulab (evalulab.com, a cosmetics
+testing lab in Montreal).
 
 ## Candidate portal
 
