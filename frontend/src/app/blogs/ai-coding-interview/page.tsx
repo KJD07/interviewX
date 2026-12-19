@@ -12,7 +12,7 @@ export default function Page() {
       related={[
         { href: "/blogs/ai-technical-interview", label: "AI technical interviews" },
         { href: "/skills", label: "Practise by skill" },
-        { href: "/enterprise", label: "Enterprise hiring" },
+        { href: "/enterprise", label: "Hiring management platform" },
         { href: "/register", label: "Create a practice account" },
         { href: "/about", label: "How EvaluLabs evaluates candidates" },
       ]}

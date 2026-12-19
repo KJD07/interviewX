@@ -10,7 +10,7 @@ export default function Page() {
       sections={SECTIONS}
       faqs={FAQS}
       related={[
-        { href: "/enterprise", label: "Enterprise hiring" },
+        { href: "/enterprise", label: "Hiring management platform" },
         { href: "/blogs/ai-technical-interview", label: "AI technical interviews" },
         { href: "/blogs/ai-coding-interview", label: "AI coding interviews" },
         { href: "/pricing", label: "Pricing" },

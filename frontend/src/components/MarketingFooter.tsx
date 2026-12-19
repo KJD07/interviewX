@@ -12,7 +12,7 @@ const COLUMNS: { head: string; links: { href: string; label: string; external?: 
       { href: "/pricing", label: "Pricing" },
       { href: "/companies", label: "Companies" },
       { href: "/skills", label: "Skills" },
-      { href: "/enterprise", label: "Enterprise" },
+      { href: "/enterprise", label: "Hiring management" },
       { href: "/partner", label: "Partnership Program" },
     ],
   },
@@ -49,8 +49,9 @@ const linkClass =
 
 export default function MarketingFooter() {
   return (
-    <footer className="px-3 pb-3 pt-8">
-      <div className="relative overflow-hidden rounded-[28px] bg-[var(--night)] text-[var(--night-dim)] sm:rounded-[40px]">
+    <footer className="px-3 pt-8">
+      {/* Rounded on top only, flush with the bottom of the page. */}
+      <div className="relative overflow-hidden rounded-t-[28px] bg-[var(--night)] text-[var(--night-dim)] sm:rounded-t-[40px]">
         <div className="site-width grid grid-cols-1 gap-x-8 gap-y-10 pt-14 min-[440px]:grid-cols-2 sm:pt-16 lg:grid-cols-[1.3fr_repeat(4,minmax(0,1fr))]">
           <div className="min-[440px]:col-span-2 lg:col-span-1">
             <Link href="/" className="font-display inline-flex items-center gap-2.5 text-xl font-bold tracking-[-0.025em] text-[var(--hero-text)]">

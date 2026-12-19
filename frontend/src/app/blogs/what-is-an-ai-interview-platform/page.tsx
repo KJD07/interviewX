@@ -13,7 +13,7 @@ export default function Page() {
         { href: "/blogs/ai-technical-interview", label: "How AI technical interviews work" },
         { href: "/blogs/ai-coding-interview", label: "How AI coding interviews work" },
         { href: "/blogs/interview-proctoring", label: "How interview proctoring works" },
-        { href: "/enterprise", label: "Enterprise hiring" },
+        { href: "/enterprise", label: "Hiring management platform" },
         { href: "/about", label: "How EvaluLabs evaluates candidates" },
       ]}
     />

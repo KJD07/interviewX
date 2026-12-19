@@ -10,7 +10,7 @@ const ROUTES: { path: string; priority: number; changeFrequency: MetadataRoute.S
   { path: "/blogs/ai-technical-interview", priority: 0.8, changeFrequency: "monthly" },
   { path: "/blogs/ai-coding-interview", priority: 0.8, changeFrequency: "monthly" },
   { path: "/blogs/interview-proctoring", priority: 0.8, changeFrequency: "monthly" },
-  { path: "/enterprise", priority: 0.8, changeFrequency: "monthly" },
+  { path: "/enterprise", priority: 0.9, changeFrequency: "weekly" },
   { path: "/pricing", priority: 0.7, changeFrequency: "monthly" },
   { path: "/about", priority: 0.7, changeFrequency: "monthly" },
   { path: "/register", priority: 0.5, changeFrequency: "monthly" },

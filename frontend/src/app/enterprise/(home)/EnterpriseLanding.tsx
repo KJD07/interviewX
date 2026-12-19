@@ -279,7 +279,47 @@ function PointOfView() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Steps, teams                                                        */
+/* What it is: the hiring stages the platform covers (answer-first)    */
+/* ------------------------------------------------------------------ */
+
+const STAGES = [
+  { title: "Job posting", body: "A public job page with location, experience, skills and your own screening questions. It also appears in the EvaluLabs jobs search.", tone: "lime" },
+  { title: "Applicant matching", body: "Candidates apply with a prefilled profile, and each applicant gets a match score against your description.", tone: "sky" },
+  { title: "Talent search", body: "Paste a job description to rank candidate profiles who have not applied, with their contact details.", tone: "mint" },
+  { title: "AI interviews", body: "Structured rounds in voice or text from your question bank, including coding and system design in an editor.", tone: "coral" },
+  { title: "Proctoring", body: "Optional camera checks for no face, multiple faces, a phone in frame and tab switches, with short clips and a live view.", tone: "sun" },
+  { title: "Decisions", body: "Rubric scores, the transcript and a by-topic breakdown. Select or reject, then download the shortlist CSV.", tone: "peach" },
+] as const;
+
+function WhatItIs() {
+  return (
+    <section id="hiring-management" className="hm-section" aria-labelledby="hm-what-h">
+      <div className="container">
+        <div className="hm-head-split" data-reveal="">
+          <h2 id="hm-what-h">One hiring management platform, from job post to shortlist</h2>
+          <p className="lead">
+            EvaluLabs Enterprise is a hiring management service for screening. It runs every step between a job
+            opening and a shortlist in one place: post the job, match applicants, interview them with AI on your own
+            questions, and decide from scored reports.
+          </p>
+        </div>
+        <ul className="hm-bento hm-stages">
+          {STAGES.map((s, i) => (
+            <li key={s.title} className="hm-tile-wrap hm-span-4" data-reveal="" style={{ "--i": i } as CSSProperties}>
+              <div className="hm-tile hm-tile-short" style={{ "--tone": `var(--c-${s.tone})` } as CSSProperties}>
+                <h3>{s.title}</h3>
+                <p>{s.body}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Steps                                                               */
 /* ------------------------------------------------------------------ */
 
 const STEPS = [
@@ -310,40 +350,23 @@ function Steps() {
   );
 }
 
-function Teams({ price }: { price: string }) {
+/** College sponsorship offer, shown under the two plan cards in Pricing. */
+function CampusStrip() {
   return (
-    <section id="teams" className="hm-section" aria-labelledby="hm-teams-h">
-      <div className="container">
-        <div className="hm-head-split" data-reveal="">
-          <h2 id="hm-teams-h">For hiring teams and for colleges</h2>
-          <p className="lead">The same rounds, run for a pipeline of applicants or for a whole graduating batch.</p>
-        </div>
-        <div className="hm-bento">
-          <div className="hm-tile-wrap hm-span-6" data-reveal="" style={{ "--i": 0 } as CSSProperties}>
-            <TiltCard className="hm-tile hm-tile-ink" max={5}>
-              <p className="hm-tile-big">
-                <span className="hm-big-n">{price}</span>
-                <span>per seat a month</span>
-              </p>
-              <h3>Run first rounds without the calendar tax</h3>
-              <p>Job openings with screening questions, one-click applicant invites, live status and scored transcripts.</p>
-              <Link href="/contact" className="hm-btn">Set up an org</Link>
-            </TiltCard>
-          </div>
-          <div className="hm-tile-wrap hm-span-6" data-reveal="" style={{ "--i": 1 } as CSSProperties}>
-            <TiltCard className="hm-tile" max={5} style={{ "--tone": "var(--c-lime)" } as CSSProperties}>
-              <p className="hm-domain" aria-hidden="true">
-                <span>@yourcollege.edu</span>
-                <span>Full plan, every student</span>
-              </p>
-              <h3>Sponsor a whole batch in one campaign</h3>
-              <p>Everyone on your email domain gets a full plan, capped at the interview limit you set. Students sign up with their college address.</p>
-              <Link href="/contact" className="hm-btn hm-btn-ink">Talk about campus</Link>
-            </TiltCard>
-          </div>
-        </div>
+    <div className="hm-campus">
+      <div className="hm-campus-text">
+        <p className="hm-campus-k">For colleges</p>
+        <h3>Sponsor a whole batch in one campaign</h3>
+        <p>Everyone on your email domain gets a full plan, capped at the interview limit you set. Students sign up with their college address.</p>
       </div>
-    </section>
+      <div className="hm-campus-side">
+        <p className="hm-domain" aria-hidden="true">
+          <span>@yourcollege.edu</span>
+          <span>Full plan, every student</span>
+        </p>
+        <Link href="/contact" className="hm-btn hm-btn-ink">Talk about campus</Link>
+      </div>
+    </div>
   );
 }
 
@@ -370,11 +393,12 @@ export default function EnterpriseLanding() {
               <div className="hm-hero-text">
                 <PartnerReferralBanner />
                 <h1 id="hm-hero-h">
+                  <span className="hm-kicker">AI hiring management platform</span>
                   <motion.span className="hm-line" {...rise(0)}>Give every candidate</motion.span>
                   <motion.span className="hm-line hm-line-2" {...rise(0.12)}>the same first round.</motion.span>
                 </h1>
                 <motion.p className="lead" {...rise(0.24)}>
-                  Post an opening, invite the applicants who fit, and get scored reports back.
+                  Post an opening, screen applicants with AI interviews on your own questions, and get scored reports back.
                 </motion.p>
                 <motion.div className="hm-actions" {...rise(0.36)}>
                   <Link href="/enterprise/dashboard" className="hm-btn">Explore workspace</Link>
@@ -405,16 +429,18 @@ export default function EnterpriseLanding() {
 
         <PointOfView />
         <Steps />
-        <Teams price={price} />
-
+        <WhatItIs />
         <section id="pricing" className="hm-section hm-pricing" aria-labelledby="hm-price-h">
           <div className="container">
             <div className="hm-head-split" data-reveal="">
-              <h2 id="hm-price-h">Seat-based, or unlimited</h2>
-              <p className="lead">Start with seats, or go unlimited when the batch is bigger than a calendar.</p>
+              <h2 id="hm-price-h">Seat-based, unlimited, or a whole campus</h2>
+              <p className="lead">Start with seats, go unlimited when the pipeline outgrows a calendar, or sponsor a graduating batch.</p>
             </div>
             <div data-reveal="">
               <EnterprisePricingCard />
+            </div>
+            <div data-reveal="">
+              <CampusStrip />
             </div>
           </div>
         </section>

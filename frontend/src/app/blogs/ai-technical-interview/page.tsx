@@ -12,7 +12,7 @@ export default function Page() {
       related={[
         { href: "/blogs/ai-coding-interview", label: "AI coding interviews" },
         { href: "/blogs/interview-proctoring", label: "Interview proctoring" },
-        { href: "/enterprise", label: "Enterprise hiring" },
+        { href: "/enterprise", label: "Hiring management platform" },
         { href: "/register", label: "Create a practice account" },
         { href: "/pricing", label: "Practice plan pricing" },
         { href: "/about", label: "How questions are verified" },
