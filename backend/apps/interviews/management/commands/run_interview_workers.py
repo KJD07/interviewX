@@ -3,6 +3,7 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event
 
+from django.core.checks import Tags
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, connection
 
@@ -26,7 +27,8 @@ def _dispatch_grades(stop, pool, concurrency):
             logger.exception("Interview grading failed outside the scoring loop")
         finally:
             slots.release()
-            close_old_connections()
+            # Grading threads can sit unused indefinitely after a burst.
+            connection.close()
 
     while not stop.is_set():
         if not slots.acquire(timeout=1):
@@ -46,6 +48,7 @@ def _dispatch_grades(stop, pool, concurrency):
 
 
 class Command(BaseCommand):
+    requires_system_checks = [Tags.models]
     help = "Expire and abandon interviews, grade submissions, deliver queued invitations, and prepare question rubrics."
 
     def add_arguments(self, parser):

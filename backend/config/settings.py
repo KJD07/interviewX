@@ -110,7 +110,10 @@ DATABASES = {
         "HOST": os.environ.get("POSTGRES_HOST", "db"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
         # Under ASGI, use an external transaction pooler for connection reuse.
-        "CONN_MAX_AGE": int(os.environ.get("DJANGO_CONN_MAX_AGE", "0")),
+        # Reuse poller connections between ticks without changing ASGI's default.
+        "CONN_MAX_AGE": int(os.environ.get(
+            "DJANGO_CONN_MAX_AGE", "60" if sys.argv[1:2] == ["run_interview_workers"] else "0"
+        )),
         "CONN_HEALTH_CHECKS": True,
     }
 }

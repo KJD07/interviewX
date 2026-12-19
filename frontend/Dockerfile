@@ -43,4 +43,4 @@ RUN npm run build
 EXPOSE 3000
 
 # `next start` listens on $PORT (default 3000) on all interfaces.
-CMD ["npm", "run", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start"]
