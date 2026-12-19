@@ -107,6 +107,33 @@ class JobOpeningTests(TestCase):
         self.assertEqual(APIClient().get(f"/api/openings/{opening.pk}/").status_code, 404)
         self.assertFalse(Job.objects.filter(source="evalulabs").exists())
 
+    def test_public_opening_job_posting_fields(self):
+        opening = self._live()
+        body = APIClient().get(f"/api/openings/{opening.pk}/").json()
+        self.assertEqual(body["country_code"], "IN")  # Bengaluru
+        until = opening.published_at + timedelta(days=openings.max_live_days())
+        self.assertEqual(body["valid_through"][:19], until.isoformat()[:19])
+
+        abroad = self._live(title="Platform Engineer", location="London, UK", work_mode="onsite")
+        self.assertEqual(APIClient().get(f"/api/openings/{abroad.pk}/").json()["country_code"], "")
+        anywhere = self._live(title="Remote Engineer", location="Anywhere", work_mode="remote")
+        self.assertEqual(APIClient().get(f"/api/openings/{anywhere.pk}/").json()["country_code"], "")
+
+    def test_public_list_has_only_live_openings_for_the_sitemap(self):
+        draft = self._opening(title="Draft Role")
+        live = self._live()
+        archived = self._live(title="Old Role")
+        self.rec.post(f"/api/enterprise/openings/{archived.pk}/status/", {"status": "archived"}, format="json")
+        self._apply(live)
+
+        res = APIClient().get("/api/openings/")
+        self.assertEqual(res.status_code, 200)
+        rows = res.json()["results"]
+        self.assertEqual([r["id"] for r in rows], [live.pk])
+        self.assertNotIn(draft.pk, [r["id"] for r in rows])
+        self.assertEqual(set(rows[0]), {"id", "title", "organization", "updated_at"})
+        self.assertEqual(rows[0]["organization"], "Acme Hiring")
+
     def test_going_live_needs_location_and_description(self):
         opening = self._opening(location="", description="")
         res = self.rec.post(f"/api/enterprise/openings/{opening.pk}/status/", {"status": "live"}, format="json")

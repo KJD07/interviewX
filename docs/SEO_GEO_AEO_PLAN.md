@@ -340,6 +340,7 @@ Run before merging SEO work:
 | Homepage split (`HomeClient`) | Yes | 2026-09-24 | |
 | Blog in v1 | Skip | 2026-09-24 | |
 | Sitemap: `/login` | Remove | 2026-09-24 | |
+| Name collisions | Bing rewrites "evalulabs" to ValueLabs and suggests ElevenLabs; Google suggests "evam labs" for "evalu labs". Handled with `DISAMBIGUATION` in `lib/seo.ts` (Organization `disambiguatingDescription`), a visible homepage FAQ, and `llms*.txt` — never by naming competitors elsewhere | 2026-12-19 | |
 
 ---
 

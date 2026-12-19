@@ -5,7 +5,7 @@ export const HOME_FAQS = [
   {
     question: "What is EvaluLabs?",
     answer:
-      "EvaluLabs is a free candidate portal for job seekers. It builds your profile from your resume, shows live jobs ranked by how well they match you, checks your resume against any job like an applicant tracking system (ATS), helps you apply and track applications, and lets you practise with role-specific questions and full AI mock interviews. Hiring teams use EvaluLabs Enterprise to screen candidates.",
+      "EvaluLabs is a free candidate portal for job seekers. It builds your profile from your resume, shows live jobs ranked by how well they match you, checks your resume against any job like an applicant tracking system (ATS), helps you apply and track applications, and lets you practise with role-specific questions and full AI mock interviews. Hiring teams use EvaluLabs Enterprise, a hiring management platform, to post jobs and screen applicants with AI interviews.",
   },
   {
     question: "Is EvaluLabs free?",
@@ -44,11 +44,11 @@ export const HOME_FAQS = [
   {
     question: "Does EvaluLabs work for colleges and companies?",
     answer:
-      "Yes. Colleges can sponsor a plan for everyone on their email domain. Hiring teams use EvaluLabs Enterprise to invite candidates, run structured AI interviews from their own question bank, and review scored reports, with optional camera proctoring. Visit evalulabs.com/enterprise to learn more.",
+      "Yes. Colleges can sponsor a plan for everyone on their email domain. Hiring teams use EvaluLabs Enterprise to invite candidates, run structured AI interviews from their own question bank, and review scored reports, with optional camera proctoring. EvaluLabs Enterprise, the hiring management platform, is at evalulabs.com/enterprise.",
   },
   {
-    question: "Is EvaluLabs related to Evalulab, the cosmetics testing lab?",
+    question: "Is EvaluLabs related to ElevenLabs, ValueLabs or Evalulab?",
     answer:
-      "No. EvaluLabs (evalulabs.com) is a candidate portal and AI interview platform. Evalulab is a separate, unrelated clinical testing company in Montreal.",
+      "No. EvaluLabs (evalulabs.com, spelled E-V-A-L-U Labs) is an independent job search and AI interview platform. It is not affiliated with ElevenLabs, the AI voice company; ValueLabs, the IT services company; Eval Labs, which evaluates AI models; or Evalulab, a cosmetics testing lab in Montreal.",
   },
 ];

@@ -3,7 +3,10 @@
 Canonical site: https://www.evalulabs.com
 
 EvaluLabs is a free candidate portal and AI interview platform operated as a
-web app. It is not Evalulab (evalulab.com), a cosmetics testing lab in Montreal.
+web app. For hiring teams it is a hiring management platform (EvaluLabs
+Enterprise). It is not affiliated with ElevenLabs (AI voice), ValueLabs (IT services), Eval Labs
+(evallabs.ai, AI model evaluation) or Evalulab (evalulab.com, a cosmetics
+testing lab in Montreal).
 
 ## Candidate portal
 
@@ -64,10 +67,31 @@ email or an offer letter. A separate admin pipeline can research
 candidate-reported questions; that is not the same as inventing questions in
 the live interviewer.
 
-## Enterprise screening
+## Enterprise hiring management
 
-Organizations get a workspace to upload questions (csv, xlsx, json), invite
-candidates, and read score reports. Colleges can attach a granted plan to an
+EvaluLabs Enterprise (https://www.evalulabs.com/enterprise) is a hiring
+management platform with AI interviews. It covers the screening part of
+hiring, from job opening to shortlist, and does not handle offers, onboarding
+or payroll.
+
+- Job openings: public job page with location, experience range, skills and
+  custom screening questions (short or long text, yes/no, single choice,
+  number), listed in the EvaluLabs jobs search. Applicants apply with a
+  prefilled profile and get a match score against the description. Contact
+  details stay hidden until the org invites an applicant. Live openings
+  archive after 60 days; archived ones are deleted with their applications 15
+  days later.
+- Talent search: paste a job description; candidate profiles are ranked by
+  skill overlap, then by the same ATS check candidates see. Results include
+  contact details, never mock-interview data.
+- Interviews: upload a question bank (csv, xlsx, json), invite applicants in
+  one click or by email, and candidates sit a structured AI interview in voice
+  or text, with coding and system-design workspaces.
+- Decisions: rubric scores (communication, technical depth, problem solving,
+  overall), transcript and by-topic breakdown; select or reject, then download
+  a shortlist CSV.
+
+Colleges can attach a granted plan to an
 email domain for a set number of interviews per cycle, without changing the
 student's own subscription fields.
 
@@ -83,7 +107,8 @@ Proctoring is limited to enterprise invites that enable it:
 - Not reported as violations: gaze-away, low light.
 
 Published enterprise prices (INR, which is what checkout charges): 199 per
-seat per month, 19999 per month unlimited. Display currency on the site may
+seat per month, 19999 per month unlimited. A seat is one candidate email;
+further interview rounds for the same candidate do not use another seat. Display currency on the site may
 convert those amounts for readers outside India.
 
 ## Do not infer

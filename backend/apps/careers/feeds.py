@@ -187,9 +187,14 @@ def infer_work_mode(explicit: str = "", *texts: str) -> str:
     return Job.WorkMode.ONSITE if _ONSITE_RE.search(blob) else ""
 
 
+def mentions_india(location: str) -> bool:
+    """The location names India or an Indian city."""
+    return bool(_INDIA_RE.search(location or ""))
+
+
 def is_india_job(location: str, work_mode: str) -> bool:
     """In India, or remote and open to India (anywhere / APAC / Asia)."""
-    return bool(_INDIA_RE.search(location or "")) or (
+    return mentions_india(location) or (
         work_mode == Job.WorkMode.REMOTE and bool(_OPEN_REMOTE_RE.search(location or "")))
 
 

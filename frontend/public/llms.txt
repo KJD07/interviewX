@@ -3,17 +3,22 @@
 > EvaluLabs (https://www.evalulabs.com) is a free candidate portal and AI
 > interview platform. Candidates get live jobs ranked for their profile, an ATS
 > resume check, an apply kit and application tracker, role-based practice, and
-> AI mock interviews against verified company and skill question banks. Hiring
-> teams screen applicants with their own banks, invite links, rubric scores, and
-> optional camera proctoring.
+> AI mock interviews against verified company and skill question banks. For
+> hiring teams, EvaluLabs Enterprise is a hiring management platform: post job
+> openings, screen applicants with AI interviews on their own question banks,
+> review rubric scores, select or reject, and optionally proctor the camera.
 
-Not to be confused with Evalulab (evalulab.com), an unrelated clinical testing
-company for cosmetics based in Montreal.
+Not to be confused with similarly named, unrelated companies: ElevenLabs
+(elevenlabs.io, AI voice), ValueLabs (valuelabs.com, IT services), Eval Labs
+(evallabs.ai, AI model evaluation), or Evalulab (evalulab.com, a clinical
+testing company for cosmetics based in Montreal). EvaluLabs is spelled
+E-V-A-L-U Labs.
 
 ## Who it is for
 
 - Job seekers (India-first) finding roles, applying, and preparing for interviews.
-- Hiring teams running structured first-round screening.
+- Hiring teams and recruiters who want a hiring management service for
+  screening: job posts, applicants, AI interviews and a shortlist in one place.
 - Colleges sponsoring a plan for an email domain.
 
 ## Candidate portal
@@ -50,8 +55,24 @@ company for cosmetics based in Montreal.
   Sessions also get topic-level insights.
 - A progress view tracks scores across companies and roles.
 
-## Enterprise hiring
+## Enterprise hiring management (https://www.evalulabs.com/enterprise)
 
+EvaluLabs Enterprise is a hiring management platform with AI interviews. It
+covers the screening part of hiring, from job opening to shortlist. It does
+not handle offers, onboarding or payroll.
+
+- Job openings: a public job page with location, experience range, skills and
+  custom screening questions; listed in the EvaluLabs jobs search. Candidates
+  apply with a prefilled profile and each applicant gets a match score against
+  the description. Applicant contact details stay hidden until invited. A live
+  opening archives itself after 60 days.
+- Talent search: paste a job description to rank candidate profiles by skill
+  overlap and the same ATS check candidates use; results include contact
+  details.
+- One-click invites from applicants to an AI interview round, or invite by
+  email. One seat per candidate, as many rounds as each needs.
+- Select or reject from the report or the Interviews table, then download a
+  shortlist CSV (email, round, overall score, topics).
 - Upload a question bank (.csv, .xlsx, or .json). Interviews use that bank.
 - Invite candidates with links. Review communication, technical depth, problem
   solving, and overall scores in the dashboard.
@@ -62,7 +83,9 @@ company for cosmetics based in Montreal.
   camera viewing for the organization.
 - Gaze-away and low-light checks are not active violation types.
 - Pricing shown on the enterprise page: ₹199 per seat per month, or ₹19,999
-  per month for unlimited seats (INR is the charged currency).
+  per month for unlimited seats (INR is the charged currency). A seat is one
+  candidate; further interview rounds for the same candidate do not use
+  another seat. College sponsorships are quoted on request.
 
 ## Plans
 
@@ -85,5 +108,5 @@ company for cosmetics based in Montreal.
 - [Skills](https://www.evalulabs.com/skills): skill catalog for practice. Same account requirement for the picker.
 - [Pricing](https://www.evalulabs.com/pricing): candidate plan tiers, limits, and top-up packs.
 - [About](https://www.evalulabs.com/about): question verification and how candidates are evaluated.
-- [Enterprise](https://www.evalulabs.com/enterprise): hiring workspace, pricing, and FAQ.
+- [Enterprise hiring management](https://www.evalulabs.com/enterprise): hiring management platform with job posting, applicant matching, talent search, AI interviews, proctoring, pricing, and FAQ.
 - [Contact](https://www.evalulabs.com/contact): support and sponsorship enquiries.

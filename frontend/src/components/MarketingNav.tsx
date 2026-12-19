@@ -23,6 +23,7 @@ const ENTERPRISE_DASHBOARD_HREF = "/enterprise/dashboard";
 const HIRE_SECTIONS = [
   { href: "/enterprise#product", title: "Features", sub: "Manager and candidate" },
   { href: "/enterprise#how-it-works", title: "How it works", sub: "Four steps, one decision" },
+  { href: "/enterprise#hiring-management", title: "Hiring management", sub: "Job posts to shortlist" },
   { href: "/enterprise#pricing", title: "Pricing", sub: "Per-seat and unlimited" },
   { href: "/enterprise#faq", title: "FAQ", sub: "Hiring questions, answered" },
 ];

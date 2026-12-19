@@ -3,11 +3,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import type { PublicOpening } from "@/lib/api";
 import { openingIdParam, openingPath } from "@/lib/openings";
 import { pageMetadata, SITE_URL } from "@/lib/seo";
+import { SERVER_API_URL as API } from "@/lib/serverApi";
 import OpeningView from "./OpeningView";
-
-// Server-side the backend may live at a different address than the browser
-// uses (e.g. http://backend:8000 inside docker compose).
-const API = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 type Loaded = { opening: PublicOpening } | { missing: true } | { unreachable: true };
 
@@ -37,21 +34,49 @@ export async function openingMetadata(idParam: string): Promise<Metadata> {
   });
 }
 
-// schema.org JobPosting, so search engines can list the opening as a job.
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Google wants the description as HTML: blank lines become paragraphs, single line breaks <br>. */
+function descriptionHtml(text: string) {
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((para) => `<p>${escapeHtml(para.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+// schema.org JobPosting, so search engines can list the opening as a job
+// (Google's job search). Country is only stated when the location names it.
 function jobPostingJsonLd(o: PublicOpening) {
   const remote = o.work_mode === "remote";
+  const inIndia = o.country_code === "IN";
   return {
     "@context": "https://schema.org",
     "@type": "JobPosting",
     title: o.title,
-    description: o.description,
+    description: descriptionHtml(o.description),
+    identifier: { "@type": "PropertyValue", name: o.organization, value: String(o.id) },
     datePosted: o.published_at ?? undefined,
+    validThrough: o.valid_through ?? undefined,
     employmentType: { full_time: "FULL_TIME", part_time: "PART_TIME", internship: "INTERN", contract: "CONTRACTOR" }[o.employment_type],
     hiringOrganization: { "@type": "Organization", name: o.organization },
     url: `${SITE_URL}${openingPath(o)}`,
     ...(remote
-      ? { jobLocationType: "TELECOMMUTE", applicantLocationRequirements: { "@type": "Country", name: "India" } }
-      : { jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: o.location, addressCountry: "IN" } } }),
+      ? {
+          jobLocationType: "TELECOMMUTE",
+          ...(inIndia ? { applicantLocationRequirements: { "@type": "Country", name: "India" } } : {}),
+        }
+      : {
+          jobLocation: {
+            "@type": "Place",
+            address: {
+              "@type": "PostalAddress",
+              addressLocality: o.location,
+              ...(inIndia ? { addressCountry: "IN" } : {}),
+            },
+          },
+        }),
     ...(o.skills.length ? { skills: o.skills.join(", ") } : {}),
   };
 }

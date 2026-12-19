@@ -252,6 +252,13 @@ def run_retention_if_due() -> None:
             logger.exception("job opening retention failed")
 
 
+def live_until(opening: JobOpening):
+    """When a live posting archives itself (published + OPENING_MAX_LIVE_DAYS); None otherwise."""
+    if opening.status != JobOpening.Status.LIVE or not opening.published_at:
+        return None
+    return opening.published_at + timedelta(days=max_live_days())
+
+
 def days_left(opening: JobOpening, now=None) -> int | None:
     """Days until the next retention step: auto-archive (live) or deletion (archived)."""
     now = now or timezone.now()

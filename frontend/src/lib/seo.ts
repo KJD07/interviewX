@@ -11,13 +11,24 @@ export const SITE_NAME = "EvaluLabs";
 export const TWITTER_HANDLE = "@evaluLabs";
 export const TWITTER_URL = "https://x.com/evaluLabs";
 export const LINKEDIN_URL = "https://www.linkedin.com/company/evalulabs/";
+export const INSTAGRAM_URL = "https://www.instagram.com/evalulabs_/";
+export const WELLFOUND_URL = "https://wellfound.com/company/evalulabs";
+
+/**
+ * Names search engines and AI assistants confuse with EvaluLabs: Bing rewrites
+ * "evalulabs" to "valuelabs" and suggests "elevenlabs"; Google suggests
+ * "evam labs"; evalulab.com (no s) is a cosmetics lab. Used in the
+ * Organization schema, the homepage FAQ and llms.txt.
+ */
+export const DISAMBIGUATION =
+  "EvaluLabs (evalulabs.com) is an independent job search and AI interview platform. It is not affiliated with ElevenLabs (AI voice), ValueLabs (IT services), Eval Labs (AI model evaluation) or Evalulab (a cosmetics testing lab in Montreal).";
 
 /**
  * Brand-defining sentence. Reused by metadata, JSON-LD and llms.txt.
  * Covers both audiences: candidate practice and enterprise screening.
  */
 export const BRAND_DESCRIPTION =
-  "EvaluLabs is a free candidate portal and AI interview platform. Candidates find live jobs ranked for their profile, check resumes against any job with an ATS check, track applications, and practise with AI mock interviews on verified questions. Hiring teams screen with invites, scored reports, and optional camera proctoring.";
+  "EvaluLabs is a free candidate portal and AI interview platform. Candidates find live jobs ranked for their profile, check resumes against any job with an ATS check, track applications, and practise with AI mock interviews on verified questions. Hiring teams use it as a hiring management platform: post jobs, screen applicants with AI interviews, review scored reports, and optionally proctor the camera.";
 
 const OG_IMAGE = `${SITE_URL}/og.png`;
 
@@ -84,10 +95,11 @@ export function pageMetadata({
 }
 
 /**
- * Entity signals for the "evalulabs" brand query. `evalulab.com` (an unrelated
- * cosmetics lab) currently owns that SERP, so Organization + WebSite markup
- * with an explicit `alternateName` is what tells Google these are two
- * different entities.
+ * Entity signals for the "evalulabs" brand query. Similar names share that
+ * SERP (see DISAMBIGUATION), so Organization + WebSite markup with explicit
+ * `alternateName`, `disambiguatingDescription` and `sameAs` profiles is what
+ * tells search engines and AI assistants these are different entities.
+ * (Dec 2026: #1 on Google India for "evalulabs"; Bing mixes in "valuelabs".)
  */
 export function organizationSchema() {
   return {
@@ -95,7 +107,8 @@ export function organizationSchema() {
     "@type": "Organization",
     "@id": `${SITE_URL}/#organization`,
     name: SITE_NAME,
-    alternateName: ["Evalulabs", "Evalu Labs", "EvaluLabs AI"],
+    alternateName: ["Evalulabs", "Evalu Labs", "EvaluLabs AI", "evalulabs.com"],
+    disambiguatingDescription: DISAMBIGUATION,
     url: SITE_URL,
     logo: {
       "@type": "ImageObject",
@@ -104,7 +117,7 @@ export function organizationSchema() {
       height: 512,
     },
     description: BRAND_DESCRIPTION,
-    sameAs: [LINKEDIN_URL, TWITTER_URL],
+    sameAs: [LINKEDIN_URL, TWITTER_URL, INSTAGRAM_URL, WELLFOUND_URL],
     contactPoint: [
       {
         "@type": "ContactPoint",
@@ -240,6 +253,25 @@ export function webPageSchema({
   };
 }
 
+/** Enterprise capabilities, shared by the SoftwareApplication and Service schemas. */
+const ENTERPRISE_FEATURES = [
+  "Public job openings with custom screening questions",
+  "Applicant match scores against the job description",
+  "Talent search: paste a job description to rank candidate profiles",
+  "One-click invites from applicants to AI interview rounds",
+  "Structured AI interviews in voice or text from your own question bank",
+  "Coding and system-design rounds in an in-session editor",
+  "Rubric scores for communication, technical depth, problem solving, and overall",
+  "Full transcripts and by-topic breakdowns",
+  "Select or reject from the report, and a shortlist CSV",
+  "Camera proctoring with violation clips",
+  "Live camera viewing for the organization",
+  "College sponsorships for an email domain",
+];
+
+const ENTERPRISE_DESCRIPTION =
+  "Hiring management platform with AI interviews: post job openings, screen applicants with structured AI interviews on your own question bank, review rubric-scored reports, select or reject, and optionally proctor the camera.";
+
 /** Enterprise product. Prices match the INR amounts shown on /enterprise (SSR default). */
 export function enterpriseSoftwareSchema() {
   return {
@@ -247,20 +279,14 @@ export function enterpriseSoftwareSchema() {
     "@type": "SoftwareApplication",
     "@id": `${SITE_URL}/enterprise#software`,
     name: "EvaluLabs Enterprise",
+    alternateName: "EvaluLabs hiring management platform",
     applicationCategory: "BusinessApplication",
-    applicationSubCategory: "Candidate Screening",
+    applicationSubCategory: "Hiring Management and Candidate Screening",
     operatingSystem: "Web",
     url: `${SITE_URL}/enterprise`,
-    description:
-      "Hiring workspace for structured AI interviews: custom question banks, candidate invites, rubric-scored reports, and optional camera proctoring.",
+    description: ENTERPRISE_DESCRIPTION,
     publisher: { "@id": `${SITE_URL}/#organization` },
-    featureList: [
-      "Custom question bank upload",
-      "Candidate invite links",
-      "Rubric scores for communication, technical depth, problem solving, and overall",
-      "Camera proctoring with violation clips",
-      "Live camera viewing for the organization",
-    ],
+    featureList: ENTERPRISE_FEATURES,
     offers: [
       {
         "@type": "Offer",
@@ -277,6 +303,33 @@ export function enterpriseSoftwareSchema() {
         url: `${SITE_URL}/enterprise#pricing`,
       },
     ],
+  };
+}
+
+/**
+ * The same enterprise product described as a service, so search and AI
+ * engines can match "hiring management service" queries to /enterprise.
+ */
+export function enterpriseServiceSchema() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    "@id": `${SITE_URL}/enterprise#service`,
+    name: "EvaluLabs hiring management service",
+    serviceType: "Hiring management and AI candidate screening",
+    description: ENTERPRISE_DESCRIPTION,
+    url: `${SITE_URL}/enterprise`,
+    provider: { "@id": `${SITE_URL}/#organization` },
+    areaServed: [{ "@type": "Country", name: "India" }, { "@type": "Place", name: "Worldwide" }],
+    audience: { "@type": "BusinessAudience", audienceType: "Hiring teams, recruiters and college placement cells" },
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "EvaluLabs Enterprise plans",
+      itemListElement: ENTERPRISE_FEATURES.map((name) => ({
+        "@type": "Offer",
+        itemOffered: { "@type": "Service", name },
+      })),
+    },
   };
 }
 

@@ -1,22 +1,39 @@
 import type { Metadata } from "next";
 import StructuredData from "@/components/StructuredData";
-import { enterpriseSoftwareSchema, faqSchema, pageMetadata, webPageSchema } from "@/lib/seo";
+import {
+  breadcrumbSchema,
+  enterpriseServiceSchema,
+  enterpriseSoftwareSchema,
+  faqSchema,
+  pageMetadata,
+  webPageSchema,
+} from "@/lib/seo";
 import { ENTERPRISE_FAQS } from "./faqs";
 
 const DESCRIPTION =
-  "Post job openings, screen applicants with structured AI interviews from your own question bank, review rubric scores, select or reject, and optionally proctor the camera. Colleges can sponsor prep for an email domain the same way.";
+  "EvaluLabs Enterprise is a hiring management platform: post jobs, screen applicants with AI interviews on your own questions, review scored reports and shortlist.";
 
 export const metadata: Metadata = pageMetadata({
-  title: "AI Candidate Screening and Enterprise Interviews",
+  // The root template appends "| EvaluLabs".
+  title: "Hiring Management Platform with AI Interviews",
   description: DESCRIPTION,
   path: "/enterprise",
   keywords: [
-    "AI hiring interviews",
+    "hiring management platform",
+    "hiring management software",
+    "hiring management service",
+    "AI hiring platform",
+    "AI recruitment software",
+    "AI interview software",
     "AI candidate screening",
-    "enterprise interview software",
-    "interview proctoring",
-    "campus placement preparation",
+    "pre-employment screening",
+    "structured interviews",
     "post job openings",
+    "applicant screening",
+    "talent search",
+    "interview proctoring",
+    "campus hiring",
+    "hiring platform India",
   ],
 });
 
@@ -26,11 +43,16 @@ export default function EnterpriseHomeLayout({ children }: { children: React.Rea
       <StructuredData
         schema={[
           webPageSchema({
-            name: "EvaluLabs Enterprise",
+            name: "EvaluLabs Enterprise: hiring management platform with AI interviews",
             description: DESCRIPTION,
             path: "/enterprise",
           }),
+          breadcrumbSchema([
+            { name: "Home", path: "/" },
+            { name: "Enterprise hiring", path: "/enterprise" },
+          ]),
           enterpriseSoftwareSchema(),
+          enterpriseServiceSchema(),
           faqSchema(ENTERPRISE_FAQS, { path: "/enterprise" }),
         ]}
       />

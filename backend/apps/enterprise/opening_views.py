@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.careers import feeds
 from apps.careers.models import CandidateProfile, Job, JobApplication, JobSnapshot
 from apps.careers.resume_parser import MAX_BYTES, ResumeParseError, extract_text
 from apps.companies.models import Round
@@ -38,6 +39,10 @@ def _public_opening(o: JobOpening) -> dict:
         "work_mode": o.work_mode, "employment_type": o.employment_type, "exp_min": o.exp_min,
         "exp_max": o.exp_max, "description": o.description, "skills": o.skills,
         "questions": o.questions, "published_at": o.published_at,
+        # For the page's schema.org JobPosting: when it stops being live, and
+        # "IN" only when the location itself names India (never guessed).
+        "valid_through": openings.live_until(o),
+        "country_code": "IN" if feeds.mentions_india(o.location) else "",
     }
 
 
@@ -56,6 +61,26 @@ def _live_opening(opening_id):
 
 
 # ------------------------------------------------------------- public + apply
+
+SITEMAP_LIMIT = 5000
+
+
+class PublicOpeningListView(APIView):
+    """GET /api/openings/ — every live posting's id, words for its URL and last
+    change, for the frontend's sitemap.xml. Nothing a public page doesn't show."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        rows = (JobOpening.objects.filter(status=JobOpening.Status.LIVE)
+                .order_by("-published_at")
+                .values("id", "title", "organization__name", "updated_at")[:SITEMAP_LIMIT])
+        return Response({"results": [
+            {"id": r["id"], "title": r["title"], "organization": r["organization__name"], "updated_at": r["updated_at"]}
+            for r in rows
+        ]})
+
 
 class PublicOpeningView(APIView):
     """GET /api/openings/<id>/ — a live posting, for anyone."""
