@@ -165,41 +165,38 @@ const POVS = [
 
 function PointOfView() {
   const [active, setActive] = useState(0);
-  const [visible, setVisible] = useState(false);
-  const stage = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
-  const warmed = useRef(new Set<string>());
   const reduce = useReducedMotion();
   const pov = POVS[active];
   const base = "hm-pov";
 
-  // Films load only once the section is near the screen.
   useEffect(() => {
-    const node = stage.current;
-    if (!node) return;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setVisible(true);
-        io.disconnect();
-      },
-      { rootMargin: "240px" },
-    );
-    io.observe(node);
-    return () => io.disconnect();
-  }, []);
-
-  // The other film is fetched only after the one on screen can play.
-  const warmTheOther = () => {
-    const other = POVS[(active + 1) % POVS.length];
-    if (warmed.current.has(other.src)) return;
-    warmed.current.add(other.src);
-    const link = document.createElement("link");
-    link.rel = "prefetch";
-    link.as = "video";
-    link.href = other.src;
-    document.head.appendChild(link);
-  };
+    const video = videoRef.current;
+    if (!video) return;
+    let inView = false;
+    const syncPlayback = () => {
+      if (!inView || document.hidden) {
+        video.pause();
+        return;
+      }
+      if (!video.hasAttribute("src")) video.src = pov.src;
+      void video.play().catch((error) => {
+        if (error.name === "NotAllowedError") video.controls = true;
+      });
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      syncPlayback();
+    });
+    io.observe(video);
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", syncPlayback);
+      video.pause();
+    };
+  }, [pov.src]);
 
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = POVS.length;
@@ -247,7 +244,7 @@ function PointOfView() {
         <p className="hm-pov-body">{pov.body}</p>
         </div>
         <div role="tabpanel" id={`${base}-p`} aria-labelledby={`${base}-t${active}`} className="hm-panel">
-          <div className="hm-flip" ref={stage}>
+          <div className="hm-flip">
             <motion.div
               key={pov.id}
               initial={reduce ? false : { rotateY: -40, opacity: 0, x: 60 }}
@@ -257,15 +254,13 @@ function PointOfView() {
               <TiltCard className="hm-scene hm-scene-video" max={4}>
                 <span className="hm-video-tag">{pov.who}</span>
                 <video
+                  ref={videoRef}
                   key={pov.src}
                   className="hm-film"
                   poster={pov.poster}
-                  src={visible ? pov.src : undefined}
-                  autoPlay
                   muted
                   playsInline
                   preload="none"
-                  onCanPlay={warmTheOther}
                   onEnded={() => setActive((a) => (a + 1) % POVS.length)}
                   aria-label={`Film of the round, ${pov.tab.toLowerCase()}`}
                 />
