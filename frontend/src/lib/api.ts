@@ -1054,6 +1054,10 @@ export interface PublicOpening extends OpeningInput {
   id: number;
   organization: string;
   published_at: string | null;
+  /** When the posting archives itself (published + 60 days). */
+  valid_through: string | null;
+  /** "IN" when the location names India; "" when the country isn't stated. */
+  country_code: "IN" | "";
 }
 
 export interface OrgOpening extends PublicOpening {
