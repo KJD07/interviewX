@@ -2,13 +2,14 @@ from django.urls import path
 
 from .views import (
     ApplicationDetailView, ApplicationListView, JobDetailView, JobListView, JobSaveView, PracticeQuestionListView,
-    PracticeValidateView, ProfileLatexView, ProfileResumeView, ProfileView, ResumeCheckView, RolePracticeView,
+    PracticeValidateView, ProfileLatexView, ProfileResumeView, ProfileView, RecruiterEmailView, ResumeCheckView, RolePracticeView,
     SavedJobListView, TailoredResumeFileView, TailorResumeView,
 )
 
 urlpatterns = [
     path("jobs/", JobListView.as_view(), name="careers-jobs"),
     path("jobs/<int:job_id>/", JobDetailView.as_view(), name="careers-job-detail"),
+    path("jobs/<int:job_id>/recruiter-email/", RecruiterEmailView.as_view(), name="careers-recruiter-email"),
     path("jobs/<int:job_id>/save/", JobSaveView.as_view(), name="careers-job-save"),
     path("jobs/<int:job_id>/resume-check/", ResumeCheckView.as_view(), name="careers-resume-check"),
     path("jobs/<int:job_id>/tailor-resume/", TailorResumeView.as_view(), name="careers-tailor-resume"),

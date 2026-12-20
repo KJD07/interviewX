@@ -188,6 +188,7 @@ REST_FRAMEWORK = {
         "careers_practice": "30/min",
         "careers_profile_resume": "10/hour",
         "careers_profile_latex": "20/hour",
+        "careers_recruiter_email": "20/day",
         "careers_tailor": "30/hour",
         "careers_tailor_pdf": "60/hour",
         # Recruiter JD -> candidate search (apps.enterprise TalentSearchView).
