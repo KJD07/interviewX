@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class JobBoard(models.Model):
@@ -19,6 +20,7 @@ class JobBoard(models.Model):
     ats = models.CharField(max_length=20, choices=ATS.choices)
     token = models.CharField(max_length=120)
     company = models.CharField(max_length=200)
+    hiring_email = models.EmailField(blank=True, default="")
     is_active = models.BooleanField(default=True)
     consecutive_failures = models.PositiveSmallIntegerField(default=0)
     last_fetched_at = models.DateTimeField(null=True, blank=True)
@@ -31,6 +33,17 @@ class JobBoard(models.Model):
 
     def __str__(self) -> str:
         return f"{self.company} ({self.ats})"
+
+
+class SuppressedHiringEmail(models.Model):
+    email = models.EmailField()
+
+    class Meta:
+        verbose_name_plural = "suppressed hiring emails"
+        constraints = [models.UniqueConstraint(Lower("email"), name="uniq_suppressed_hiring_email")]
+
+    def __str__(self) -> str:
+        return self.email
 
 
 class Job(models.Model):
@@ -54,6 +67,9 @@ class Job(models.Model):
     location = models.CharField(max_length=200, blank=True)
     url = models.URLField(max_length=600)
     description = models.TextField(blank=True)
+    contact_email = models.EmailField(blank=True, default="")
+    # Existing lazy descriptions need one raw refetch to check for mailto links.
+    contact_scanned = models.BooleanField(default=False)
     tags = models.JSONField(default=list, blank=True)
     # Canonical skills (careers/skillgraph) found in the posting — stored at
     # ingest so match scoring and skill filtering never re-parse descriptions.

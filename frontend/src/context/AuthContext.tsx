@@ -12,6 +12,7 @@ import React, {
 import { ApiError, auth, tokens, AUTH_EXPIRED_EVENT } from "@/lib/api";
 import type { TourEntry, TourKey, User } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
+import { forgetGmailSession } from "@/lib/gmail";
 import { signupToken } from "@/lib/signupToken";
 import {
   addPendingTour,
@@ -80,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // ProtectedRoute redirects to /login instead.
   useEffect(() => {
     const handleAuthExpired = () => {
+      forgetGmailSession();
       localStorage.removeItem("ix_user");
       setUser(null);
     };
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Every snapshot (login, /me, tour write) goes through here, so a tour write
   // that hasn't reached the server yet always wins over the server's copy.
   const persistUser = useCallback((u: User) => {
+    if (userRef.current && userRef.current.id !== u.id) forgetGmailSession();
     const withTours = { ...u, tour_state: mergeTourState(u.tour_state, readPendingTours(u.id)) };
     setUser(withTours);
     localStorage.setItem("ix_user", JSON.stringify(withTours));
@@ -209,6 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [persistUser]);
 
   const logout = useCallback(() => {
+    forgetGmailSession();
     tokens.clear();
     localStorage.removeItem("ix_user");
     setUser(null);

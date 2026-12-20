@@ -76,7 +76,11 @@ const FREE_FAQS: { q: string; a: ReactNode }[] = [
   },
   {
     q: `What does ${ATS_UNLIMITED_LABEL} add?`,
-    a: `No daily limits on the two resume tools. Free accounts can run the ATS resume check on ${ATS_FREE_DAILY_LIMIT} jobs a day and Match this JD on ${TAILOR_FREE_DAILY_LIMIT} jobs a day. ${ATS_UNLIMITED_LABEL} lets you check and tailor your resume for every job you apply to.`,
+    a: `Unlimited ATS checks, unlimited tailored resumes and Gmail drafts for jobs with a published hiring address. Free accounts can run the ATS resume check on ${ATS_FREE_DAILY_LIMIT} jobs a day and Match this JD on ${TAILOR_FREE_DAILY_LIMIT} jobs a day. ${ATS_UNLIMITED_LABEL} lets you check and tailor your resume for every job you apply to.`,
+  },
+  {
+    q: "How do recruiter emails work?",
+    a: "Turn on Has recruiter email in Live jobs to find eligible postings. Connect Gmail to save a draft with your resume attached, then review and send it in Gmail. You can prepare up to 20 drafts per day. If you skip the Gmail connection, you can open a prefilled email and attach the resume yourself.",
   },
   {
     q: "What counts towards the daily limit?",
@@ -247,7 +251,7 @@ function FreePlatformTiers({
             <span className="hm-plan-badge">Applying everywhere</span>
             <div className="hm-plan-head">
               <span className="hm-plan-name">{ATS_UNLIMITED_LABEL}</span>
-              <span className="hm-plan-note">No daily caps</span>
+              <span className="hm-plan-note">Unlimited resume tools</span>
             </div>
             <div className="hm-plan-price">
               <AnimatePresence mode="wait" initial={false}>
@@ -307,6 +311,7 @@ const COMPARE_ROWS: { label: string; free: string; paid: string }[] = [
   { label: "Re-run on a job already used today", free: "yes", paid: "yes" },
   { label: "AI mock interviews", free: `${PLANS.max.monthlyLimit} a month`, paid: `${PLANS.max.monthlyLimit} a month` },
   { label: "Live jobs, ranked for your profile", free: "yes", paid: "yes" },
+  { label: "Draft application emails to published hiring addresses", free: "no", paid: "yes" },
   { label: "Application tracker & apply kit", free: "yes", paid: "yes" },
   { label: "Typed role practice", free: "yes", paid: "yes" },
   { label: "AI insights & topic scoring", free: "yes", paid: "yes" },
@@ -336,8 +341,8 @@ function FreeCompare() {
     <section className="hm-section" aria-labelledby="hm-compare-h">
       <div className="container">
         <div className="hm-head-split" data-reveal="">
-          <h2 id="hm-compare-h">The same portal, without the daily caps</h2>
-          <p className="lead">Everything else is the same on both. {ATS_UNLIMITED_LABEL} only lifts the two resume limits.</p>
+          <h2 id="hm-compare-h">Compare Free and ATS Unlimited</h2>
+          <p className="lead">{ATS_UNLIMITED_LABEL} includes unlimited resume checks and tailoring, plus application email drafts for jobs with a published hiring address.</p>
         </div>
         <div className="hm-table-wrap" data-reveal="">
           <table className="hm-table">
@@ -391,6 +396,7 @@ function LegacyTiers({
     { label: "Full dashboard & history", cells: [yesNo(PLANS.free.hasInsights), ...PAID_PLAN_IDS.map((id) => yesNo(PLANS[id].hasInsights))] },
     { label: "AI insights & topic scoring", cells: [yesNo(PLANS.free.hasInsights), ...PAID_PLAN_IDS.map((id) => yesNo(PLANS[id].hasInsights))] },
     { label: "Priority support", cells: [priority("free"), ...PAID_PLAN_IDS.map(priority)] },
+    { label: "Draft application emails to published hiring addresses", cells: ["no", ...PAID_PLAN_IDS.map(() => "yes")] },
   ];
 
   return (

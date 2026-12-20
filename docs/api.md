@@ -45,6 +45,17 @@ Skills use the same endpoints with `?kind=skill` — they're stored as
 
 Chat accepts `message` and an optional `workspace`. Supply a UUID `turn_id` and an `expected_version` to make delivery retryable across tabs and replicas. The initial version is the transcript length. Successful replies contain `ai_message`, `open_workspace`, `version`, and `finished`. Enterprise candidates receive a submission receipt; employers receive the assessment via their organization invite list.
 
+## Recruiter email in Live jobs
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/api/careers/jobs/?has_email=1` | Filters to jobs with a published address that can be used. |
+| GET | `/api/careers/jobs/<id>/` | Fetches the description if needed and returns updated contact availability. |
+| POST | `/api/careers/jobs/<id>/recruiter-email/` | Returns `{to, to_kind, subject, body}` to an ATS Unlimited or sponsored candidate. Limited to 20 requests per user per day. |
+| GET | `/api/careers/profile/resume/` | Downloads the candidate's saved resume for the browser to attach. |
+
+Job list and detail include `has_recruiter_email` and `recruiter_email_kind`. Kind is `posting`, `company` or null. The recipient address is available from the paid POST. The request has no payload, and success is private and non-cacheable. Errors include `403 paid_only`, `404 no_contact`, `400 no_resume` and `429` when throttled. The endpoint builds draft text using the local ATS matcher. The candidate's browser talks directly to Gmail to save the draft.
+
 ## Subscriptions & payments (`/api/subscriptions/`)
 
 | Method | Path | Notes |

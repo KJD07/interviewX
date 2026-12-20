@@ -183,6 +183,10 @@ def has_unlimited_ats(user) -> bool:
     return user.subscription_plan in PAID_PLANS or bool(user.sponsorship_campaign_id)
 
 
+def can_email_recruiter(user) -> bool:
+    return has_unlimited_ats(user)
+
+
 def ats_daily_limit(user):
     """None = unlimited."""
     return None if has_unlimited_ats(user) else ATS_FREE_DAILY_LIMIT

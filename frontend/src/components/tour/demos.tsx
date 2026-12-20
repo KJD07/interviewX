@@ -865,12 +865,39 @@ function EnterpriseScoringDemo() {
   );
 }
 
+const RECRUITER_PHASES = [1500, 1200, 3000];
+
+function RecruiterEmailDemo() {
+  const { phase, still } = usePhases(RECRUITER_PHASES, 2);
+  return (
+    <Frame path="/jobs">
+      <div className="space-y-2 p-3">
+        <Pill tone="ok">Has recruiter email</Pill>
+        <div className="ui-card px-3 py-2">
+          <div className="font-bold text-sm">Backend Engineer</div>
+          <div className="mb-2 text-xs text-[var(--ink-dim)]">Juniper Studio · Bengaluru</div>
+          <span className="btn btn-secondary btn-sm">Email the recruiter directly</span>
+        </div>
+        {phase === 2 && (
+          <motion.div initial={still ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="ui-card px-3 py-2 text-xs">
+            <div className="font-bold">Draft saved in your Gmail</div>
+            <div>Backend Engineer · Priya Das</div>
+            <div className="text-[var(--ink-dim)]">Attached · Priya-Das-Resume.pdf</div>
+          </motion.div>
+        )}
+      </div>
+      {!still && phase < 2 && <Cursor x={phase ? "24%" : "78%"} y={phase ? "49%" : "25%"} clicking={phase === 1} />}
+    </Frame>
+  );
+}
+
 const DEMOS: Record<DemoKey, () => ReactElement> = {
   voice: VoiceDemo,
   results: ResultsDemo,
   progress: ProgressDemo,
   "ats-check": AtsCheckDemo,
   "ats-improve": AtsImproveDemo,
+  "recruiter-email": RecruiterEmailDemo,
   "ent-report": EnterpriseReportDemo,
   "ent-scoring": EnterpriseScoringDemo,
   "ent-topics": EnterpriseTopicsDemo,

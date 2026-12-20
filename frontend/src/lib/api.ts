@@ -458,7 +458,8 @@ async function request<T>(
   path: string,
   options: RequestInit = {},
   retry = true,
-  authRequired = true
+  authRequired = true,
+  read?: (response: Response) => Promise<T>,
 ): Promise<T> {
   const access = authRequired ? tokens.getAccess() : null;
   const headers: Record<string, string> = {
@@ -482,7 +483,7 @@ async function request<T>(
       refreshQueue = [];
 
       if (!newToken) throw new ApiError(401, "Session expired. Please log in again.");
-      return request<T>(path, options, false);
+      return request<T>(path, options, false, authRequired, read);
     }
 
     // Queue concurrent requests during refresh
@@ -491,7 +492,7 @@ async function request<T>(
         if (!token) {
           reject(new ApiError(401, "Session expired. Please log in again."));
         } else {
-          request<T>(path, options, false).then(resolve).catch(reject);
+          request<T>(path, options, false, authRequired, read).then(resolve).catch(reject);
         }
       });
     });
@@ -515,7 +516,7 @@ async function request<T>(
 
   // 204 No Content
   if (res.status === 204) return undefined as unknown as T;
-  return res.json();
+  return read ? read(res) : res.json();
 }
 
 // ── Auth endpoints ────────────────────────────────────────────────────────────
@@ -1504,11 +1505,26 @@ export interface Job {
   application_status: ApplicationStatus | null;
   match: number | null; // 0-100 vs the candidate profile; null without a profile
   description?: string;
+  has_recruiter_email: boolean;
+  recruiter_email_kind: RecruiterEmail["to_kind"] | null;
   /** Set for an organization's own posting on EvaluLabs: apply at /openings/<id>/apply. */
   opening_id?: number | null;
 }
 
+export interface RecruiterEmail {
+  to: string;
+  to_kind: "posting" | "company";
+  subject: string;
+  body: string;
+}
+
+export interface ResumeAttachment {
+  blob: Blob;
+  filename: string;
+}
+
 export interface JobFilters {
+  has_email?: boolean;
   region?: "india" | ""; // "india": located in India or remote-open to India
   q?: string[]; // roles / skills / companies — a job matches any of them
   location?: string[]; // a job matches any of them
@@ -1732,6 +1748,7 @@ function jobQuery(f: JobFilters): string {
   if (f.exp_min !== undefined) p.set("exp_min", String(f.exp_min));
   if (f.exp_max !== undefined) p.set("exp_max", String(f.exp_max));
   if (f.best_match) p.set("best_match", "1");
+  if (f.has_email) p.set("has_email", "1");
   if (f.posted) p.set("posted", f.posted);
   if (f.sort) p.set("sort", f.sort);
   return p.toString();
@@ -1747,6 +1764,28 @@ export const jobOpenings = {
 export const careers = {
   jobs: (filters: JobFilters = {}) => request<JobListResponse>(`/api/careers/jobs/?${jobQuery(filters)}`),
   job: (jobId: number) => request<Job>(`/api/careers/jobs/${jobId}/`),
+  recruiterEmail: (jobId: number) => request<RecruiterEmail>(
+    "/api/careers/jobs/" + jobId + "/recruiter-email/",
+    { method: "POST", cache: "no-store" },
+  ),
+  resumeAttachment: async (fallback = "resume") => {
+    try {
+      return await request<ResumeAttachment>("/api/careers/profile/resume/", { cache: "no-store" }, true, true, async (res) => {
+        const disposition = res.headers.get("Content-Disposition") || "";
+        const utf8Filename = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+        let filename = /filename="([^"]+)"/.exec(disposition)?.[1] || fallback || "resume";
+        if (utf8Filename) {
+          try { filename = decodeURIComponent(utf8Filename); } catch {}
+        }
+        return { blob: await res.blob(), filename };
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        throw new ApiError(404, "Upload a resume on your profile first.", "resume_missing");
+      }
+      throw error;
+    }
+  },
   saveJob: (jobId: number) => request<{ saved: boolean }>(`/api/careers/jobs/${jobId}/save/`, { method: "POST" }),
   unsaveJob: (jobId: number) => request<{ saved: boolean }>(`/api/careers/jobs/${jobId}/save/`, { method: "DELETE" }),
   savedJobs: () => request<SavedJob[]>("/api/careers/saved/"),

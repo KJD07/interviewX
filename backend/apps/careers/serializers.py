@@ -1,4 +1,8 @@
+from urllib.parse import unquote
+
 from rest_framework import serializers
+
+from .contacts import EMAIL_RE
 
 from .models import CandidateProfile, Job, JobApplication, SavedJob
 from .profile_parser import ENTRY_FIELDS, LIST_LIMITS
@@ -94,6 +98,15 @@ def job_dict(job, with_description=False, saved=False, application=None, match=N
     }
     if with_description:
         d["description"] = job.description
+    kind = getattr(job, "recruiter_email_kind", None)
+    d.update(has_recruiter_email=bool(kind), recruiter_email_kind=kind)
+    for key in ("title", "company", "location", "description"):
+        if key in d:
+            d[key] = EMAIL_RE.sub("[email omitted]", d[key])
+    for key in ("tags", "skills"):
+        d[key] = [EMAIL_RE.sub("[email omitted]", item) for item in d[key]]
+    if EMAIL_RE.search(unquote(d["url"])):
+        d["url"] = ""
     return d
 
 

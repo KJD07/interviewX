@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
+import { GmailProfileCard } from "@/components/GmailDraft";
 import { Skeleton } from "@/components/Skeleton";
 import { PageContainer, PageHeader, EmptyState, Notice, Segmented, StatTile, IconBriefcase, IconDoc } from "@/components/ui";
 import { careers, ApiError } from "@/lib/api";
@@ -393,6 +394,7 @@ function ProfileTab({ profile, onProfile }: { profile: CandidateProfile; onProfi
   return (
     <div className="space-y-4 pb-20">
       <ResumeCard profile={profile} onProfile={onProfile} />
+      <GmailProfileCard />
       <LatexResumeCard profile={profile} onProfile={onProfile} />
 
       <div className={card}>

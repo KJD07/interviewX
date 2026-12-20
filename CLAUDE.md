@@ -38,6 +38,8 @@ python manage.py run_interview_workers        # interview grading, invite delive
 python manage.py generate_question_rubrics    # tags + key points for questions without the worker; --retry-failed, --regenerate
 python manage.py calibrate_grading            # manual only: re-grade the hand-graded set with the real model (~1-3 cents) after a grading prompt/model change
 python manage.py discover_job_boards           # find Indian companies' job boards (careers/data/india_companies.json) → job_boards.json; --dry-run, --only NAME
+python manage.py find_hiring_emails            # write public hiring inbox candidates to careers/data/hiring_emails.json for review
+python manage.py find_hiring_emails --load      # apply the reviewed file to blank JobBoard hiring inboxes
 ```
 Test gotchas: settings default to `DEBUG=False`, which turns on `SECURE_SSL_REDIRECT` — run tests with
 `DJANGO_DEBUG=True` (or `DJANGO_SECURE_SSL_REDIRECT=False`) or API tests get 301s. The DB is Postgres
@@ -74,8 +76,14 @@ There is no automated frontend test suite (see STATE.md "Known issues").
 - Admin gotcha: `sponsor_covers_until` has no default and must be set to a real future date when creating a campaign — the Django admin's "Today"/"Now" shortcut links fill in the current moment, which if left as-is makes the campaign expire immediately.
 
 ### Free platform + ATS graph
-- `settings.PLATFORM_FREE` (default true) makes `effective_plan()` return `max` for every candidate. The only thing sold is "ATS Unlimited", ₹199/month or ₹1,990/year (the `pro` plan, `PaymentOrder.billing`; removes the free 5-jobs/day caps on the ATS check and Match this JD; `plan_label()`, `purchasable_plans()`, `has_unlimited_ats()` in `plans.py`). ATS unlimited is deliberately keyed on the *stored* plan, since the effective plan is always Max.
+- `settings.PLATFORM_FREE` (default true) makes `effective_plan()` return `max` for every candidate. The only thing sold is "ATS Unlimited", ₹199/month or ₹1,990/year (the `pro` plan, `PaymentOrder.billing`; removes the free 5-jobs/day caps on the ATS check and Match this JD and unlocks drafts to published hiring inboxes; `plan_label()`, `purchasable_plans()`, `has_unlimited_ats()` in `plans.py`). ATS unlimited is deliberately keyed on the *stored* plan, since the effective plan is always Max.
 - `apps/careers` (live jobs, ATS resume check, typed practice) runs its multi-step ATS check through `core/graph.py`, a tiny plain-Python graph runner (nodes return partial state, routers decided in code, `on_error` fallbacks, `max_steps`, per-run trace). The ATS graph lives in `apps/careers/graphs.py` (parse → job → keyword score → quota pre-check → optional Jev → rescore → save); `ResumeCheckView` just runs it and maps its state to a Response. Practice scoring is plain keyword scoring (`careers/practice.py`), not a graph; the per-application practice set is assembled from the company bank + skill bank + static `careers/practice_library.py` (no LLM). The optional TypeSafe Jev model (`careers/jev.py`) is used **only** for the ATS check, is off unless `TYPESAFE_API_KEY` is set, and every failure falls back to the deterministic keyword result.
+
+### Recruiter email drafts
+
+- Live jobs collect explicit hiring addresses from raw postings. Hire-inbox discovery checks company-owned pages and robots.txt. Staff manage removal requests under Suppressed hiring emails in Django admin. Jobs from EvaluLabs use the in-product application.
+- `can_email_recruiter()` uses the real ATS Unlimited entitlement, including sponsorships. The endpoint uses `ats.ats_check()` locally. Job list and detail return contact availability and kind. The authenticated draft endpoint returns the recipient and email text.
+- Set `NEXT_PUBLIC_GMAIL_CLIENT_ID` to a separate OAuth web client with the Gmail API enabled and the frontend's authorized JavaScript origins. The browser keeps the token in memory, downloads the saved resume and calls Gmail to create the draft. Candidates can also open a prefilled Gmail composer and attach the resume themselves.
 
 ### The interview loop (core of the product)
 1. Starting a practice interview or enterprise invite snapshots approved questions and returns the server-owned opening prompt. Enterprise invites are one verified candidate per interview.

@@ -14,13 +14,14 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.companies.models import InterviewQuestion
-from apps.subscriptions.plans import effective_plan, tailor_daily_limit
+from apps.subscriptions.plans import can_email_recruiter, effective_plan, tailor_daily_limit
 
 from . import feeds, latex_resume, search
 from .graphs import jobs_used_today, over_quota, quota, run_ats_check
 from .matching import candidate_filter, match_score, signals_for
 from .models import CandidateProfile, Job, JobApplication, JobFeedState, JobSnapshot, SavedJob, TailoredResume
 from .practice import score_answer
+from .recruiter_email import build_email, resolve_contact, with_contact_kind
 from .role_practice import build_practice_set, library_question, question_dict
 from .profile_parser import parse_resume
 from .resume_parser import MAX_BYTES, ResumeParseError, extract_text
@@ -116,6 +117,8 @@ def _filtered_jobs(params):
     posted = params.get("posted", "")
     if posted in POSTED_WITHIN:
         qs = qs.filter(posted_at__gte=timezone.now() - timedelta(days=int(posted)))
+    if params.get("has_email") == "1":
+        qs = with_contact_kind(qs).filter(recruiter_email_kind__isnull=False)
     return qs
 
 
@@ -176,7 +179,7 @@ class JobListView(APIView):
         qs, relaxed = _apply_search(qs, terms)
 
         if best_match or sort == "match":
-            pool = search.annotate_relevance(qs, terms).order_by("-relevance", "-posted_at")[:MATCH_POOL]
+            pool = search.annotate_relevance(with_contact_kind(qs), terms).order_by("-relevance", "-posted_at")[:MATCH_POOL]
             scored = [(match_score(j, sig), j) for j in pool]
             if best_match:
                 scored = [row for row in scored if row[0] >= MIN_MATCH]
@@ -199,7 +202,7 @@ class JobListView(APIView):
             total = len(scored)
             page_rows = scored[start:end]
         else:
-            listing = _stack_same_role(qs) if stacked else qs
+            listing = with_contact_kind(_stack_same_role(qs) if stacked else qs)
             if terms:
                 listing = search.annotate_relevance(listing, terms).order_by("-relevance", "-posted_at")
             # Counting the ranked listing repeats the window sort and join for
@@ -233,14 +236,40 @@ class JobDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, job_id):
-        job = Job.objects.filter(pk=job_id).first()
+        job = Job.objects.select_related("board").filter(pk=job_id).first()
         if not job:
             return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
         feeds.ensure_description(job)
+        _, job.recruiter_email_kind = resolve_contact(job)
         saved, applied = _tracking(request.user, [job.id])
         sig = signals_for(_profile(request.user))
         return Response(job_dict(job, with_description=True, saved=job.id in saved,
                                  application=applied.get(job.id), match=match_score(job, sig)))
+
+
+class RecruiterEmailView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "careers_recruiter_email"
+
+    def post(self, request, job_id):
+        headers = {"Cache-Control": "private, no-store"}
+        if not can_email_recruiter(request.user):
+            return Response({"code": "paid_only", "detail": "Emailing recruiters requires a paid plan."},
+                            status=403, headers=headers)
+        job = Job.objects.select_related("board").filter(pk=job_id).first()
+        if job:
+            feeds.ensure_description(job)
+        address, kind = resolve_contact(job) if job else ("", None)
+        if not address:
+            return Response({"code": "no_contact", "detail": "This job has no published hiring address."},
+                            status=404, headers=headers)
+        profile = _profile(request.user)
+        if not profile or not profile.resume_file:
+            return Response({"code": "no_resume", "detail": "Upload a resume on your profile first."},
+                            status=400, headers=headers)
+        subject, body = build_email(job, profile, kind)
+        return Response({"to": address, "to_kind": kind, "subject": subject, "body": body}, headers=headers)
 
 
 class JobSaveView(APIView):
