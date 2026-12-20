@@ -1,0 +1,77 @@
+[
+  {
+    "company": "BrowserStack",
+    "address": "careers@browserstack.com",
+    "page": "https://www.browserstack.com/careers"
+  },
+  {
+    "company": "Ditto Insurance",
+    "address": "careers@joinditto.in",
+    "page": "https://joinditto.in/"
+  },
+  {
+    "company": "Euler Motors",
+    "address": "hr@eulermotors.com",
+    "page": "https://www.eulermotors.com/en/contact-us/"
+  },
+  {
+    "company": "FreshToHome",
+    "address": "careers@freshtohome.com",
+    "page": "https://www.freshtohome.com/contact"
+  },
+  {
+    "company": "Games24x7",
+    "address": "careers@games24x7.com",
+    "page": "https://www.games24x7.com/contact"
+  },
+  {
+    "company": "Hevo Data",
+    "address": "careers@hevodata.com",
+    "page": "https://hevodata.com/careers/"
+  },
+  {
+    "company": "Housing.com",
+    "address": "ta@housing.com",
+    "page": "https://careers.housing.com/join-us/"
+  },
+  {
+    "company": "Kissflow",
+    "address": "hr@kissflow.com",
+    "page": "https://careers.kissflow.com/"
+  },
+  {
+    "company": "Locus",
+    "address": "careers@locus.sh",
+    "page": "https://locus.sh/careers/"
+  },
+  {
+    "company": "Plane",
+    "address": "careers@plane.so",
+    "page": "https://plane.so/careers"
+  },
+  {
+    "company": "Sleepy Owl",
+    "address": "jobs@sleepyowl.co",
+    "page": "https://sleepyowl.co/pages/contact"
+  },
+  {
+    "company": "Tricog",
+    "address": "careers@tricog.com",
+    "page": "https://tricog.com/careers/"
+  },
+  {
+    "company": "Ultraviolette",
+    "address": "careers@ultraviolette.com",
+    "page": "https://www.ultraviolette.com/contact"
+  },
+  {
+    "company": "WebEngage",
+    "address": "jobs@webengage.com",
+    "page": "https://webengage.com/contact-us/"
+  },
+  {
+    "company": "Zensar",
+    "address": "careers@zensar.com",
+    "page": "https://www.zensar.com/contact-us"
+  }
+]

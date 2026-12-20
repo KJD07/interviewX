@@ -34,7 +34,8 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from . import skillgraph
-from .models import Job, JobBoard, JobFeedState
+from .contacts import extract_contact_email
+from .models import Job, JobBoard, JobFeedState, SuppressedHiringEmail
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +203,10 @@ def job_skills(title: str, tags, description: str) -> list[str]:
     return sorted(skillgraph.extract_skills(f"{title}\n{' '.join(tags or [])}\n{description[:MAX_DESCRIPTION]}"))
 
 
-def _row(**kw) -> dict:
+def _row(*, raw_description="", **kw) -> dict:
+    kw["contact_email"] = extract_contact_email(raw_description) if kw["source"] != "evalulabs" else ""
+    if raw_description:
+        kw["description"] = _clean_description(raw_description)
     kw["title"] = (kw["title"] or "").strip()[:300]
     if "url" in kw and not str(kw["url"] or "").lower().startswith(("http://", "https://")):
         kw["url"] = ""  # bulk_create skips URLField validation; never store e.g. javascript: links
@@ -226,7 +230,7 @@ def fetch_remotive() -> list[dict]:
     return [
         _row(source="remotive", external_id=str(j["id"]), title=j["title"], company=j.get("company_name"),
              location=j.get("candidate_required_location"), url=j["url"],
-             description=_clean_description(j.get("description", "")), tags=list(j.get("tags") or []),
+             raw_description=j.get("description") or "", tags=list(j.get("tags") or []),
              work_mode=Job.WorkMode.REMOTE, posted_at=_parse_dt(j.get("publication_date")))
         for j in data.get("jobs", [])
     ]
@@ -236,7 +240,7 @@ def fetch_arbeitnow() -> list[dict]:
     data = httpx.get(ARBEITNOW_URL, timeout=TIMEOUT).raise_for_status().json()
     return [
         _row(source="arbeitnow", external_id=j["slug"], title=j["title"], company=j.get("company_name"),
-             location=j.get("location"), url=j["url"], description=_clean_description(j.get("description", "")),
+             location=j.get("location"), url=j["url"], raw_description=j.get("description") or "",
              tags=list(j.get("tags") or []),
              work_mode=Job.WorkMode.REMOTE if j.get("remote") else infer_work_mode("", j.get("location", "")),
              posted_at=_parse_dt(j.get("created_at")))
@@ -275,8 +279,11 @@ def _fetch_lever(board: JobBoard, client: httpx.Client) -> list[dict]:
         rows.append(_row(
             source="lever", external_id=f"{board.token}:{j['id']}", title=j.get("text"), company=board.company,
             location=cats.get("location"), url=j.get("hostedUrl"),
-            description=_clean_description(
-                f"{_html_lines(j.get('descriptionPlain', ''))}\n{lists}\n{_html_lines(j.get('additionalPlain', ''))}"),
+            raw_description="<div>" + "</div><div>".join((
+                j.get("description") or _html_lines(j.get("descriptionPlain", "")),
+                lists,
+                j.get("additional") or _html_lines(j.get("additionalPlain", "")),
+            )) + "</div>",
             tags=[cats.get("team"), cats.get("commitment")],
             work_mode=infer_work_mode(j.get("workplaceType", ""), cats.get("location", ""), j.get("text", "")),
             posted_at=_parse_dt(j.get("createdAt")),
@@ -288,8 +295,7 @@ def _fetch_ashby(board: JobBoard, client: httpx.Client) -> list[dict]:
     data = client.get(ASHBY_JOBS.format(token=board.token)).raise_for_status().json()
     return [
         _row(source="ashby", external_id=f"{board.token}:{j['id']}", title=j.get("title"), company=board.company,
-             location=j.get("location"), url=j.get("jobUrl"), description=_clean_description(
-                 j.get("descriptionHtml") or _html_lines(j.get("descriptionPlain", ""))),
+             location=j.get("location"), url=j.get("jobUrl"), raw_description=j.get("descriptionHtml") or _html_lines(j.get("descriptionPlain", "")),
              tags=[j.get("department"), j.get("team"), j.get("employmentType")],
              work_mode=Job.WorkMode.REMOTE if j.get("isRemote") and not j.get("workplaceType")
              else infer_work_mode(j.get("workplaceType", ""), j.get("location", ""), j.get("title", "")),
@@ -347,7 +353,7 @@ def _fetch_keka(board: JobBoard, client: httpx.Client) -> list[dict]:
         rows.append(_row(
             source="keka", external_id=f"{board.token}:{j['id']}", title=j.get("title"), company=board.company,
             location=location, url=KEKA_JOB_URL.format(token=board.token, id=j["id"]),
-            description=_clean_description(j.get("description") or ""),
+            raw_description=j.get("description") or "",
             tags=[j.get("departmentName"), j.get("experience")], posted_at=_parse_dt(j.get("publishedOn")),
         ))
     return rows
@@ -366,7 +372,7 @@ def _fetch_freshteam(board: JobBoard, client: httpx.Client) -> list[dict]:
         location = _india_location([branch.get("city")], branch.get("country_code") or "")
         rows.append(_row(
             source="freshteam", external_id=f"{board.token}:{j['id']}", title=j.get("title"), company=board.company,
-            location=location, url=j["url"], description=_clean_description(j.get("description") or ""),
+            location=location, url=j["url"], raw_description=j.get("description") or "",
             tags=[roles.get(j.get("job_role_id"))],
             work_mode=Job.WorkMode.REMOTE if j.get("remote") else infer_work_mode("", location, j.get("title", "")),
             posted_at=_parse_dt(j.get("created_at")),
@@ -477,6 +483,10 @@ UPDATE_FIELDS = ["title", "company", "location", "url", "tags", "work_mode", "in
                  "board"]
 
 
+def suppressed_addresses() -> set[str]:
+    return {address.lower() for address in SuppressedHiringEmail.objects.values_list("email", flat=True)}
+
+
 def _max_age_cutoff():
     return timezone.now() - timedelta(days=settings.JOB_MAX_AGE_DAYS)
 
@@ -494,7 +504,10 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     ids = [r["external_id"] for r in rows]
     # Lazy-description rows carry none in the list payload, so don't wipe the
     # description and what was derived from it once filled in.
-    fields = UPDATE_FIELDS + ([] if source in LAZY_DESCRIPTION_SOURCES else ["description", "skills", "level", "exp_min", "exp_max"])
+    fields = UPDATE_FIELDS + ([] if source in LAZY_DESCRIPTION_SOURCES else [
+        "description", "skills", "level", "exp_min", "exp_max", "contact_email",
+    ])
+    blocked = suppressed_addresses() if any(row.get("contact_email") for row in rows) else set()
     compared = [f for f in fields if f not in ("fetched_at", "board", "skills")]
     known = {eid: (board_id, skills, dict(zip(compared, vals))) for eid, board_id, skills, *vals in
              Job.objects.filter(source=source, external_id__in=ids).order_by()
@@ -503,6 +516,8 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     now = timezone.now()
     objs = []
     for r in rows:
+        if source == "evalulabs" or r.get("contact_email", "") in blocked:
+            r["contact_email"] = ""
         old_board, skills, old = known.get(r["external_id"], (None, None, None))
         # Workday supplies a calendar day. Keep the original time when a later
         # sweep resolves its relative label to the same date.
@@ -510,9 +525,10 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
             r["posted_at"] = old["posted_at"]
         if old is not None and source in LAZY_DESCRIPTION_SOURCES and not r["work_mode"]:
             r["work_mode"] = old["work_mode"]  # learned from the description, which the list lacks
-        if old is not None and old_board == board_id and all(old[f] == r[f] for f in compared):
+        if old is not None and old_board == board_id and all(old[f] == r.get(f, "") for f in compared):
             continue
-        if old is None or old["title"] != r["title"]:  # skill extraction is the costly step
+        if old is None or old["title"] != r["title"] or old.get("description", "") != r["description"]:
+            # Skill extraction is the costly step.
             skills = job_skills(r["title"], r["tags"], r["description"])
         objs.append(Job(board=board, skills=skills, fetched_at=now, **r))
     if objs:
@@ -712,19 +728,23 @@ def _fetch_description_html(job: Job, client=httpx) -> str:
     return "".join(f"<h3>{s.get('title') or ''}</h3>{s.get('text') or ''}" for s in sections if s.get("text"))
 
 
-DESCRIPTION_FIELDS = ["description", "skills", "level", "exp_min", "exp_max", "work_mode"]
+DESCRIPTION_FIELDS = ["description", "skills", "level", "exp_min", "exp_max", "work_mode", "contact_email", "contact_scanned"]
 
 
-def _populate_description(job: Job, client) -> bool:
+def _populate_description(job: Job, client, blocked: set[str]) -> bool:
     """Network and parsing only. The sweep thread owns all database writes."""
     try:
         content = _fetch_description_html(job, client)
     except Exception as exc:
         logger.info("%s description fetch failed for %s: %s", job.source, job.pk, exc)
         return False
-    job.description = _clean_description(content)[:MAX_DESCRIPTION]
-    if not job.description:
+    address = extract_contact_email(content)
+    description = _clean_description(content)[:MAX_DESCRIPTION]
+    if not description and not address:
         return False
+    job.description = description or job.description
+    job.contact_email = address if address not in blocked else ""
+    job.contact_scanned = True
     job.skills = job_skills(job.title, job.tags, job.description)
     job.level = infer_level(job.title, job.description) or job.level
     job.exp_min, job.exp_max = infer_years(job.title, job.description, job.level)
@@ -735,9 +755,11 @@ def _populate_description(job: Job, client) -> bool:
 
 def ensure_description(job: Job) -> Job:
     """Also fill a missing description immediately when a candidate opens a job."""
-    if not job.description and job.source in LAZY_DESCRIPTION_SOURCES and job.board_id:
-        if _populate_description(job, httpx):
-            job.save(update_fields=DESCRIPTION_FIELDS)
+    if not job.contact_scanned and job.source in LAZY_DESCRIPTION_SOURCES and job.board_id:
+        if _populate_description(job, httpx, suppressed_addresses()):
+            Job.objects.filter(pk=job.pk, contact_scanned=False).update(
+                **{field: getattr(job, field) for field in DESCRIPTION_FIELDS}
+            )
     return job
 
 
@@ -749,7 +771,7 @@ def backfill_descriptions(limit: int | None = None) -> int:
     limit = settings.JOB_DESCRIPTION_BACKFILL if limit is None else limit
     if limit <= 0:
         return 0
-    missing = Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__isnull=False)
+    missing = Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, contact_scanned=False, board__isnull=False)
     ids = list(missing.order_by("-in_india", "-posted_at", "pk").values_list("pk", flat=True)[:limit])
     if not ids:
         return 0
@@ -759,10 +781,11 @@ def backfill_descriptions(limit: int | None = None) -> int:
     batch_size = 50
     workers = max(1, settings.JOB_FETCH_CONCURRENCY)
     updated = 0
+    blocked = suppressed_addresses()
     with httpx.Client(timeout=TIMEOUT) as client, ThreadPoolExecutor(max_workers=workers) as pool:
         for start in range(0, len(ids), batch_size):
             jobs = list(missing.filter(pk__in=ids[start:start + batch_size]).order_by())
-            results = pool.map(lambda job: _populate_description(job, client), jobs)
+            results = pool.map(lambda job: _populate_description(job, client, blocked), jobs)
             ready = [job for job, filled in zip(jobs, results) if filled]
             # A candidate may have already opened the job while we fetched it.
             if ready:
