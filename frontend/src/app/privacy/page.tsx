@@ -53,6 +53,28 @@ export default function PrivacyPage() {
         <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-4 hover:opacity-70">{SUPPORT_EMAIL}</a>.
       </p>
 
+      <p>
+        <strong>Gmail drafts.</strong> If you connect Gmail, EvaluLabs uses the permission to identify your Gmail
+        account and save an application draft with your resume attached. You review and send the draft from Gmail.
+        Your Gmail address, access token and Gmail response data stay in the browser and are excluded from our
+        servers, logs and analytics. The token is held in browser memory. You can disconnect from your profile or
+        remove EvaluLabs access from your Google Account.
+      </p>
+      <p>
+        EvaluLabs&apos; use of information received from Google APIs adheres to the Google Workspace user data and
+        developer policy, including the Limited Use requirements.{" "}
+        <a href="https://developers.google.com/workspace/workspace-api-user-data-developer-policy"
+          className="underline underline-offset-4 hover:opacity-70">
+          Google Workspace user data and developer policy
+        </a>
+      </p>
+      <p>
+        <strong>Published hiring addresses.</strong> We collect addresses from public job postings and company
+        careers, home and contact pages. To remove an address from the recruiter email feature, send the address
+        and, if available, the source page to{" "}
+        <a href={"mailto:" + SUPPORT_EMAIL} className="underline underline-offset-4 hover:opacity-70">{SUPPORT_EMAIL}</a>.
+      </p>
+
       <h2>4. Data retention</h2>
       <p>
         We retain account and interview data while your account is active. You may request account

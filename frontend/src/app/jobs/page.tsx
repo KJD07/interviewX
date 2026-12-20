@@ -5,6 +5,8 @@ import AppShell from "@/components/AppShell";
 import CompanyLogo from "@/components/CompanyLogo";
 import JobDescription from "@/components/JobDescription";
 import ApplyKit from "@/components/ApplyKit";
+import { GmailScript, RecruiterEmailButton } from "@/components/GmailDraft";
+import { useAuth } from "@/context/AuthContext";
 import PaginationControls from "@/components/PaginationControls";
 import { Skeleton } from "@/components/Skeleton";
 import { PageContainer, PageHeader, Card, EmptyState, Notice, ScoreBar, IconBriefcase, IconSearch } from "@/components/ui";
@@ -490,13 +492,27 @@ function TailorPanel({ job, profile, onQuota }: { job: Job; profile: CandidatePr
   );
 }
 
-function JobDetails({ job, profile, onQuota }: { job: Job; profile: CandidateProfile | null; onQuota: QuotaHandler }) {
+function JobDetails({
+  job, profile, onQuota, onContact,
+}: {
+  job: Job;
+  profile: CandidateProfile | null;
+  onQuota: QuotaHandler;
+  onContact: (kind: Job["recruiter_email_kind"]) => void;
+}) {
   const [description, setDescription] = useState<string | null>(job.description ?? null);
 
   useEffect(() => {
     if (description !== null) return;
-    careers.job(job.id).then((j) => setDescription(j.description ?? "")).catch(() => setDescription(""));
-  }, [job.id, description]);
+    let active = true;
+    careers.job(job.id).then((j) => {
+      if (active) {
+        onContact(j.recruiter_email_kind);
+        setDescription(j.description ?? "");
+      }
+    }).catch(() => { if (active) setDescription(""); });
+    return () => { active = false; };
+  }, [job.id, description, onContact]);
 
   return (
     <div className="mt-5 pt-5 border-t grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-5 lg:items-start" style={{ borderColor: "var(--border)" }}>
@@ -545,6 +561,9 @@ function JobCard({
 }) {
   const [copied, setCopied] = useState(false);
   const [kitOpen, setKitOpen] = useState(false);
+  const [detailKind, setDetailKind] = useState<Job["recruiter_email_kind"]>();
+  const contactKind = detailKind === undefined ? job.recruiter_email_kind : detailKind;
+  const { user } = useAuth();
   const closeKit = useCallback(() => setKitOpen(false), []);
 
   const toggleSave = async () => {
@@ -639,8 +658,13 @@ function JobCard({
           )}
         </div>
       </div>
+      {contactKind && (
+        <div className="mt-3">
+          <RecruiterEmailButton job={job} kind={contactKind} profile={profile} canEmail={!!user?.ats_unlimited} />
+        </div>
+      )}
       {kitOpen && <ApplyKit job={job} profile={profile} onOpenForm={apply} onClose={closeKit} />}
-      {open && <JobDetails job={job} profile={profile} onQuota={onQuota} />}
+      {open && <JobDetails job={job} profile={profile} onQuota={onQuota} onContact={setDetailKind} />}
       {onSeeAll && job.stack_more > 0 && (
         <button
           onClick={() => onSeeAll(job)}
@@ -742,7 +766,7 @@ export default function JobsPage() {
   const expMax = filters.exp_max ?? EXP_TOP;
   const anyFilter = !!(
     filters.q?.length || filters.location?.length || filters.company || filters.exact_title || filters.work_mode?.length ||
-    expMin > 0 || expMax < EXP_TOP || filters.posted
+    expMin > 0 || expMax < EXP_TOP || filters.posted || filters.has_email
   );
   const clearFilters = () => setFilters({ page: 1, sort: filters.sort, region: filters.region, best_match: filters.best_match });
   const setExperience = useCallback(
@@ -753,6 +777,7 @@ export default function JobsPage() {
 
   return (
     <ProtectedRoute>
+      <GmailScript />
       <AppShell>
         <div className="min-h-screen">
           <PageContainer>
@@ -865,6 +890,9 @@ export default function JobsPage() {
                   </label>
                   <Toggle on={!!filters.best_match && meta.hasProfile} onClick={() => meta.hasProfile && set({ best_match: !filters.best_match, sort: filters.best_match ? "recent" : "match" })}>
                     Best match{meta.hasProfile ? "" : " (needs profile)"}
+                  </Toggle>
+                  <Toggle on={!!filters.has_email} onClick={() => set({ has_email: !filters.has_email })}>
+                    Has recruiter email
                   </Toggle>
                   <label className="flex min-w-0 max-w-full items-center gap-2">
                     <span className="font-label">Sort</span>

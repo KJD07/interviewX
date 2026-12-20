@@ -12,6 +12,8 @@ export interface PlanInfo {
   features: string[];
 }
 
+export const RECRUITER_EMAIL_FEATURE = "Gmail drafts for jobs with a published hiring address";
+
 export const PLANS: Record<PlanId, PlanInfo> = {
   free: {
     id: "free",
@@ -32,6 +34,7 @@ export const PLANS: Record<PlanId, PlanInfo> = {
       "All companies, roles & rounds",
       "Full dashboard & interview history",
       "AI insights: topic-by-topic scoring",
+      RECRUITER_EMAIL_FEATURE,
     ],
   },
   premium: {
@@ -45,6 +48,7 @@ export const PLANS: Record<PlanId, PlanInfo> = {
       "All companies, roles & rounds",
       "Full dashboard & interview history",
       "AI insights: topic-by-topic scoring",
+      RECRUITER_EMAIL_FEATURE,
       "Priority support",
     ],
   },
@@ -59,6 +63,7 @@ export const PLANS: Record<PlanId, PlanInfo> = {
       "All companies, roles & rounds",
       "Full dashboard & interview history",
       "AI insights: topic-by-topic scoring",
+      RECRUITER_EMAIL_FEATURE,
       "Priority support",
     ],
   },
@@ -101,6 +106,7 @@ export const ATS_UNLIMITED_FEATURES = [
   "Unlimited ATS resume checks on every live job",
   "Unlimited Match this JD tailored resumes",
   "Re-check as often as you edit your resume",
+  RECRUITER_EMAIL_FEATURE,
 ];
 
 export function planLabel(plan: PlanId, platformFree: boolean): string {

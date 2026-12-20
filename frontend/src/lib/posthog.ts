@@ -34,6 +34,12 @@ function scheduleInit() {
       posthog.init(key, {
         api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
         autocapture: false,
+        session_recording: {
+          maskCapturedNetworkRequestFn: (request) => (
+            /(?:gmail\.googleapis\.com|accounts\.google\.com|mail\.google\.com|\/recruiter-email\/|\/profile\/resume\/)/.test(request.name)
+              ? null : request
+          ),
+        },
         capture_pageview: false,
         capture_pageleave: false,
         persistence: "localStorage+cookie",
