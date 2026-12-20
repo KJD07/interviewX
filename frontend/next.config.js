@@ -3,7 +3,13 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
+    // Non-versioned public assets reused across visits and interviews.
+    const assetHeaders = [{ key: "Cache-Control", value: "public, max-age=86400" }];
     return [
+      { source: "/models/:path*", headers: assetHeaders },
+      { source: "/videos/:path*", headers: assetHeaders },
+      { source: "/enterprise/:file.mp4", headers: assetHeaders },
+      { source: "/enterprise/:file.jpg", headers: assetHeaders },
       {
         source: "/:path*",
         headers: [

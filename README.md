@@ -35,3 +35,5 @@ chat, following `STEP_BY_STEP_GUIDE.md`. Ongoing work is now also tracked
 as GitHub issues on this repo. See `STATE.md` for what's actually built.
 
 [Enterprise interview deployment and load testing](docs/enterprise-interviews.md)
+
+[Railway cost checks and worker configuration](docs/railway-costs.md)

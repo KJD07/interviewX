@@ -3,6 +3,7 @@ import time
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.checks import Tags
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
+    requires_system_checks = [Tags.models]
     help = (
         "Long-running live-jobs sweeper (the job_sweeper compose service): runs a sweep "
         "whenever the last one is JOB_REFRESH_HOURS old, outside the web process."
