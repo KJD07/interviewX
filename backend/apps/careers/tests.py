@@ -1,6 +1,8 @@
+import json
 from datetime import date, timedelta
 from unittest import mock, skipUnless
 
+import httpx
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -292,6 +294,186 @@ def _resp(payload):
     return r
 
 
+def _http(status, payload=None, **headers):
+    headers = {k.replace("_", "-"): v for k, v in headers.items()}
+    return httpx.Response(status, json=payload or {}, headers=headers, request=httpx.Request("GET", "https://x.test"))
+
+
+@override_settings(JOB_MAX_AGE_DAYS=15)
+class WorkdayLimitTests(TestCase):
+    """Pacing, rate limits and bot checks on Workday's shared data centres."""
+
+    CHALLENGE = {"cf_mitigated": "challenge"}
+
+    def setUp(self):
+        patcher = mock.patch.object(feeds.time, "sleep")
+        self.sleep = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client_ = mock.Mock()
+
+    def _boards(self, *tokens):
+        return [JobBoard.objects.create(ats="workday", token=t, company=t) for t in tokens]
+
+    def _sweep(self, boards):
+        with mock.patch.object(feeds.httpx, "Client") as cls:
+            cls.return_value.__enter__.return_value = self.client_
+            return feeds.refresh_boards(boards)
+
+    def _page(self, *posted, total=None):
+        return _http(200, {"total": total or len(posted), "jobPostings": [
+            {"title": "Engineer", "externalPath": "/job/Pune/" + p.replace(" ", "-"), "locationsText": "Pune", "postedOn": p}
+            for i, p in enumerate(posted)]})
+
+    def test_waits_and_retries_when_rate_limited(self):
+        [board] = self._boards("a/wd5/X")
+        self.client_.post.side_effect = [_http(429, retry_after="40"), self._page("Posted Today")]
+        self.assertEqual(self._sweep([board]), (1, 0))
+        self.assertIn(mock.call(40), self.sleep.call_args_list)
+        self.assertEqual(Job.objects.filter(board=board).count(), 1)
+
+    def test_long_retry_after_is_not_waited_out(self):
+        [board] = self._boards("a/wd5/X")
+        self.client_.post.side_effect = lambda *a, **k: _http(429, retry_after="3600")
+        self.assertEqual(self._sweep([board]), (0, 1))
+        self.assertEqual(self.client_.post.call_count, 1)
+        board.refresh_from_db()
+        self.assertEqual(board.consecutive_failures, 0)
+
+    def test_bot_check_is_not_retried_and_leaves_other_companies_alone(self):
+        boards = self._boards("a/wd1/X", "b/wd1/X", "c/wd1/X")
+        self.client_.post.side_effect = lambda url, **k: (
+            self._page("Posted Today") if "//c." in url else _http(429, **self.CHALLENGE))
+        self.assertEqual(self._sweep(boards), (1, 2))
+        self.assertEqual(self.client_.post.call_count, 3)
+        a = JobBoard.objects.get(pk=boards[0].pk)
+        self.assertIn("bot check", a.last_error)
+        self.assertEqual(a.consecutive_failures, 1)
+
+    def test_repeated_rate_limits_skip_only_that_data_centre(self):
+        boards = self._boards("a/wd1/X", "b/wd1/X", "c/wd1/X", "d/wd12/X")
+        self.client_.post.side_effect = lambda url, **k: (
+            _http(429, retry_after="3600") if ".wd1." in url else self._page("Posted Today"))
+        self.assertEqual(self._sweep(boards), (1, 3))
+        self.assertEqual(self.client_.post.call_count, 3)  # a, b, then d; c is skipped
+        c, d = (JobBoard.objects.get(pk=b.pk) for b in boards[2:])
+        self.assertEqual((c.consecutive_failures, c.last_fetched_at), (0, None))
+        self.assertEqual(d.last_job_count, 1)
+        self.client_.post.reset_mock()
+        self._sweep(list(JobBoard.objects.all()))
+        self.assertIn("//c.wd1.", self.client_.post.call_args_list[0].args[0])  # the skipped one goes first
+
+    def test_stops_paging_once_a_page_is_too_old(self):
+        [board] = self._boards("a/wd5/X")
+        self.client_.post.side_effect = [
+            self._page("Posted Today", "Posted 14 Days Ago", total=90),
+            self._page("Posted 16 Days Ago", "Posted 30+ Days Ago")]
+        # An unfiltered first page doubles as page one when the tenant has no India facet.
+        self.assertEqual(self._sweep([board]), (1, 0))
+        self.assertEqual(self.client_.post.call_count, 2)
+        self.assertEqual(Job.objects.filter(board=board).count(), 2)
+
+    def test_descriptions_stop_at_a_bot_check_and_skip_switched_off_boards(self):
+        on, off = self._boards("a/wd1/X", "b/wd12/X")
+        JobBoard.objects.filter(pk=off.pk).update(is_active=False)
+        for i in range(3):
+            for board, wd in ((on, "wd1"), (off, "wd12")):
+                make_job(source="workday", external_id=f"{wd}:{i}", board=board, description="",
+                         url=f"https://t.{wd}.myworkdayjobs.com/X/job/{i}")
+        self.client_.get.side_effect = lambda *a, **k: _http(429, **self.CHALLENGE)
+        with mock.patch.object(feeds.httpx, "Client") as cls:
+            cls.return_value.__enter__.return_value = self.client_
+            self.assertEqual(feeds.backfill_descriptions(limit=10), 0)
+            self.assertEqual(self.client_.get.call_count, 1)
+            make_job(source="workday", external_id="other", board=on, description="",
+                     url="https://u.wd1.myworkdayjobs.com/X/job/1")  # another company, same data centre
+            feeds.backfill_descriptions(limit=10)
+            self.assertEqual(self.client_.get.call_count, 3)
+
+
+@override_settings(JOB_MAX_AGE_DAYS=15)
+class BigEmployerSourceTests(TestCase):
+    """Oracle Recruiting, Eightfold, Rippling and amazon.jobs."""
+
+    def setUp(self):
+        patcher = mock.patch.object(feeds.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client_ = mock.Mock()
+        self.now = timezone.now()
+
+    def _fetch(self, ats, token, get):
+        self.client_.get.side_effect = get
+        return feeds.fetch_board(JobBoard(ats=ats, token=token, company="Acme"), self.client_)
+
+    def _urls(self):
+        return [c.args[0] for c in self.client_.get.call_args_list]
+
+    def _description(self, row, payload):
+        client = mock.Mock()
+        client.get.side_effect = lambda url, **k: _http(200, payload)
+        text = feeds._fetch_description_html(Job(**row), client)
+        return text, client.get.call_args.args[0]
+
+    def test_oracle(self):
+        jobs = [{"Id": "7", "Title": "Software Engineer", "PostedDate": self.now.date().isoformat(),
+                 "PrimaryLocation": "HYDERABAD, TELANGANA, India", "PrimaryLocationCountry": "IN"},
+                {"Id": "8", "Title": "Account Manager", "PostedDate": self.now.date().isoformat(),
+                 "PrimaryLocation": "Indiana, United States", "PrimaryLocationCountry": "US"}]
+        [row] = self._fetch("oracle", "x.fa.us2.oraclecloud.com/CX_1",
+                            lambda url, **k: _http(200, {"items": [{"requisitionList": jobs}]}))
+        self.assertEqual((row["external_id"], row["in_india"]), ("x:CX_1:7", True))
+        self.assertEqual(row["url"], "https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7")
+        text, url = self._description(row, {"items": [{"ExternalDescriptionStr": "<p>Java</p>",
+                                                       "ExternalQualificationsStr": None}]})
+        self.assertEqual(text, "<p>Java</p>")
+        self.assertIn('ById;Id="7",siteNumber=CX_1', url)
+
+    def test_eightfold_falls_back_to_the_newer_endpoint_and_stops_when_old(self):
+        def job(i, days):
+            return {"id": i, "name": f"Engineer {i}", "locations": ["Pune, India", "Austin, TX"],
+                    "workLocationOption": "hybrid", "postedTs": int((self.now - timedelta(days=days)).timestamp())}
+        pages = {"0": [job(1, 0), job(2, 14)], "2": [job(3, 20), job(4, 30)]}
+
+        def get(url, **k):
+            if "/api/apply/" in url:
+                return _http(403)
+            return _http(200, {"data": {"count": 50, "positions": pages[url.split("start=")[1].split("&")[0]]}})
+        rows = self._fetch("eightfold", "jobs.acme.com/acme.com", get)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(sum("/api/pcsx/" in u for u in self._urls()), 2)  # page 2 was entirely too old
+        self.assertEqual((rows[0]["location"], rows[0]["work_mode"]), ("Pune, India", "hybrid"))
+        self.assertEqual(rows[0]["url"], "https://jobs.acme.com/careers/job/1?domain=acme.com")
+        text, url = self._description(rows[0], {"job_description": "Go"})
+        self.assertEqual((text, url), ("Go", "https://jobs.acme.com/api/apply/v2/jobs/1?domain=acme.com"))
+
+    def test_rippling_merges_locations_and_only_opens_india_roles(self):
+        listing = [{"uuid": "a", "workLocation": {"label": "Bangalore, India"}},
+                   {"uuid": "a", "workLocation": {"label": "Pune, India"}},
+                   {"uuid": "b", "workLocation": {"label": "New York, NY"}}]
+        detail = {"name": "Backend Engineer", "url": "https://ats.rippling.com/acme/jobs/a", "createdOn": self.now.isoformat(),
+                  "description": {"company": "<p>About us</p>", "role": "<p>Python</p>"}, "department": {"name": "Eng"}}
+        [row] = self._fetch("rippling", "acme", lambda url, **k: _http(200, detail if url.endswith("/a") else listing))
+        self.assertEqual((row["external_id"], row["location"]), ("acme:a", "Bangalore, India; Pune, India"))
+        self.assertEqual(row["description"], "Python\nAbout us")
+        self.assertEqual(len(self._urls()), 2)
+
+    def test_amazon(self):
+        job = {"id_icims": "9", "title": "SDE I", "job_path": "/en/jobs/9/sde-i", "posted_date": "December  8, 2026",
+               "normalized_location": "Bengaluru, Karnataka, IND", "description": "Build.<br/>Ship.",
+               "basic_qualifications": "- 1+ years of Java", "job_category": "Software Development"}
+        [row] = self._fetch("amazon", "IND", lambda url, **k: _http(200, {"jobs": [job]}))
+        self.assertEqual((row["location"], row["in_india"], row["posted_at"].date()),
+                         ("Bengaluru, Karnataka, India", True, date(2026, 12, 8)))
+        self.assertEqual(row["url"], "https://www.amazon.jobs/en/jobs/9/sde-i")
+        self.assertIn("1+ years of Java", row["description"])
+
+    def test_boards_are_detected_on_careers_pages(self):
+        page = """<a href="https://x.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs">
+          <a href="https://acme.eightfold.ai/careers?hl=en&amp;domain=acme.com"><a href="https://ats.rippling.com/acme/jobs">"""
+        self.assertEqual(set(discovery.detect_boards(page)), {
+            ("oracle", "x.fa.us2.oraclecloud.com/CX_1"), ("eightfold", "acme.eightfold.ai/acme.com"), ("rippling", "acme")})
+
+
 class DescriptionCleaningTests(TestCase):
     def test_html_keeps_paragraphs_and_bullets(self):
         raw = "<h3>About us</h3><p>We build &amp; ship.</p><ul><li><p>Python</p></li><li>Docker</li></ul>"
@@ -396,6 +578,48 @@ class CompanyBoardTests(TestCase):
             self._sweep(client)
         self.assertFalse(JobBoard.objects.filter(is_active=True).exists())
 
+    def _fail_with(self, status, **headers):
+        client = self._client()
+        client.get.side_effect = lambda url, **kw: _http(status, **headers)
+        return client
+
+    def test_missing_board_loses_its_jobs_once_switched_off(self):
+        self._sweep(self._client())
+        for sweep in range(feeds.DEACTIVATE_AFTER):
+            self.assertTrue(Job.objects.filter(board=self.gh).exists(), sweep)
+            self._sweep(self._fail_with(404))
+        self.assertFalse(Job.objects.exists())
+        self.assertFalse(JobBoard.objects.filter(is_active=True).exists())
+
+    def test_other_failures_keep_the_jobs(self):
+        self._sweep(self._client())
+        before = Job.objects.count()
+        for _ in range(feeds.DEACTIVATE_AFTER):
+            self._sweep(self._fail_with(500))
+        self.assertFalse(JobBoard.objects.filter(is_active=True).exists())
+        self.assertEqual(Job.objects.count(), before)
+
+    def test_rate_limit_never_switches_a_board_off(self):
+        for _ in range(feeds.DEACTIVATE_AFTER + 1):
+            self.assertEqual(self._sweep(self._fail_with(429)), (0, 4))
+        self.gh.refresh_from_db()
+        self.assertEqual((self.gh.is_active, self.gh.consecutive_failures), (True, 0))
+        self.assertIn("429", self.gh.last_error)
+
+    def test_switched_off_board_is_retried_daily_and_comes_back(self):
+        now = timezone.now()
+        off = {"is_active": False, "consecutive_failures": feeds.DEACTIVATE_AFTER}
+        JobBoard.objects.filter(pk=self.gh.pk).update(last_fetched_at=now - timedelta(hours=25), **off)
+        JobBoard.objects.filter(pk=self.lv.pk).update(last_fetched_at=now - timedelta(hours=23), **off)
+        JobBoard.objects.filter(pk=self.ab.pk).update(  # switched off by an admin
+            last_fetched_at=now - timedelta(days=9), is_active=False)
+        with mock.patch.object(feeds, "sync_boards_from_file"), mock.patch.object(feeds.httpx, "Client") as cls:
+            cls.return_value.__enter__.return_value = self._client()
+            self.assertEqual(feeds.refresh_boards(), (2, 0))  # gh retried, sr was active
+        self.assertEqual(set(JobBoard.objects.filter(is_active=True)), {self.gh, self.sr})
+        self.gh.refresh_from_db()
+        self.assertEqual(self.gh.consecutive_failures, 0)
+
     def test_smartrecruiters_india_roles_and_lazy_description(self):
         self._sweep(self._client())
         job = Job.objects.get(source="smartrecruiters")  # the expired posting was filtered out
@@ -484,6 +708,179 @@ class CompanyBoardTests(TestCase):
         with self.assertNumQueries(1):  # read board keys without attempting duplicate inserts
             self.assertEqual(feeds.sync_boards_from_file(), 0)
 
+    def test_board_file_entries_are_unique_and_well_formed(self):
+        entries = json.loads(feeds.BOARDS_FILE.read_text())
+        keys = [(e["ats"], e["token"].lower()) for e in entries]
+        self.assertEqual(len(keys), len(set(keys)))
+        slashes = {"workday": 2, "oracle": 1, "eightfold": 1, "phenom": 2, "brassring": 2, "avature": 2}
+        for e in entries:
+            with self.subTest(e["token"]):
+                self.assertIn(e["ats"], JobBoard.ATS.values)
+                self.assertTrue(e["company"].strip())
+                self.assertEqual(e["token"].count("/"), slashes.get(e["ats"], 0))
+
+
+def _page(text, status=200):
+    return httpx.Response(status, text=text, request=httpx.Request("GET", "https://x.test"))
+
+
+@override_settings(JOB_MAX_AGE_DAYS=15)
+class CompanySiteSourceTests(TestCase):
+    """Big employers' own careers sites: SuccessFactors, TalentBrew, Phenom, UBS, Macquarie, IBM, Apple."""
+
+    def setUp(self):
+        self.now = timezone.now()
+        self.client_ = mock.Mock()
+
+    def _day(self, days, fmt="%d %b %Y"):
+        return (self.now - timedelta(days=days)).strftime(fmt)
+
+    def _fetch(self, ats, token, get=None, post=None, **board):
+        self.client_.get.side_effect, self.client_.post.side_effect = get, post
+        self.board = JobBoard(ats=ats, token=token, company="Acme")
+        for k, v in board.items():
+            setattr(self.board, k, v)
+        return feeds.fetch_board(self.board, self.client_)
+
+    def _opened(self):
+        return [c.args[0] for c in self.client_.get.call_args_list if "/job/" in c.args[0]]
+
+    @staticmethod
+    def _sf_list(*jobs, total=None):
+        return "".join(
+            f'<tr class="data-row"><td><a href="/job/Pune-Engineer/{i}/" class="jobTitle-link">R&amp;D Engineer {i}</a></td>'
+            f'<td class="colLocation hidden-phone"><span class="jobLocation"> {place} </span></td>'
+            + (f'<td><span class="jobDate">{date} </span></td>' if date else "") + "</tr>"
+            for i, place, date in jobs) + f"Results <b>1 – 25</b> of <b>{total or len(jobs)}</b>"
+
+    def test_successfactors_reads_dates_from_the_list_and_stops_when_old(self):
+        page = self._sf_list((1, "Pune, MH, IN, 411001", self._day(0)), (2, "Gary, IN, US", self._day(1)),
+                             *[(i, "Pune, IN", self._day(40)) for i in range(3, 8)], total=300)
+        [row] = self._fetch("successfactors", "jobs.acme.com", lambda url, **k: _page(page))
+        self.assertEqual((row["external_id"], row["title"], row["location"]),
+                         ("jobs.acme.com:1", "R&D Engineer 1", "Pune, MH, India"))
+        self.assertEqual(row["url"], "https://jobs.acme.com/job/Pune-Engineer/1/")
+        self.assertEqual(self.client_.get.call_count, 1)  # five old in a row: no second page
+
+    def test_successfactors_opens_only_unread_pages_when_the_list_has_no_date(self):
+        def get(url, **k):
+            if "/search/" in url:
+                return _page(self._sf_list((1, "Pune, IN", ""), (2, "Pune, IN", ""), (3, "Pune, IN", "")))
+            if "/3/" in url:
+                return _page("", 404)  # closed since it was listed
+            return _page(f'<meta itemprop="datePosted" content="{self._day(2, "%a %b %d 08:00:00 UTC %Y")}">'
+                         '<span itemprop="description"><span>Python</span> and Go</span><p>Cookie notice</p>')
+        read = {"jobs.acme.com:2": {"title": "x", "location": "x", "posted_at": self.now}}
+        rows = self._fetch("successfactors", "jobs.acme.com", get, known_jobs=read)
+        self.assertEqual([r["external_id"][-1] for r in rows], ["2", "1"])
+        self.assertEqual([r["description"] for r in rows], ["", "Python and Go"])
+        self.assertEqual(rows[1]["posted_at"].date(), (self.now - timedelta(days=2)).date())
+        self.assertEqual(len(self._opened()), 2)
+
+    def test_successfactors_without_dates_lists_only_jobs_that_appear_later(self):
+        ids = [1, 2, 3]
+
+        def get(url, **k):
+            if url.endswith("/sitemap.xml"):
+                return _page("".join(f"<url><loc>https://jobs.acme.com/job/{city}-Analyst/{i}/</loc></url>"
+                                     for i, city in [(i, "Navi-Mumbai") for i in ids] + [(99, "London")]))
+            return _page('<meta property="og:title" content="Risk &amp; Control Analyst">' if "/job/" in url else "")
+        board = JobBoard.objects.create(ats="successfactors", token="jobs.acme.com", company="Acme")
+
+        def sweep():
+            self.client_.get.side_effect = get
+            board.refresh_from_db()
+            feeds._save_board_result(board, feeds.fetch_board(board, self.client_))
+            return list(Job.objects.values_list("title", "location"))
+
+        self.assertEqual(sweep(), [])  # already open when first seen: age unknown
+        ids.append(4)
+        self.assertEqual(sweep(), [("Risk & Control Analyst", "Navi Mumbai, India")])
+        found_at = Job.objects.get().posted_at
+        sweep()
+        self.assertEqual((Job.objects.get().posted_at, len(self._opened())), (found_at, 1))
+        ids[:] = [4]  # a truncated sitemap fails the sweep and changes nothing
+        with self.assertRaises(ValueError):
+            sweep()
+        ids[:] = [1, 2, 3]
+        self.assertEqual(sweep(), [])  # closed
+
+    def test_talentbrew(self):
+        def posting(days, country="India"):
+            data = {"@type": "JobPosting", "title": "SoC Engineer", "datePosted": self._day(days, "%Y-%m-%d"),
+                    "description": "&lt;p&gt;Verilog&lt;/p&gt;",
+                    "jobLocation": [{"address": {"addressLocality": "Noida", "addressCountry": country}}]}
+            return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+        pages = {1: posting(1), 2: posting(0), 3: posting(90), 4: posting(1, "United States")}
+        listing = "".join(f"<loc>https://careers.acme.com/job/{city}/soc-engineer/44/{i}</loc>"
+                          for i, city in [(1, "noida"), (2, "noida"), (3, "noida"), (4, "noida"), (5, "austin")])
+
+        def get(url, **k):
+            return _page(listing if url.endswith("sitemap.xml") else pages[int(url.rpartition("/")[2])])
+        rows = self._fetch("talentbrew", "careers.acme.com", get)
+        self.assertEqual([r["external_id"] for r in rows], ["careers.acme.com:2", "careers.acme.com:1"])
+        self.assertEqual((rows[0]["title"], rows[0]["location"], rows[0]["description"]),
+                         ("SoC Engineer", "Noida, India", "Verilog"))
+        self.assertEqual(len(self._opened()), 4)  # never the Austin one
+        known = {r["external_id"]: {k: r[k] for k in ("title", "location", "posted_at")} for r in rows}
+        self.client_.reset_mock()
+        self.assertEqual(len(self._fetch("talentbrew", "careers.acme.com", get, known_jobs=known)), 2)
+        self.assertEqual(len(self._opened()), 2)
+
+    def test_job_pages_stop_at_the_time_limit(self):
+        listing = "<loc>https://careers.acme.com/job/pune/x/44/1</loc>"
+        with mock.patch.object(feeds, "JOB_PAGES_SECONDS", -1):
+            self.assertEqual(self._fetch("talentbrew", "careers.acme.com", lambda url, **k: _page(listing)), [])
+        self.assertEqual(self._opened(), [])
+
+    def test_phenom(self):
+        jobs = [{"jobSeqNo": "A1", "title": "Data Engineer", "country": "India", "city": "Pune",
+                 "postedDate": self.now.isoformat(), "category": "IT"},
+                {"jobSeqNo": "A2", "title": "Data Engineer", "country": "Poland", "postedDate": self.now.isoformat()}]
+        [row] = self._fetch("phenom", "careers.acme.com/us/en",
+                            post=lambda url, **k: _http(200, {"refineSearch": {"data": {"jobs": jobs}}}))
+        self.assertEqual((row["url"], row["location"]), ("https://careers.acme.com/us/en/job/A1", "Pune, India"))
+        page = '{"jobDetail":"x"} "jobDetail":{"data":{"job":{"description":"<p>Spark</p>"}}},"other":1'
+        client = mock.Mock()
+        client.get.return_value = _page(page)
+        self.assertEqual(feeds._fetch_description_html(Job(**row), client), "<p>Spark</p>")
+
+    def test_brassring(self):
+        def job(reqid, country):
+            facts = {"reqid": reqid, "jobtitle": "Quant", "lastupdated": self._day(1, "%d-%b-%Y"),
+                     "jobdescription": "Python", "formtext23": country, "department": "IB "}
+            return {"Link": f"https://jobs.acme.com/{reqid}",
+                    "Questions": [{"QuestionName": k, "Value": v} for k, v in facts.items()]}
+        [row] = self._fetch("brassring", "jobs.acme.com/1/2", post=lambda url, **k: _http(
+            200, {"Jobs": {"Job": [job("7", "India"), job("8", "Japan")]}}))
+        self.assertEqual((row["external_id"], row["in_india"], row["description"]), ("jobs.acme.com:7", True, "Python"))
+
+    def test_avature_stops_when_old(self):
+        def item(i, office, days):
+            return (f'<article class="article article--result x"><a class="link" href="https://r.acme.com/c/JobDetail?jobId={i}">'
+                    f"Analyst</a> ID {i} {office} Office {self._day(days)}</article>")
+        page = item(1, "Gurugram", 0) + item(2, "Sydney", 0) + item(3, "Gurugram", 30)
+        rows = self._fetch("avature", "r.acme.com/en_US/careers", lambda url, **k: _page(page))
+        self.assertEqual([(r["external_id"], r["location"]) for r in rows],
+                         [("r.acme.com:1", "Gurugram, India"), ("r.acme.com:3", "Gurugram, India")])
+        self.assertEqual(self.client_.get.call_count, 1)
+
+    def test_ibm(self):
+        job = {"title": "SAP Consultant", "url": "https://careers.ibm.com/careers/JobDetail?jobId=14", "body": "ABAP\n<b>",
+               "dcdate": self._day(0, "%Y-%m-%d"), "field_keyword_17": "Hybrid", "field_keyword_19": "BANGALORE, IN"}
+        [row] = self._fetch("ibm", "India", post=lambda url, **k: _http(200, {"hits": {"hits": [{"_source": job}]}}))
+        self.assertEqual((row["external_id"], row["location"], row["work_mode"], row["description"]),
+                         ("ibm:14", "Bangalore, India", "hybrid", "ABAP\n<b>"))
+
+    def test_apple(self):
+        job = {"positionId": "20", "postingTitle": "ML Engineer", "postingDate": self._day(3), "jobSummary": "Swift",
+               "locations": [{"name": "Hyderabad", "countryName": "India"}], "transformedPostingTitle": "ml-engineer"}
+        data = json.dumps({"loaderData": {"search": {"searchResults": [job, {**job, "postingDate": None}]}}})
+        page = f"<script>window.__staticRouterHydrationData = JSON.parse({json.dumps(data)});</script>"
+        [row] = self._fetch("apple", "india-INDC", lambda url, **k: _page(page))
+        self.assertEqual((row["url"], row["location"]),
+                         ("https://jobs.apple.com/en-in/details/20/ml-engineer", "Hyderabad, India"))
+
 
 class IndiaBoardTests(TestCase):
     """Keka / Workday / Freshteam boards and the Indian-company board discovery."""
@@ -549,6 +946,7 @@ class IndiaBoardTests(TestCase):
                          ("Mumbai, India", True, ["Engineering"], ""))
         self.assertEqual(r["description"], "Go and Kafka")
 
+    @override_settings(JOB_MAX_AGE_DAYS=60)
     def test_workday_uses_india_facet_and_lazy_description(self):
         board = JobBoard.objects.create(ats="workday", token="nvidia/wd5/NVIDIAExternalCareerSite", company="NVIDIA")
         client = self._client()

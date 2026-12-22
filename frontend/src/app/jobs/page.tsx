@@ -31,7 +31,6 @@ const POSTED: { id: NonNullable<JobFilters["posted"]>; label: string }[] = [
   { id: "1", label: "Past 24 hours" },
   { id: "3", label: "Past 3 days" },
   { id: "7", label: "Past week" },
-  { id: "30", label: "Past month" },
 ];
 const MODE_LABEL: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" };
 

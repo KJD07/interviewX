@@ -1,10 +1,12 @@
 """
 Live jobs, from two kinds of free, keyless sources (no API cost):
 
-  * company boards — ~1000 companies' public careers boards on Greenhouse,
+  * company boards — ~1400 companies' public careers boards on Greenhouse,
     Lever, Ashby, SmartRecruiters, and (mostly Indian companies) Keka, Workday
-    and Freshteam (JobBoard rows, seeded from data/job_boards.json; Indian
-    companies are found by `manage.py discover_job_boards`). These are the
+    and Freshteam, plus Oracle Recruiting, Eightfold, Rippling, amazon.jobs and
+    big employers' own careers sites (SuccessFactors, TalentBrew, Phenom, UBS,
+    Macquarie, IBM, Apple). JobBoard rows, seeded from data/job_boards.json; Indian
+    companies are found by `manage.py discover_job_boards`. These are the
     companies' own postings, so a role disappears here as soon as the company
     closes it.
   * aggregator feeds — Remotive and Arbeitnow (remote / EU roles).
@@ -23,9 +25,11 @@ import json
 import logging
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone as dt_tz
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from django.conf import settings
@@ -58,6 +62,23 @@ FRESHTEAM_JOBS = "https://{token}.freshteam.com/hire/widgets/jobs.json"
 WORKDAY_HOST = "https://{tenant}.{wd}.myworkdayjobs.com"
 WORKDAY_PAGE = 20  # Workday's max page size
 _WORKDAY_POSTED_RE = re.compile(r"(\d+)\+?\s+days?", re.I)
+# Oracle Recruiting token: "<host>/<site>", e.g. "eeho.fa.us2.oraclecloud.com/CX_45001".
+ORACLE_API = "https://{host}/hcmRestApi/resources/latest/"
+ORACLE_JOBS = ORACLE_API + ("recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber={site},"
+                            "limit=100,offset={offset},location=India,sortBy=POSTING_DATES_DESC")
+ORACLE_JOB = ORACLE_API + ('recruitingCEJobRequisitionDetails?onlyData=true&finder=ById;Id="{id}",siteNumber={site}')
+ORACLE_JOB_URL = "https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{id}"
+# Eightfold token: "<careers host>/<company domain>", e.g. "explore.jobs.netflix.net/netflix.com".
+EIGHTFOLD_INTERVAL = 1.0  # seconds between pages (ten jobs each)
+RIPPLING_JOBS = "https://api.rippling.com/platform/api/ats/v1/board/{token}/jobs"
+AMAZON_JOBS = ("https://www.amazon.jobs/en/search.json?normalized_country_code%5B%5D={token}"
+               "&result_limit=100&sort=recent&offset={offset}")
+SF_SEARCH = "https://{host}/search/?locationsearch=India&sortColumn=referencedate&sortDirection=desc&startrow={start}"
+AVATURE_SEARCH = ("https://{site}/SearchJobs/India/?listFilterMode=1&jobSort=postedDate&jobSortDirection=DESC"
+                  "&jobRecordsPerPage=9&jobOffset={offset}")
+IBM_JOBS = "https://www-api.ibm.com/search/api/v2"
+APPLE_JOBS = "https://jobs.apple.com/en-in/search?location={token}&sort=newest&page={page}"
+PHENOM_PAGE = 500
 BOARDS_FILE = Path(__file__).resolve().parent / "data" / "job_boards.json"
 
 TIMEOUT = 15
@@ -65,9 +86,42 @@ LEVER_TIMEOUT = 45
 # Jobs posted more than settings.JOB_MAX_AGE_DAYS ago are dropped at ingest and
 # deleted every sweep; otherwise board jobs live until the company closes them.
 MAX_PER_BOARD = 200       # newest N per company keeps one mega-board from flooding the list
+MAX_PER_ATS = {"amazon": 500, "ibm": 500}  # one board, but by far the largest India employer in the list
 MAX_DESCRIPTION = 8000
+JOB_PAGES_SECONDS = 60    # per board and sweep, on opening job pages where the list lacks the date; the rest wait
+OLD_IN_A_ROW = 5          # postings past the age limit in a row before the rest of a newest-first list is skipped
 DEACTIVATE_AFTER = 5      # consecutive failed sweeps before a board is switched off
+RECHECK_OFF_AFTER = timedelta(hours=24)  # how often a board that switched itself off is tried again
+# Workday tenants share data centres (wd1, wd3, ...), so requests to it go out
+# one at a time, spaced, and one that keeps rate limiting us is left alone.
+# A bot check varies by company and over time, so it never affects other boards.
+WORKDAY_INTERVAL = 1.0          # seconds between requests
+WORKDAY_BACKOFF = (15, 30)      # seconds to wait before each retry of a rate-limited request
+WORKDAY_MAX_WAIT = 60           # a longer Retry-After means "not this sweep"
+WORKDAY_GIVE_UP_AFTER = 2       # rate-limited boards in a row before skipping the rest of that data centre
+WORKDAY_DESCRIPTIONS = 300      # description fetches per sweep (they are paced too)
 _TAG_RE = re.compile(r"<[^>]+>")
+_SCRIPT_RE = re.compile(r"<(script|style)\b.*?(?:</\1>|$)", re.S | re.I)
+_LD_JSON_RE = re.compile(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", re.S)
+_OG_TITLE_RE = re.compile(r'property="og:title" content="([^"]+)"')
+_SITEMAP_LOC_RE = re.compile(r"<loc>([^<]+)</loc>")
+_SF_ROW_RE = re.compile(r'<tr class="data-row.*?</tr>', re.S)
+_SF_LINK_RE = re.compile(r'<a href="([^"]+/(\d+)/)" class="jobTitle-link"[^>]*>(.*?)</a>', re.S)
+_SF_PLACE_RE = re.compile(r'<td class="colLocation[^>]*>(.*?)</td>', re.S)
+_SF_DATE_RE = re.compile(r'<span class="jobDate[^>]*>(.*?)</span>', re.S)
+_SF_PAGE_DATE_RE = re.compile(r'itemprop="datePosted" content="([^"]+)"')
+_SF_TOTAL_RE = re.compile(r"</b> of <b>(\d+)</b>")
+_SF_DESCRIPTION_RE = re.compile(r'<(\w+)[^>]*itemprop="description"[^>]*>')
+# /job/<City>-<Title>/<id>/ — the city comes first.
+_SF_SITEMAP_JOB_RE = re.compile(
+    r"/job/((?:New-|Navi-|Greater-)?(?:India|Bengaluru|Bangalore|Hyderabad|Mumbai|Pune|Gurgaon|Gurugram|Noida|Delhi"
+    r"|Chennai|Kolkata|Ahmedabad|Jaipur|Kochi|Coimbatore|Indore|Chandigarh|Vadodara|Mysore|Mysuru))[-/].*?(\d+)/?$", re.I)
+_TB_JOB_RE = re.compile(r"<loc>([^<]+/job/([^/<]+)/[^<]+/(\d+))</loc>")
+_AVATURE_ROW_RE = re.compile(r'<article class="article article--result.*?</article>', re.S)
+_AVATURE_LINK_RE = re.compile(r'<a class="link" href="([^"]+jobId=(\d+))"[^>]*>(.*?)</a>', re.S)
+_AVATURE_PLACE_RE = re.compile(r"\b(Gurugram|Gurgaon|Hyderabad|Mumbai|Delhi|Bengaluru|Bangalore|Pune|Chennai) Office\b")
+_AVATURE_FIELD_RE = re.compile(r'article__content__view__field__value">(.*?)</div>', re.S)
+_APPLE_DATA_RE = re.compile(r'__staticRouterHydrationData = JSON\.parse\((".*?")\);', re.S)
 # Plain alternation (no \b) so the same patterns work in Postgres regex too —
 # migration 0003 froze a copy to backfill in_india.
 INDIA_LOCATION_PATTERN = (
@@ -79,7 +133,10 @@ OPEN_REMOTE_PATTERN = r"anywhere|worldwide|global|apac|asia"
 _INDIA_RE = re.compile(INDIA_LOCATION_PATTERN, re.I)
 _OPEN_REMOTE_RE = re.compile(OPEN_REMOTE_PATTERN, re.I)
 # Sources whose list payload has no description; it's fetched on first open.
-LAZY_DESCRIPTION_SOURCES = ("greenhouse", "smartrecruiters", "workday")
+LAZY_DESCRIPTION_SOURCES = ("greenhouse", "smartrecruiters", "workday", "oracle", "eightfold",
+                            "successfactors", "talentbrew", "phenom", "avature")
+# Their dates (and more) are only on the job page, opened once per job: see _with_known_jobs.
+OPENS_JOB_PAGES = ("successfactors", "talentbrew")
 
 
 _BLOCK_BREAK_RE = re.compile(r"</(?:p|div|h[1-6]|ul|ol|tr|section)\s*>|<br\s*/?>", re.I)
@@ -89,7 +146,7 @@ _LI_RE = re.compile(r"<li\b[^>]*>", re.I)
 def _clean_description(text: str) -> str:
     """Strip HTML to text, keeping one line per paragraph and "- " list bullets
     so the jobs page can render the posting's structure instead of one wall of text."""
-    text = _LI_RE.sub("\n- ", _BLOCK_BREAK_RE.sub("\n", text or ""))
+    text = _LI_RE.sub("\n- ", _BLOCK_BREAK_RE.sub("\n", _SCRIPT_RE.sub(" ", text or "")))
     text = html.unescape(_TAG_RE.sub(" ", text))
     lines = (re.sub(r"\s+", " ", line).strip() for line in text.split("\n"))
     return "\n".join(line for line in lines if line and line != "-")
@@ -397,6 +454,47 @@ def _workday_posted(text: str) -> datetime:
     return timezone.now() - timedelta(days=days)
 
 
+class BotCheckBlocked(Exception):
+    """The site answered with a bot check. We don't try to get past those."""
+
+
+def _status(exc: Exception) -> int | None:
+    return exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+
+
+def _refused(exc: Exception) -> bool:
+    return isinstance(exc, BotCheckBlocked) or _status(exc) == 429
+
+
+_workday_lock = threading.Lock()
+_workday_last = 0.0
+
+
+def _workday_pace() -> None:
+    global _workday_last
+    with _workday_lock:
+        wait = _workday_last + WORKDAY_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _workday_last = time.monotonic()
+
+
+def _workday_send(send, url: str, **kwargs):
+    """One paced Workday request, waiting and retrying when rate limited."""
+    for backoff in (*WORKDAY_BACKOFF, None):
+        _workday_pace()
+        resp = send(url, **kwargs)
+        if resp.status_code != 429:
+            return resp.raise_for_status()
+        if resp.headers.get("cf-mitigated") == "challenge":
+            raise BotCheckBlocked("blocked by the site's bot check (Cloudflare challenge)")
+        asked = resp.headers.get("retry-after", "")
+        asked = int(asked) if asked.isdigit() else 0
+        if backoff is None or asked > WORKDAY_MAX_WAIT:
+            return resp.raise_for_status()
+        time.sleep(max(backoff, asked))
+
+
 def _fetch_workday(board: JobBoard, client: httpx.Client) -> list[dict]:
     # Big multinational tenants: only their India roles (the tenant's own India
     # location facet). Descriptions are fetched lazily per job (ensure_description).
@@ -406,14 +504,17 @@ def _fetch_workday(board: JobBoard, client: httpx.Client) -> list[dict]:
 
     def page(offset: int, facets: dict) -> dict:
         body = {"appliedFacets": facets, "limit": WORKDAY_PAGE, "offset": offset, "searchText": ""}
-        return client.post(api, json=body).raise_for_status().json()
+        return _workday_send(client.post, api, json=body).json()
 
     first = page(0, {})
     india = _workday_india_facet(first.get("facets"))
     facets = {india[0]: [india[1]]} if india else {}
     data = page(0, facets) if india else first
     total, postings = data.get("total") or 0, list(data.get("jobPostings") or [])
-    while len(postings) < min(total, MAX_PER_BOARD) and data.get("jobPostings"):
+    cutoff = _max_age_cutoff()
+    # Newest first, so once a whole page is too old to keep, the rest is as well.
+    while (len(postings) < min(total, MAX_PER_BOARD) and data.get("jobPostings")
+           and any(_workday_posted(j.get("postedOn")) >= cutoff for j in data["jobPostings"])):
         data = page(len(postings), facets)
         postings += data.get("jobPostings") or []
     rows = []
@@ -432,6 +533,396 @@ def _fetch_workday(board: JobBoard, client: httpx.Client) -> list[dict]:
     return rows
 
 
+def _fetch_oracle(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # Descriptions are fetched lazily per job (ensure_description).
+    host, site = board.token.split("/")
+    cutoff, rows = _max_age_cutoff(), []
+    for offset in range(0, MAX_PER_BOARD, 100):
+        data = client.get(ORACLE_JOBS.format(host=host, site=site, offset=offset)).raise_for_status().json()
+        page = data["items"][0].get("requisitionList") or []
+        rows += [
+            _row(source="oracle", external_id=f"{host.split('.')[0]}:{site}:{j['Id']}", title=j.get("Title"),
+                 company=board.company, location=j.get("PrimaryLocation"),
+                 url=ORACLE_JOB_URL.format(host=host, site=site, id=j["Id"]), posted_at=_parse_dt(j.get("PostedDate")))
+            for j in page if j.get("PrimaryLocationCountry") == "IN"
+        ]
+        if len(page) < 100 or _parse_dt(page[-1].get("PostedDate")) < cutoff:  # newest first
+            break
+    return rows
+
+
+def _eightfold_get(client, host: str, path: str, newer_path: str) -> dict:
+    """Sites on Eightfold's newer careers pages answer 403 on the older public API and use pcsx instead."""
+    resp = client.get(f"https://{host}{path}", timeout=TIMEOUT)
+    if resp.status_code == 403:
+        return client.get(f"https://{host}{newer_path}", timeout=TIMEOUT).raise_for_status().json()["data"]
+    return resp.raise_for_status().json()
+
+
+def _fetch_eightfold(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # Ten per page; descriptions are fetched lazily per job (ensure_description).
+    host, domain = board.token.split("/")
+    cutoff, rows, offset = _max_age_cutoff(), [], 0
+    while offset < MAX_PER_BOARD:
+        if offset:
+            time.sleep(EIGHTFOLD_INTERVAL)
+        query = f"domain={domain}&start={offset}&location=India&sort_by=timestamp"
+        data = _eightfold_get(client, host, f"/api/apply/v2/jobs?{query}&num=10", f"/api/pcsx/search?{query}&query=")
+        page = data["positions"]
+        posted = [_parse_dt(j.get("postedTs") or j.get("t_create")) for j in page]
+        for j, posted_at in zip(page, posted):
+            places = [p for p in j.get("locations") or [j.get("location") or ""] if mentions_india(p)]
+            if not places:
+                continue
+            location = "; ".join(places[:4])
+            rows.append(_row(
+                source="eightfold", external_id=f"{domain}:{j['id']}", title=j.get("name"), company=board.company,
+                location=location, url=f"https://{host}/careers/job/{j['id']}?domain={domain}", tags=[j.get("department")],
+                work_mode=infer_work_mode(j.get("workLocationOption") or j.get("work_location_option") or "",
+                                          location, j.get("name") or ""),
+                posted_at=posted_at,
+            ))
+        offset += len(page)
+        if not page or offset >= (data.get("count") or 0) or max(posted) < cutoff:  # newest first
+            break
+    return rows
+
+
+def _fetch_rippling(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # One row per job and location, without a date; the date and description
+    # come from the job itself, so only India roles are looked up.
+    data = client.get(RIPPLING_JOBS.format(token=board.token)).raise_for_status().json()
+    places: dict[str, list[str]] = {}
+    for j in data:
+        place = (j.get("workLocation") or {}).get("label") or ""
+        if mentions_india(place):
+            places.setdefault(j["uuid"], []).append(place)
+    rows = []
+    for uuid, found in list(places.items())[:MAX_PER_BOARD]:
+        j = client.get(f"{RIPPLING_JOBS.format(token=board.token)}/{uuid}").raise_for_status().json()
+        text = j.get("description") or {}
+        rows.append(_row(
+            source="rippling", external_id=f"{board.token}:{uuid}", title=j.get("name"), company=board.company,
+            location="; ".join(dict.fromkeys(found)), url=j.get("url"),
+            description=_clean_description(f"{text.get('role') or ''}{text.get('company') or ''}"),
+            tags=[(j.get("department") or {}).get("name")], posted_at=_parse_dt(j.get("createdOn")),
+        ))
+    return rows
+
+
+def _fetch_amazon(board: JobBoard, client: httpx.Client) -> list[dict]:
+    cutoff, rows = _max_age_cutoff(), []
+    for offset in range(0, MAX_PER_ATS["amazon"], 100):
+        page = client.get(AMAZON_JOBS.format(token=board.token, offset=offset)).raise_for_status().json()["jobs"]
+        for j in page:
+            posted = datetime.strptime(j["posted_date"], "%B %d, %Y").replace(tzinfo=dt_tz.utc)
+            rows.append(_row(
+                source="amazon", external_id=f"amazon:{j['id_icims']}", title=j.get("title"), company=board.company,
+                location=re.sub(r"\bIND$", "India", j.get("normalized_location") or j.get("location") or ""),
+                url=f"https://www.amazon.jobs{j['job_path']}",
+                description=_clean_description(
+                    f"{j.get('description') or ''}<h3>Basic qualifications</h3>{j.get('basic_qualifications') or ''}"
+                    f"<h3>Preferred qualifications</h3>{j.get('preferred_qualifications') or ''}"),
+                tags=[j.get("job_category"), j.get("job_schedule_type")], posted_at=posted,
+            ))
+        if len(page) < 100 or rows[-1]["posted_at"] < cutoff:  # newest first
+            break
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Company careers sites without a public job API: their own search page, sitemap
+# or the JSON behind their job list, within each site's robots.txt. India only.
+# ---------------------------------------------------------------------------
+
+def _text(fragment: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(_TAG_RE.sub(" ", fragment or ""))).strip()
+
+
+def _site_date(text: str) -> datetime | None:
+    """A date as careers sites print it, or None: a missing date must not become "today"."""
+    for fmt in ("%d %b %Y", "%b %d, %Y", "%d-%b-%Y", "%a %b %d %H:%M:%S UTC %Y"):
+        try:
+            return datetime.strptime(text.strip(), fmt).replace(tzinfo=dt_tz.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _open_job_page(client, url: str) -> str:
+    """The page's HTML, or "" when the job closed after it was listed."""
+    resp = client.get(url)
+    return "" if resp.status_code in (404, 410) else resp.raise_for_status().text
+
+
+def _job_posting(page: str) -> dict:
+    """The schema.org JobPosting embedded in a job page, or {}."""
+    for block in _LD_JSON_RE.findall(page):
+        try:
+            data = json.loads(block, strict=False)
+        except ValueError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if isinstance(item, dict) and item.get("@type") == "JobPosting":
+                return item
+    return {}
+
+
+def _successfactors_place(text: str) -> str:
+    """"Pune, MH, IN, 411001" -> "Pune, MH, India"; "" elsewhere ("Gary, IN, US" is Indiana)."""
+    parts = [p.strip() for p in text.split(",")]
+    if "IN" not in parts or "US" in parts:
+        return ""
+    return ", ".join(parts[:parts.index("IN")] + ["India"])
+
+
+def _successfactors_description(page: str) -> str:
+    """The contents of every itemprop="description" element (some sites split the posting over several)."""
+    parts, end = [], 0
+    for m in _SF_DESCRIPTION_RE.finditer(page):
+        if m.start() < end:
+            continue
+        depth, end = 1, len(page)
+        for tag in re.compile(rf"<(/?){m.group(1)}\b", re.I).finditer(page, m.end()):
+            depth += -1 if tag.group(1) else 1
+            if not depth:
+                end = tag.start()
+                break
+        parts.append(page[m.end():end])
+    return "<br>".join(parts)
+
+
+def _fetch_successfactors(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # The public search page, newest first. Some sites leave the date out of the
+    # list, so it's read from the job page; a few never state one.
+    host, cutoff, known = board.token, _max_age_cutoff(), getattr(board, "known_jobs", {})
+    rows, start, old, stop_opening = [], 0, 0, time.monotonic() + JOB_PAGES_SECONDS
+    while start < MAX_PER_BOARD:
+        page = client.get(SF_SEARCH.format(host=host, start=start)).raise_for_status().text
+        listed = _SF_ROW_RE.findall(page)
+        for item in listed:
+            link, place = _SF_LINK_RE.search(item), _SF_PLACE_RE.search(item)
+            place = _successfactors_place(_text(place.group(1))) if place else ""
+            if not link or not place:
+                continue
+            url, external_id = f"https://{host}{html.unescape(link.group(1))}", f"{host}:{link.group(2)}"
+            stated = _SF_DATE_RE.search(item)
+            posted_at, description = _site_date(_text(stated.group(1))) if stated else None, ""
+            if posted_at is None and external_id in known:
+                posted_at = known[external_id]["posted_at"]
+            if posted_at is None:
+                if time.monotonic() > stop_opening:
+                    continue
+                job_page = _open_job_page(client, url)
+                stated = _SF_PAGE_DATE_RE.search(job_page)
+                posted_at = _site_date(stated.group(1)) if stated else None
+                if posted_at is None:
+                    if rows or old or not job_page:
+                        continue
+                    return _fetch_successfactors_undated(board, client)
+                description = _clean_description(_successfactors_description(job_page))
+            if posted_at < cutoff:
+                old += 1
+                if old >= OLD_IN_A_ROW:
+                    return rows
+                continue
+            old = 0
+            rows.append(_row(
+                source="successfactors", external_id=external_id, title=_text(link.group(3)),
+                company=board.company, location=place, url=url, description=description, posted_at=posted_at,
+            ))
+        start += len(listed)
+        total = _SF_TOTAL_RE.search(page)
+        if not start:
+            return _fetch_successfactors_undated(board, client)  # newer layout: the list needs JavaScript
+        if not listed or not total or start >= int(total.group(1)):
+            break
+    return rows
+
+
+def _fetch_successfactors_undated(board: JobBoard, client: httpx.Client) -> list[dict]:
+    """Sites that never say when a job was posted. Their sitemap is compared with
+    board.first_seen: jobs already listed on the first sweep are of unknown age
+    and never shown; later ones are dated by the sweep that found them."""
+    host, urls = board.token, {}
+    for url in _SITEMAP_LOC_RE.findall(client.get(f"https://{host}/sitemap.xml").raise_for_status().text):
+        url = html.unescape(url)
+        m = _SF_SITEMAP_JOB_RE.search(unquote(url))
+        if m:
+            urls[m.group(2)] = (url, f"{m.group(1).replace('-', ' ').title()}, India")
+    seen = board.first_seen
+    # A half-empty sitemap would make every returning job look new.
+    if not urls or (len(urls) < len(seen) / 2 and board.consecutive_failures < DEACTIVATE_AFTER):
+        raise ValueError(f"sitemap lists {len(urls)} India jobs, {len(seen)} known")
+    if not seen:
+        board.first_seen = dict.fromkeys(urls)
+        return []
+    known, rows, now, stop_opening = {}, [], timezone.now().isoformat(), time.monotonic() + JOB_PAGES_SECONDS
+    for job_id, (url, place) in urls.items():
+        if job_id in seen:
+            known[job_id] = seen[job_id]
+        elif time.monotonic() < stop_opening:  # the rest wait for the next sweep
+            title = _OG_TITLE_RE.search(_open_job_page(client, url))
+            if title:
+                known[job_id] = [now, _text(title.group(1))]
+        if known.get(job_id):
+            found_at, title = known[job_id]
+            rows.append(_row(source="successfactors", external_id=f"{host}:{job_id}", title=title,
+                             company=board.company, location=place, url=url, posted_at=_parse_dt(found_at)))
+    board.first_seen = known
+    return rows
+
+
+def _fetch_talentbrew(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # robots.txt closes /search-jobs/, so jobs come from the sitemap, whose URLs
+    # carry the city and an id that grows over time; the rest is on the job page.
+    sitemap = client.get(f"https://{board.token}/sitemap.xml").raise_for_status().text
+    jobs = {int(job_id): url for url, city, job_id in _TB_JOB_RE.findall(sitemap)
+            if mentions_india(city.replace("-", " "))}
+    cutoff, known = _max_age_cutoff(), getattr(board, "known_jobs", {})
+    rows, old, stop_opening = [], 0, time.monotonic() + JOB_PAGES_SECONDS
+    for job_id in sorted(jobs, reverse=True)[:MAX_PER_BOARD]:
+        external_id = f"{board.token}:{job_id}"
+        job = known.get(external_id)
+        if job is None:
+            if time.monotonic() > stop_opening:
+                continue
+            j = _job_posting(_open_job_page(client, jobs[job_id]))
+            places = j.get("jobLocation") or []
+            addresses = [p.get("address") or {} for p in (places if isinstance(places, list) else [places])]
+            cities = [a.get("addressLocality") for a in addresses if a.get("addressCountry") in ("India", "IN")]
+            if not j.get("datePosted") or not cities:
+                continue
+            job = {"title": html.unescape(j.get("title") or ""), "posted_at": _parse_dt(j["datePosted"]),
+                   "location": "; ".join(f"{c}, India" if c else "India" for c in dict.fromkeys(cities[:4])),
+                   "description": _clean_description(html.unescape(j.get("description") or ""))}
+        if job["posted_at"] < cutoff:
+            old += 1
+            if old >= OLD_IN_A_ROW:
+                break
+            continue
+        old = 0
+        rows.append(_row(source="talentbrew", external_id=external_id, company=board.company, url=jobs[job_id], **job))
+    return rows
+
+
+def _fetch_phenom(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # The list isn't in date order, so take every India role; descriptions are lazy.
+    host, country, lang = board.token.split("/")
+    query = {"lang": f"{lang}_{country}", "deviceType": "desktop", "country": country, "pageName": "search-results",
+             "ddoKey": "refineSearch", "from": 0, "jobs": True, "counts": False, "size": PHENOM_PAGE,
+             "jdsource": "facets", "siteType": "external", "keywords": "", "global": True,
+             "selected_fields": {"country": ["India"]}}
+    data = client.post(f"https://{host}/widgets", json=query, timeout=LEVER_TIMEOUT).raise_for_status().json()
+    rows = []
+    for j in (data["refineSearch"].get("data") or {}).get("jobs") or []:
+        if j.get("country") != "India" or not j.get("postedDate"):
+            continue
+        location = ", ".join(p for p in (j.get("city"), "India") if p)
+        rows.append(_row(
+            source="phenom", external_id=f"{host}:{j['jobSeqNo']}", title=j.get("title"), company=board.company,
+            location=location, url=f"https://{host}/{country}/{lang}/job/{j['jobSeqNo']}",
+            tags=[j.get("category"), j.get("type")], posted_at=_parse_dt(j["postedDate"]),
+        ))
+    return rows
+
+
+def _fetch_brassring(board: JobBoard, client: httpx.Client) -> list[dict]:
+    host, partner, site = board.token.split("/")
+    cutoff, rows = _max_age_cutoff(), []
+    for page_number in range(1, MAX_PER_BOARD // 50 + 1):
+        # formtext23 is the country facet on the one BrassRing site in the list (UBS).
+        data = client.post(f"https://{host}/TgNewUI/Search/Ajax/ProcessSortAndShowMoreJobs", json={
+            "partnerId": partner, "siteId": site, "keyword": "", "location": "", "keywordCustomSolrFields": "",
+            "locationCustomSolrFields": "", "linkId": "", "Latitude": 0, "Longitude": 0,
+            "facetfilterfields": {"Facet": [{"Name": "formtext23", "SelectedCount": 1, "Options": [
+                {"OptionValue": "India", "OptionName": "India", "Selected": True}]}]},
+            "powersearchoptions": {"PowerSearchOption": []}, "SortType": "LastUpdated", "pageNumber": page_number,
+        }).raise_for_status().json()
+        page = (data.get("Jobs") or {}).get("Job") or []
+        for j in page:
+            f = {q["QuestionName"]: q.get("Value") or "" for q in j["Questions"]}
+            posted_at = _site_date(f.get("lastupdated", ""))
+            if f.get("formtext23") != "India" or posted_at is None:
+                continue
+            rows.append(_row(
+                source="brassring", external_id=f"{host}:{f['reqid']}", title=html.unescape(f.get("jobtitle", "")),
+                company=board.company, location="India", url=j["Link"],
+                description=_clean_description(f.get("jobdescription", "")),
+                tags=[f.get("department", "").strip()], posted_at=posted_at,
+            ))
+        if len(page) < 50 or (rows and rows[-1]["posted_at"] < cutoff):  # newest first
+            break
+    return rows
+
+
+def _fetch_avature(board: JobBoard, client: httpx.Client) -> list[dict]:
+    cutoff, rows, offset = _max_age_cutoff(), [], 0
+    while offset < MAX_PER_BOARD:
+        page = client.get(AVATURE_SEARCH.format(site=board.token, offset=offset)).raise_for_status().text
+        listed = _AVATURE_ROW_RE.findall(page)
+        posted_at = None
+        for item in listed:
+            link, facts = _AVATURE_LINK_RE.search(item), _text(item)
+            place, stated = _AVATURE_PLACE_RE.search(facts), re.search(r"\b\d{1,2} [A-Z][a-z]{2} \d{4}\b", facts)
+            posted_at = _site_date(stated.group(0)) if stated else None
+            if not link or not place or posted_at is None:
+                continue
+            rows.append(_row(
+                source="avature", external_id=f"{board.token.split('/')[0]}:{link.group(2)}", title=_text(link.group(3)),
+                company=board.company, location=f"{place.group(1)}, India", url=link.group(1), posted_at=posted_at,
+            ))
+        offset += len(listed)
+        if not listed or (posted_at and posted_at < cutoff):  # newest first
+            break
+    return rows
+
+
+def _fetch_ibm(board: JobBoard, client: httpx.Client) -> list[dict]:
+    rows = []
+    for offset in range(0, MAX_PER_ATS["ibm"], 100):
+        hits = client.post(IBM_JOBS, json={
+            "appId": "careers", "scopes": ["careers2"], "query": {"bool": {"must": []}},
+            "post_filter": {"term": {"field_keyword_05": board.token}}, "size": 100, "from": offset,
+            "sort": [{"dcdate": "desc"}], "lang": "zz", "localeSelector": {}, "sm": {"query": "", "lang": "zz"},
+            "_source": ["title", "url", "body", "dcdate", "field_keyword_08", "field_keyword_17", "field_keyword_19"],
+        }).raise_for_status().json()["hits"]["hits"]
+        for j in (h["_source"] for h in hits):
+            city = (j.get("field_keyword_19") or "").removesuffix(", IN").title()
+            rows.append(_row(
+                source="ibm", external_id=f"ibm:{j['url'].rpartition('=')[2]}", title=j.get("title"),
+                company=board.company, location=", ".join(p for p in (city, "India") if p), url=j["url"],
+                description=_clean_description(_html_lines(j.get("body") or "")), tags=[j.get("field_keyword_08")],
+                work_mode=infer_work_mode(j.get("field_keyword_17") or ""), posted_at=_parse_dt(j["dcdate"]),
+            ))
+        if len(hits) < 100:
+            break
+    return rows
+
+
+def _fetch_apple(board: JobBoard, client: httpx.Client) -> list[dict]:
+    # Twenty per page, in the JSON the search page is rendered from.
+    cutoff, rows = _max_age_cutoff(), []
+    for page_number in range(1, MAX_PER_BOARD // 20 + 1):
+        page = client.get(APPLE_JOBS.format(token=board.token, page=page_number)).raise_for_status().text
+        search = json.loads(json.loads(_APPLE_DATA_RE.search(page).group(1)))["loaderData"]["search"]
+        for j in search["searchResults"]:
+            posted_at = _site_date(j.get("postingDate") or "")
+            if posted_at is None:
+                continue
+            places = [p.get("name") for p in j.get("locations") or [] if p.get("countryName") == "India"]
+            rows.append(_row(
+                source="apple", external_id=f"apple:{j['positionId']}", title=j.get("postingTitle"),
+                company=board.company, location="; ".join(p if p == "India" else f"{p}, India" for p in places[:4] if p),
+                url=f"https://jobs.apple.com/en-in/details/{j['positionId']}/{j.get('transformedPostingTitle') or ''}",
+                description=_clean_description(_html_lines(j.get("jobSummary") or "")),
+                tags=[(j.get("team") or {}).get("teamName")], posted_at=posted_at,
+            ))
+        if len(search["searchResults"]) < 20 or (rows and rows[-1]["posted_at"] < cutoff):  # newest first
+            break
+    return rows
+
+
 BOARD_FETCHERS = {
     JobBoard.ATS.GREENHOUSE: _fetch_greenhouse,
     JobBoard.ATS.LEVER: _fetch_lever,
@@ -440,6 +931,17 @@ BOARD_FETCHERS = {
     JobBoard.ATS.KEKA: _fetch_keka,
     JobBoard.ATS.WORKDAY: _fetch_workday,
     JobBoard.ATS.FRESHTEAM: _fetch_freshteam,
+    JobBoard.ATS.ORACLE: _fetch_oracle,
+    JobBoard.ATS.EIGHTFOLD: _fetch_eightfold,
+    JobBoard.ATS.RIPPLING: _fetch_rippling,
+    JobBoard.ATS.AMAZON: _fetch_amazon,
+    JobBoard.ATS.SUCCESSFACTORS: _fetch_successfactors,
+    JobBoard.ATS.TALENTBREW: _fetch_talentbrew,
+    JobBoard.ATS.PHENOM: _fetch_phenom,
+    JobBoard.ATS.BRASSRING: _fetch_brassring,
+    JobBoard.ATS.AVATURE: _fetch_avature,
+    JobBoard.ATS.IBM: _fetch_ibm,
+    JobBoard.ATS.APPLE: _fetch_apple,
 }
 
 
@@ -449,7 +951,7 @@ def fetch_board(board: JobBoard, client: httpx.Client) -> list[dict]:
     rows = list({r["external_id"]: r for r in BOARD_FETCHERS[board.ats](board, client)
                  if r.get("url")}.values())  # _row blanks non-http(s) links
     rows.sort(key=lambda r: r["posted_at"], reverse=True)
-    return rows[:MAX_PER_BOARD]
+    return rows[:MAX_PER_ATS.get(board.ats, MAX_PER_BOARD)]
 
 
 def sync_boards_from_file() -> int:
@@ -521,13 +1023,17 @@ def _upsert(rows: list[dict], board: JobBoard | None = None) -> set[str]:
     return set(ids)
 
 
-def _save_board_result(board: JobBoard, rows: list[dict] | None, error: str = "") -> None:
+def _save_board_result(board: JobBoard, rows: list[dict] | None, exc: Exception | None = None) -> None:
     board.last_fetched_at = timezone.now()
     if rows is None:
-        board.consecutive_failures += 1
-        board.last_error = error[:200]
+        board.last_error = f"{type(exc).__name__}: {exc}"[:200]
+        # Being rate limited says nothing about whether the board still exists.
+        if _status(exc) != 429:
+            board.consecutive_failures += 1
         if board.consecutive_failures >= DEACTIVATE_AFTER:
             board.is_active = False
+            if _status(exc) in (404, 410):  # the board is gone: its roles can't be confirmed open
+                Job.objects.filter(board=board).delete()
         board.save(update_fields=["last_fetched_at", "consecutive_failures", "last_error", "is_active"])
         return
     seen = _upsert(rows, board)
@@ -536,19 +1042,74 @@ def _save_board_result(board: JobBoard, rows: list[dict] | None, error: str = ""
     board.consecutive_failures = 0
     board.last_error = ""
     board.last_job_count = len(rows)
-    board.save(update_fields=["last_fetched_at", "consecutive_failures", "last_error", "last_job_count"])
+    fields = ["last_fetched_at", "consecutive_failures", "last_error", "last_job_count"]
+    if board.ats == JobBoard.ATS.SUCCESSFACTORS:
+        fields.append("first_seen")
+    if not board.is_active:  # switched off earlier and answering again (else leave an admin's mid-sweep change alone)
+        board.is_active = True
+        fields.append("is_active")
+    board.save(update_fields=fields)
+
+
+def boards_to_sweep() -> list[JobBoard]:
+    """Active boards, plus those that switched themselves off and are due another
+    try. A board an admin switched off (too few failures) stays off."""
+    due = Q(is_active=False, consecutive_failures__gte=DEACTIVATE_AFTER,
+            last_fetched_at__lt=timezone.now() - RECHECK_OFF_AFTER)
+    return list(JobBoard.objects.filter(Q(is_active=True) | due))
+
+
+def _refresh_workday(boards: list[JobBoard], client: httpx.Client) -> tuple[int, int]:
+    """Workday boards one at a time. After WORKDAY_GIVE_UP_AFTER rate-limited
+    in a row on one data centre its other boards are skipped, untouched; least
+    recently tried go first, so the skipped ones lead the next sweep."""
+    ok = failed = 0
+    limited: dict[str, int] = {}
+    boards = sorted(boards, key=lambda b: (b.last_fetched_at is not None, b.last_fetched_at))
+    for board in boards:
+        centre = board.token.partition("/")[2].partition("/")[0]
+        if limited.get(centre, 0) >= WORKDAY_GIVE_UP_AFTER:
+            failed += 1
+            continue
+        try:
+            rows = fetch_board(board, client)
+        except Exception as exc:
+            limited[centre] = limited.get(centre, 0) + 1 if _status(exc) == 429 else 0
+            if limited[centre] == WORKDAY_GIVE_UP_AFTER:
+                logger.warning("workday %s keeps rate limiting, skipping its other boards: %s", centre, exc)
+            _save_board_result(board, None, exc)
+            failed += 1
+            continue
+        limited[centre] = 0
+        try:
+            _save_board_result(board, rows)
+            ok += 1
+        except Exception:
+            logger.exception("saving board %s failed", board)
+            failed += 1
+    return ok, failed
+
+
+def _with_known_jobs(board: JobBoard) -> JobBoard:
+    """Attach the board's stored jobs, so its fetcher only opens pages it hasn't read.
+    Runs on the sweep thread: fetch threads don't use the database."""
+    if board.ats in OPENS_JOB_PAGES:
+        board.known_jobs = {j.pop("external_id"): j for j in Job.objects.filter(board=board).values(
+            "external_id", "title", "location", "posted_at")}
+    return board
 
 
 def refresh_boards(boards=None) -> tuple[int, int]:
-    """Fetch every active board concurrently. Returns (ok, failed)."""
+    """Fetch every board due (Workday one at a time, the rest concurrently). Returns (ok, failed)."""
     if boards is None:
         sync_boards_from_file()
-        boards = list(JobBoard.objects.filter(is_active=True))
+        boards = boards_to_sweep()
+    workday = [b for b in boards if b.ats == JobBoard.ATS.WORKDAY]
     ok = failed = 0
     headers = {"User-Agent": "EvaluLabs-Jobs/1.0 (+https://evalulabs.dev)"}
     with httpx.Client(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
         # Second pass retries this sweep's failures at low concurrency (timeouts under load are common).
-        pending, workers = list(boards), max(1, settings.JOB_FETCH_CONCURRENCY)
+        pending, workers = [b for b in boards if b.ats != JobBoard.ATS.WORKDAY], max(1, settings.JOB_FETCH_CONCURRENCY)
         for last_pass in (False, True):
             retry = []
             with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -556,7 +1117,7 @@ def refresh_boards(boards=None) -> tuple[int, int]:
                 # thread, and finished futures hold their whole payload in RAM
                 # until consumed. Batching keeps a sweep's footprint bounded.
                 for start in range(0, len(pending), workers * 2):
-                    futures = {pool.submit(fetch_board, b, client): b for b in pending[start:start + workers * 2]}
+                    futures = {pool.submit(fetch_board, _with_known_jobs(b), client): b for b in pending[start:start + workers * 2]}
                     for fut in as_completed(futures):
                         board = futures.pop(fut)
                         try:
@@ -565,7 +1126,7 @@ def refresh_boards(boards=None) -> tuple[int, int]:
                             if not last_pass:
                                 retry.append(board)
                                 continue
-                            _save_board_result(board, None, f"{type(exc).__name__}: {exc}")
+                            _save_board_result(board, None, exc)
                             failed += 1
                             continue
                         try:
@@ -579,7 +1140,8 @@ def refresh_boards(boards=None) -> tuple[int, int]:
             pending, workers = retry, min(workers, 4)
             if not pending:
                 break
-    return ok, failed
+        wd_ok, wd_failed = _refresh_workday(workday, client)
+    return ok + wd_ok, failed + wd_failed
 
 
 def refresh_jobs() -> tuple[int, list[str]]:
@@ -618,7 +1180,7 @@ def _run_sweep() -> None:
     _, errors = refresh_jobs()
     ok, failed = refresh_boards()
     # Postings organizations make on EvaluLabs (source "evalulabs") follow their
-    # own lifecycle in apps/enterprise/openings.py, not the 60-day feed age.
+    # own lifecycle in apps/enterprise/openings.py, not the feed's JOB_MAX_AGE_DAYS.
     Job.objects.filter(posted_at__lt=_max_age_cutoff()).exclude(source="evalulabs").delete()
     try:
         backfill_descriptions()
@@ -649,8 +1211,9 @@ def _run_sweep_in_thread() -> None:
         close_old_connections()
 
 
-# A sweep takes minutes; one still "running" after this died with its process.
-STUCK_SWEEP = timedelta(hours=1)
+# A sweep takes minutes (paced Workday requests included); one still "running"
+# after this died with its process.
+STUCK_SWEEP = timedelta(hours=2)
 
 
 def _sweep_due(state, interval):
@@ -702,11 +1265,35 @@ def _fetch_description_html(job: Job, client=httpx) -> str:
         # https://<tenant>.<wdN>.myworkdayjobs.com/<site>/job/... -> .../wday/cxs/<tenant>/<site>/job/...
         host, _, path = job.url.partition(".myworkdayjobs.com/")
         api = f"{host}.myworkdayjobs.com/wday/cxs/{token}/{path}"
-        data = client.get(api, timeout=TIMEOUT).raise_for_status().json()
+        # A candidate opening one job (plain httpx) shouldn't wait behind the sweep's pacing.
+        data = (client.get(api, timeout=TIMEOUT).raise_for_status() if client is httpx
+                else _workday_send(client.get, api, timeout=TIMEOUT)).json()
         return (data.get("jobPostingInfo") or {}).get("jobDescription") or ""
     if job.source == "greenhouse":
         data = client.get(GREENHOUSE_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
         return html.unescape(data.get("content") or "")
+    if job.source == "oracle":
+        host, _, path = job.url.partition("://")[2].partition("/")
+        site = path.partition("/sites/")[2].partition("/")[0]
+        url = ORACLE_JOB.format(host=host, site=site, id=job.external_id.rpartition(":")[2])
+        items = client.get(url, timeout=TIMEOUT).raise_for_status().json().get("items") or [{}]
+        return "".join(items[0].get(k) or "" for k in (
+            "ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
+    if job.source == "eightfold":
+        data = _eightfold_get(client, job.url.partition("://")[2].partition("/")[0],
+                              f"/api/apply/v2/jobs/{post_id}?domain={token}",
+                              f"/api/pcsx/position_details?position_id={post_id}&domain={token}&hl=en")
+        return data.get("job_description") or data.get("jobDescription") or ""
+    if job.source in ("successfactors", "talentbrew", "phenom", "avature"):
+        page = client.get(job.url, timeout=TIMEOUT, follow_redirects=True).raise_for_status().text
+        if job.source == "successfactors":
+            return _successfactors_description(page)
+        if job.source == "talentbrew":
+            return html.unescape(_job_posting(page).get("description") or "")
+        if job.source == "phenom":
+            detail, _ = json.JSONDecoder(strict=False).raw_decode("{" + page.partition('"jobDetail":{')[2])
+            return ((detail.get("data") or {}).get("job") or {}).get("description") or ""
+        return "<br>".join(_AVATURE_FIELD_RE.findall(page))
     data = client.get(SMARTRECRUITERS_JOB.format(token=token, id=post_id), timeout=TIMEOUT).raise_for_status().json()
     sections = ((data.get("jobAd") or {}).get("sections") or {}).values()
     return "".join(f"<h3>{s.get('title') or ''}</h3>{s.get('text') or ''}" for s in sections if s.get("text"))
@@ -715,11 +1302,13 @@ def _fetch_description_html(job: Job, client=httpx) -> str:
 DESCRIPTION_FIELDS = ["description", "skills", "level", "exp_min", "exp_max", "work_mode"]
 
 
-def _populate_description(job: Job, client) -> bool:
+def _populate_description(job: Job, client, raise_refused: bool = False) -> bool:
     """Network and parsing only. The sweep thread owns all database writes."""
     try:
         content = _fetch_description_html(job, client)
     except Exception as exc:
+        if raise_refused and _refused(exc):
+            raise
         logger.info("%s description fetch failed for %s: %s", job.source, job.pk, exc)
         return False
     job.description = _clean_description(content)[:MAX_DESCRIPTION]
@@ -749,9 +1338,12 @@ def backfill_descriptions(limit: int | None = None) -> int:
     limit = settings.JOB_DESCRIPTION_BACKFILL if limit is None else limit
     if limit <= 0:
         return 0
-    missing = Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__isnull=False)
-    ids = list(missing.order_by("-in_india", "-posted_at", "pk").values_list("pk", flat=True)[:limit])
-    if not ids:
+    # A switched-off board's postings can't be fetched either.
+    missing = Job.objects.filter(source__in=LAZY_DESCRIPTION_SOURCES, description="", board__is_active=True)
+    newest = missing.order_by("-in_india", "-posted_at", "pk").values_list("pk", flat=True)
+    workday_ids = list(newest.filter(source="workday")[:min(limit, WORKDAY_DESCRIPTIONS)])
+    ids = list(newest.exclude(source="workday")[:limit - len(workday_ids)])
+    if not ids and not workday_ids:
         return 0
 
     # Bound both the fetched payload and Django's bulk-update expressions.
@@ -759,12 +1351,34 @@ def backfill_descriptions(limit: int | None = None) -> int:
     batch_size = 50
     workers = max(1, settings.JOB_FETCH_CONCURRENCY)
     updated = 0
-    with httpx.Client(timeout=TIMEOUT) as client, ThreadPoolExecutor(max_workers=workers) as pool:
-        for start in range(0, len(ids), batch_size):
-            jobs = list(missing.filter(pk__in=ids[start:start + batch_size]).order_by())
-            results = pool.map(lambda job: _populate_description(job, client), jobs)
-            ready = [job for job, filled in zip(jobs, results) if filled]
+
+    def fill(pks, fetch_all) -> None:
+        nonlocal updated
+        for start in range(0, len(pks), batch_size):
+            jobs = list(missing.filter(pk__in=pks[start:start + batch_size]).order_by())
+            ready = [job for job, filled in zip(jobs, fetch_all(jobs)) if filled]
             # A candidate may have already opened the job while we fetched it.
             if ready:
                 updated += missing.bulk_update(ready, DESCRIPTION_FIELDS)
+
+    refused = set()  # sites that turned us away; skipped for the rest of this sweep
+
+    def populate(job) -> bool:
+        # Greenhouse and SmartRecruiters each serve every company from one API.
+        host = job.source if job.source in ("greenhouse", "smartrecruiters") else urlsplit(job.url).netloc
+        # Workday rate limits per data centre, but shows a bot check per company.
+        centre = host.split(".")[1] if job.source == "workday" else host
+        if refused & {host, centre}:
+            return False
+        try:
+            return _populate_description(job, client, raise_refused=True)
+        except Exception as exc:
+            logger.warning("%s refused a description, skipping its others: %s", host, exc)
+            refused.add(host if isinstance(exc, BotCheckBlocked) else centre)
+            return False
+
+    with httpx.Client(timeout=TIMEOUT) as client:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            fill(ids, lambda jobs: pool.map(populate, jobs))
+        fill(workday_ids, lambda jobs: map(populate, jobs))
     return updated

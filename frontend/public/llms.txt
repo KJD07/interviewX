@@ -26,7 +26,7 @@ E-V-A-L-U Labs.
 - Profile filled in from an uploaded resume, then editable.
 - Live jobs from 1,100+ companies' own public career boards (Greenhouse, Lever,
   Ashby, SmartRecruiters, Workday, Keka, Freshteam) plus two remote-job feeds.
-  Refreshed every few hours; postings older than 60 days are removed. Roles in
+  Refreshed every few hours; postings older than 15 days are removed. Roles in
   or open to India are shown first, with a Worldwide option. Filters for skills,
   location, work mode, experience and a profile match score.
 - ATS resume check against any job: score breakdown (skills and keywords,

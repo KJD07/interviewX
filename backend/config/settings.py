@@ -281,7 +281,7 @@ TYPESAFE_MODEL = os.environ.get("TYPESAFE_MODEL", "jev-latest")
 # (manage.py sweep_jobs); requests fall back to triggering it lazily.
 JOB_REFRESH_HOURS = int(os.environ.get("JOB_REFRESH_HOURS", "5"))
 # Jobs posted longer ago than this are skipped at ingest and deleted every sweep.
-JOB_MAX_AGE_DAYS = int(os.environ.get("JOB_MAX_AGE_DAYS", "60"))
+JOB_MAX_AGE_DAYS = int(os.environ.get("JOB_MAX_AGE_DAYS", "15"))
 # Parallel HTTP fetches per sweep over the ~1000 company boards (apps.careers.feeds).
 JOB_FETCH_CONCURRENCY = int(os.environ.get("JOB_FETCH_CONCURRENCY", "4"))
 # Greenhouse/SmartRecruiters/Workday list payloads have no description; each sweep

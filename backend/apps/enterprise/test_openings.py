@@ -98,7 +98,7 @@ class JobOpeningTests(TestCase):
             listed = self.cand.get("/api/careers/jobs/", {"q": "backend"}).json()["results"]
         self.assertIn(opening.pk, [j["opening_id"] for j in listed])
 
-        # The feed's 60-day age purge leaves organizations' postings alone.
+        # The feed's age purge leaves organizations' postings alone.
         Job.objects.filter(pk=mirror.pk).update(posted_at=timezone.now() - timedelta(days=200))
         Job.objects.filter(posted_at__lt=feeds._max_age_cutoff()).exclude(source="evalulabs").delete()
         self.assertTrue(Job.objects.filter(pk=mirror.pk).exists())
