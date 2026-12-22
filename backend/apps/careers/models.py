@@ -4,8 +4,10 @@ from django.db import models
 
 class JobBoard(models.Model):
     """One company's public careers board on a keyless ATS API (Greenhouse,
-    Lever, Ashby, SmartRecruiters, Keka, Workday, Freshteam). Seeded from data/job_boards.json; manageable in admin.
-    A board that keeps failing (e.g. the company left that ATS) deactivates itself."""
+    Lever, Ashby, SmartRecruiters, Keka, Workday, Freshteam, Oracle, Eightfold, Rippling) or
+    Amazon's own. Seeded from data/job_boards.json; manageable in admin.
+    A board that keeps failing (e.g. the company left that ATS) switches itself
+    off and is retried daily, coming back on by itself once it answers."""
 
     class ATS(models.TextChoices):
         GREENHOUSE = "greenhouse"
@@ -15,6 +17,18 @@ class JobBoard(models.Model):
         KEKA = "keka"            # token = <subdomain> of <subdomain>.keka.com
         WORKDAY = "workday"      # token = <tenant>/<wdN>/<site>; India roles only when the tenant has an India facet
         FRESHTEAM = "freshteam"  # token = <subdomain> of <subdomain>.freshteam.com
+        ORACLE = "oracle"        # token = <host>/<site> of an Oracle Recruiting careers site; India roles only
+        EIGHTFOLD = "eightfold"  # token = <careers host>/<company domain>; India roles only
+        RIPPLING = "rippling"    # token = slug of ats.rippling.com/<slug>/jobs; India roles only
+        AMAZON = "amazon"        # amazon.jobs; token = ISO country code (IND)
+        # Companies' own careers sites; all India roles only.
+        SUCCESSFACTORS = "successfactors"  # token = <careers host>
+        TALENTBREW = "talentbrew"  # token = <careers host>
+        PHENOM = "phenom"        # token = <careers host>/<country>/<lang>, as in the site's URLs
+        BRASSRING = "brassring"  # token = <host>/<partner id>/<site id>
+        AVATURE = "avature"      # token = <host>/<locale>/<portal>
+        IBM = "ibm"              # token = country name
+        APPLE = "apple"          # token = jobs.apple.com location slug
 
     ats = models.CharField(max_length=20, choices=ATS.choices)
     token = models.CharField(max_length=120)
@@ -24,6 +38,9 @@ class JobBoard(models.Model):
     last_fetched_at = models.DateTimeField(null=True, blank=True)
     last_job_count = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=200, blank=True)
+    # SuccessFactors sites that never state a posting date: job id -> [first seen, title],
+    # or null for jobs already listed when we first looked (their age is unknown).
+    first_seen = models.JSONField(default=dict, blank=True, editable=False)
 
     class Meta:
         ordering = ["company"]

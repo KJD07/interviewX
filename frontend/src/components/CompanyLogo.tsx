@@ -14,6 +14,9 @@ const ATS_HOSTS = [
   "workable.com",
   "myworkdayjobs.com",
   "smartrecruiters.com",
+  "oraclecloud.com",
+  "eightfold.ai",
+  "rippling.com",
 ];
 
 function guessDomains(company: string, url?: string): string[] {

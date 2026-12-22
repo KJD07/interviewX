@@ -1519,7 +1519,7 @@ export interface JobFilters {
   exp_min?: number; // years range; exp_max === 15 means "15+"
   exp_max?: number;
   best_match?: boolean; // only jobs relevant to the profile (a filter, independent of sort)
-  posted?: "" | "1" | "3" | "7" | "30";
+  posted?: "" | "1" | "3" | "7";
   sort?: "recent" | "match";
   page?: number;
 }

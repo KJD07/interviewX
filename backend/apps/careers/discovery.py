@@ -10,7 +10,8 @@ skipped. For each of the rest we
   1. read its careers page — the given careers_url, or else <name>.com/.ai/.io
      (/.in for India-only lists) + "/careers" — plus a few same-site
      "jobs"/"openings" links, and pick out links to an ATS we can fetch:
-     Greenhouse, Lever, Ashby, SmartRecruiters, Keka, Workday, Freshteam;
+     Greenhouse, Lever, Ashby, SmartRecruiters, Keka, Workday, Freshteam,
+     Oracle Recruiting, Eightfold, Rippling;
   2. guess board slugs from the company name ("Urban Company" -> urbancompany,
      urban-company) on the ATSs whose boards are addressed by slug alone;
   3. verify every candidate by running the real board fetcher (feeds.fetch_board).
@@ -65,6 +66,11 @@ DETECTORS = [
     # wdN.myworkdaysite.com/recruiting/<tenant>/<site> — same tenant, served at <tenant>.wdN.myworkdayjobs.com too.
     (JobBoard.ATS.WORKDAY, re.compile(
         r"(wd\d+)\.myworkdaysite\.com/(?:[a-z]{2}-[A-Z]{2}/)?recruiting/([a-z0-9_-]+)/([a-z0-9_-]+)", re.I)),
+    (JobBoard.ATS.ORACLE, re.compile(
+        r"([a-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/(?:[a-z-]+/)?sites/([a-z0-9_-]+)", re.I)),
+    (JobBoard.ATS.RIPPLING, re.compile(r"ats\.rippling\.com/(?:[a-z]{2}-[A-Z]{2}/)?([a-z0-9_-]+)/jobs", re.I)),
+    (JobBoard.ATS.EIGHTFOLD, re.compile(
+        r"([a-z0-9-]+\.eightfold\.ai)/careers/?\?(?:[^\"'\s<>]*?&(?:amp;)?)?domain=([a-z0-9.-]+)", re.I)),
 ]
 # Path segments the patterns above can capture that aren't board tokens.
 NOT_TOKENS = {"embed", "v1", "api", "static", "assets", "cdn", "js", "css", "www", "jobs", "wday", "job", "widgets", "hire"}
@@ -104,6 +110,8 @@ def detect_boards(html: str) -> list[tuple[str, str]]:
                 if site.lower() in NOT_TOKENS:
                     continue
                 token = f"{tenant}/{wd}/{site}"
+            elif ats in (JobBoard.ATS.ORACLE, JobBoard.ATS.EIGHTFOLD):
+                token = f"{m.group(1).lower()}/{m.group(2)}"
             else:
                 token = m.group(1).strip(".")
                 if token.lower() in NOT_TOKENS or len(token) < 2:

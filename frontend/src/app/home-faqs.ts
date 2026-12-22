@@ -14,7 +14,7 @@ export const HOME_FAQS = [
   {
     question: "Where do the jobs on EvaluLabs come from?",
     answer:
-      "Jobs come straight from more than 1,100 companies' own public career boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Keka and Freshteam), plus two remote-job feeds. The list refreshes every few hours, closed roles disappear, and postings older than 60 days are removed. Roles in India or open to India are shown first, with a Worldwide option.",
+      "Jobs come straight from more than 1,100 companies' own public career boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workday, Oracle, Eightfold, Keka and others), plus two remote-job feeds. The list refreshes every few hours, closed roles disappear, and postings older than 15 days are removed. Roles in India or open to India are shown first, with a Worldwide option.",
   },
   {
     question: "How does the EvaluLabs ATS resume check work?",
