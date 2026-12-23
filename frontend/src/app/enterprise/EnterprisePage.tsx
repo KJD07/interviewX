@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
+import MessageText from "@/components/MessageText";
 import PaginationControls from "@/components/PaginationControls";
 import { useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
 import { Skeleton } from "@/components/Skeleton";
@@ -265,6 +266,10 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
         <br />
         Ideal Answer
       </div>
+      <p className="text-sm leading-[1.55] mb-[18px]" style={{ color: "var(--color-night-dim)" }}>
+        Question includes code? Put <code className="font-mono">```</code> on its own line before and after the
+        code. Candidates see a code block, and the interviewer&apos;s voice points to it instead of reading it out.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -322,7 +327,7 @@ function RoundQuestions({ questions }: { questions: OrgQuestion[] }) {
           <div className="flex items-start gap-2">
             <span className="text-xs tabular-nums pt-0.5 font-bold" style={{ color: "var(--ink-faint)" }}>{index + 1}.</span>
             <div className="min-w-0 flex-1">
-              <p className="whitespace-pre-line break-words" style={{ color: "var(--ink)" }}>{question.question_text}</p>
+              <div style={{ color: "var(--ink)" }}><MessageText text={question.question_text} /></div>
               <span
                 className="mt-1.5 inline-block text-[11.5px] px-2 py-0.5 rounded-full font-bold"
                 style={{ border: "1px solid var(--border-mid)", color: "var(--ink-dim)" }}

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { organizations } from "@/lib/api";
 import type { InviteTranscript, OrgCandidateInvite } from "@/lib/api";
+import MessageText from "@/components/MessageText";
 import QuestionBreakdown from "@/components/QuestionBreakdown";
 import {
   AssessmentNotice, DecisionBar, ScoreSummary, StatusBadge, formatDuration, type InviteDetailEntry,
@@ -79,9 +80,9 @@ function TranscriptSection({ inviteId, startOpen }: { inviteId: number; startOpe
                 return (
                   <li key={index}>
                     {opensQuestion && (
-                      <p className="mt-3 mb-1 text-xs font-bold" style={{ color: "var(--ink-faint)" }}>
-                        Q{(turn.question ?? 0) + 1}. {questionText(turn.question)}
-                      </p>
+                      <div className="mt-3 mb-1 text-xs font-bold" style={{ color: "var(--ink-faint)" }}>
+                        Q{(turn.question ?? 0) + 1}. <MessageText text={questionText(turn.question) ?? ""} />
+                      </div>
                     )}
                     <div
                       className="rounded-lg px-3 py-2 text-sm"
@@ -96,8 +97,10 @@ function TranscriptSection({ inviteId, startOpen }: { inviteId: number; startOpe
                       </p>
                       {turn.workspace ? (
                         <pre className="overflow-x-auto whitespace-pre-wrap text-xs font-mono">{turn.text}</pre>
-                      ) : (
+                      ) : candidate ? (
                         <p className="whitespace-pre-wrap">{turn.text}</p>
+                      ) : (
+                        <MessageText text={turn.text} />
                       )}
                     </div>
                   </li>
