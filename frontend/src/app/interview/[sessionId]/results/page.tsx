@@ -8,6 +8,7 @@ import type { InterviewSession } from "@/lib/api";
 import { planOf, isPaidPlan } from "@/lib/plans";
 import RealInterviewReportModal from "@/components/RealInterviewReportModal";
 import ReviewCard from "@/components/ReviewCard";
+import MessageText from "@/components/MessageText";
 import QuestionBreakdown from "@/components/QuestionBreakdown";
 
 // ── Score ring ────────────────────────────────────────────────────────────────
@@ -77,7 +78,7 @@ function TranscriptBubble({ msg }: { msg: { role: "user" | "ai"; text: string; t
             : { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--border-mid)" }
         }
       >
-        {msg.text}
+        {isUser ? <span className="whitespace-pre-wrap break-words">{msg.text}</span> : <MessageText text={msg.text} />}
       </div>
     </div>
   );

@@ -6,12 +6,14 @@ import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { interviews, ApiError } from "@/lib/api";
 import type { BrowserInterviewEndReason, InterviewSession, WorkspacePayload } from "@/lib/api";
+import MessageText from "@/components/MessageText";
 import CodeWorkspace from "@/components/interview/CodeWorkspace";
 import SystemDesignWorkspace from "@/components/interview/SystemDesignWorkspace";
 import { useProctoring } from "@/hooks/useProctoring";
 import { useLiveCameraPublisher } from "@/hooks/useLiveCameraPublisher";
 import MicCheck, { MicProblemCard } from "@/components/interview/MicCheck";
 import { MicProblem, openMicrophone, speechServiceProblem } from "@/lib/micCheck";
+import { spokenText } from "@/lib/messageText";
 import icon from "@/app/icon.png";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -225,7 +227,7 @@ function Bubble({ msg, speaking }: { msg: Message; speaking?: boolean }) {
                   }
             }
           >
-            {msg.text}
+            {isUser ? <span className="whitespace-pre-wrap">{msg.text}</span> : <MessageText text={msg.text} />}
           </div>
         )}
         <p
@@ -689,7 +691,7 @@ export default function InterviewPage() {
 
     window.speechSynthesis.cancel(); // stop anything currently playing
 
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(spokenText(text));
     const voice = pickVoice();
     if (voice) utter.voice = voice;
     utter.rate = 1;

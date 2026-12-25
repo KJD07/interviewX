@@ -76,7 +76,7 @@ export const enterpriseTour: TourDef = {
       target: "ent-upload",
       placement: "left",
       title: "Upload questions",
-      body: "Download the template, fill in your roles, rounds and questions, and upload it. New rounds can be used in invites straight away.",
+      body: "Download the template, fill in your roles, rounds and questions, and upload it. If a question includes code, put ``` on the line before and after it: candidates see a code block, and the interviewer's voice points to it instead of reading it out. New rounds can be used in invites straight away.",
     },
     {
       id: "openings",

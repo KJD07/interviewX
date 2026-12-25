@@ -1,3 +1,4 @@
+import MessageText from "@/components/MessageText";
 import type { QuestionResult } from "@/lib/api";
 import { answeredScore, scoreTone, topicSummary, verdict } from "@/lib/questionVerdict";
 
@@ -63,10 +64,10 @@ export default function QuestionBreakdown({
               style={{ background: "var(--surface)", border: "2px solid var(--ink)" }}
             >
               <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-medium min-w-0" style={{ color: "var(--ink)" }}>
+                <div className="text-sm font-medium min-w-0" style={{ color: "var(--ink)" }}>
                   <span style={{ color: "var(--ink-faint)" }}>Q{q.index + 1}. </span>
-                  {q.question}
-                </p>
+                  <MessageText text={q.question} />
+                </div>
                 <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color }}>
                   {label}
                   {q.score !== null && ` · ${q.score}/10`}
