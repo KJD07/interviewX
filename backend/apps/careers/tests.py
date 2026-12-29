@@ -1089,6 +1089,17 @@ class CareersAPITests(TestCase):
         self.assertEqual(r.data["ats_quota"], {"limit": 5, "used": 0})
         self.assertEqual(r.data["tailor_quota"], {"limit": 5, "used": 0})
 
+    def test_pages_never_repeat_or_skip_jobs_posted_at_the_same_time(self):
+        Job.objects.all().delete()
+        day = timezone.now() - timedelta(days=1)  # boards often give only a date
+        ids = [make_job(title=f"Python Developer {i}", company=f"Co {i}", posted_at=day).pk for i in range(45)]
+        Job.objects.filter(pk__in=ids[::2]).update(level="")  # rows no longer stored in id order
+        for query in ("", "&q=python"):
+            pages = [self.c.get(f"/api/careers/jobs/?page={n}{query}").data for n in (1, 2, 3)]
+            self.assertEqual([(p["count"], p["page_size"], len(p["results"])) for p in pages],
+                             [(45, 20, 20), (45, 20, 20), (45, 20, 5)])
+            self.assertEqual([j["id"] for p in pages for j in p["results"]], ids[::-1])
+
     def test_resume_check_and_daily_cap(self):
         url = f"/api/careers/jobs/{self.job.id}/resume-check/"
         r = self.c.post(url, {"resume_text": RESUME}, format="json")
@@ -1436,12 +1447,12 @@ class SavedAndApplicationsTests(TestCase):
     def test_save_and_unsave(self):
         self.assertEqual(self.c.post(f"/api/careers/jobs/{self.job.id}/save/").status_code, 200)
         self.c.post(f"/api/careers/jobs/{self.job.id}/save/")  # idempotent
-        saved = self.c.get("/api/careers/saved/").data
+        saved = self.c.get("/api/careers/saved/").data["results"]
         self.assertEqual(len(saved), 1)
         self.assertTrue(saved[0]["is_live"])
         self.assertTrue(self.c.get("/api/careers/jobs/").data["results"][0]["saved"])
         self.c.delete(f"/api/careers/jobs/{self.job.id}/save/")
-        self.assertEqual(self.c.get("/api/careers/saved/").data, [])
+        self.assertEqual(self.c.get("/api/careers/saved/").data["results"], [])
 
     def test_apply_tracker(self):
         r = self.c.post("/api/careers/applications/", {"job_id": self.job.id}, format="json")
@@ -1454,14 +1465,34 @@ class SavedAndApplicationsTests(TestCase):
         manual = self.c.post("/api/careers/applications/", {"title": "SDE", "company": "Elsewhere"}, format="json")
         self.assertEqual(manual.status_code, 201)
         self.assertFalse(manual.data["is_live"])
-        self.assertEqual(len(self.c.get("/api/careers/applications/").data), 2)
+        listed = self.c.get("/api/careers/applications/").data
+        self.assertEqual(listed["count"], 2)
+        self.assertEqual(listed["status_counts"],
+                         {"applied": 1, "interviewing": 1, "offer": 0, "rejected": 0, "withdrawn": 0})
+
+    def test_applications_and_saved_jobs_are_paged(self):
+        for i in range(11):
+            JobApplication.objects.create(user=self.user, title=f"R{i}", company="Co")
+            SavedJob.objects.create(user=self.user, title=f"R{i}", company="Co")
+        for url in ("/api/careers/applications/", "/api/careers/saved/"):
+            first, second = (self.c.get(f"{url}?page={n}").data for n in (1, 2))
+            self.assertEqual((first["count"], first["page_size"]), (11, 10))
+            self.assertEqual([r["title"] for r in first["results"] + second["results"]],
+                             [f"R{i}" for i in range(10, -1, -1)])
+        self.assertEqual(self.c.get("/api/careers/applications/?page=2").data["status_counts"]["applied"], 11)
+        # Removing the only row of the last page shows the page before it.
+        JobApplication.objects.filter(title="R0").delete()
+        last = self.c.get("/api/careers/applications/?page=2").data
+        self.assertEqual((last["page"], len(last["results"])), (1, 10))
+        for junk in ("abc", "-3", "0"):
+            self.assertEqual(self.c.get(f"/api/careers/saved/?page={junk}").data["page"], 1)
 
     def test_other_users_rows_hidden(self):
         app = JobApplication.objects.create(user=User.objects.create_user(username="o", email="o@ex.com"),
                                             title="X", company="Y")
         self.assertEqual(self.c.patch(f"/api/careers/applications/{app.id}/", {"status": "offer"},
                                       format="json").status_code, 404)
-        self.assertEqual(self.c.get("/api/careers/applications/").data, [])
+        self.assertEqual(self.c.get("/api/careers/applications/").data["results"], [])
 
 
 class JobFilterAndMatchTests(TestCase):

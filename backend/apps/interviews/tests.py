@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from apps.companies.models import Company, InterviewQuestion, Role, Round
 from apps.enterprise.models import Organization, OrgCandidateInvite
 
-from .models import InterviewSession
+from .models import InterviewSession, RealInterviewReport
 from .views import _format_workspace_submission
 
 User = get_user_model()
@@ -234,6 +234,65 @@ class EndInterviewScoringTests(TestCase):
         self.assertTrue(self.session.time_expired)
         self.assertEqual(self.session.end_reason, InterviewSession.EndReason.TIME_EXPIRED)
         self.assertEqual(self.session.status, InterviewSession.Status.SCORING)
+
+
+class SessionListAndSummaryTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="hist", email="hist@ex.com", password="pw12345!")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.google, self.stripe = (
+            Round.objects.create(role=Role.objects.create(company=Company.objects.create(name=name), title=title), title="T")
+            for name, title in (("Google", "SDE"), ("Stripe", "Backend Engineer")))
+
+    def _session(self, round_obj, status="completed", user=None, **scores):
+        return InterviewSession.objects.create(user=user or self.user, round=round_obj, status=status, scores=scores)
+
+    def _ids(self, query=""):
+        return [s["id"] for s in self.client.get(f"/api/interviews/?page_size=50{query}").json()["results"]]
+
+    def test_list_is_paged_searched_and_filtered(self):
+        google = [self._session(self.google, overall=5).pk for _ in range(6)]
+        live = self._session(self.stripe, status="in_progress").pk
+        self._session(self.google, user=User.objects.create_user(username="h2", email="h2@ex.com", password="pw12345!"))
+
+        first, second = (self.client.get(f"/api/interviews/?page={n}").json() for n in (1, 2))
+        self.assertEqual((first["count"], first["page_size"]), (7, 5))
+        self.assertEqual([s["id"] for s in first["results"] + second["results"]], [live, *google[::-1]])
+        self.assertEqual(self._ids("&status=in_progress"), [live])
+        self.assertEqual(self._ids("&q=stripe"), [live])
+        self.assertEqual(self._ids("&q=google+sde&status=completed"), google[::-1])
+        self.assertEqual(self._ids(f"&q=session+%23{live}"), [live])
+        self.assertEqual(self._ids("&q=%25"), [])  # "%" is text, not a wildcard
+        for junk, size in (("0", 1), ("9999", 100), ("x", 5)):
+            self.assertEqual(self.client.get(f"/api/interviews/?page_size={junk}").json()["page_size"], size)
+
+    def test_summary_covers_every_session_not_one_page(self):
+        for score in range(14):  # oldest to newest: 0, 1, ... 9, 0, 1, 2, 3
+            self._session(self.google, overall=score % 10, communication=7, technical=6.5)
+        last = self._session(self.stripe)  # completed without scores
+        live = self._session(self.stripe, status="in_progress", overall=10)
+        body = self.client.get("/api/interviews/summary/").json()
+        self.assertEqual((body["total"], body["completed"]), (16, 15))
+        self.assertEqual((body["average_overall"], body["average_communication"], body["average_technical"]), (3.6, 7, 6.5))
+        self.assertEqual(body["best_overall"], 9)
+        self.assertEqual(body["overall_trend"], [2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3])
+        self.assertEqual((body["ongoing"]["id"], body["last_completed"]["id"]), (live.pk, last.pk))
+        self.assertNotIn("transcript", body["ongoing"])
+
+
+class RealInterviewReportListTests(TestCase):
+    def test_reports_are_paged_newest_first_and_private(self):
+        user = User.objects.create_user(username="rep", email="rep@ex.com", password="pw12345!")
+        other = User.objects.create_user(username="rep2", email="rep2@ex.com", password="pw12345!")
+        ids = [RealInterviewReport.objects.create(
+            user=user, had_recent_interview="yes", company_name=f"Co {i}").pk for i in range(6)]
+        RealInterviewReport.objects.create(user=other, had_recent_interview="yes")
+        client = APIClient()
+        client.force_authenticate(user)
+        first, second = (client.get(f"/api/interviews/real-reports/?page={n}").json() for n in (1, 2))
+        self.assertEqual((first["count"], first["page_size"]), (6, 5))
+        self.assertEqual([r["id"] for r in first["results"] + second["results"]], ids[::-1])
 
 
 class SessionIsReadOnlyTests(TestCase):
@@ -463,7 +522,9 @@ class EnterpriseInterviewBoundaryTests(TestCase):
         self.assertEqual(result["scores"], {})
         self.assertEqual(result["feedback"], "")
         self.assertEqual(result["transcript"], [])
-        self.assertEqual(self.client.get("/api/interviews/").json(), [])
+        self.assertEqual(self.client.get("/api/interviews/").json()["count"], 0)
+        summary = self.client.get("/api/interviews/summary/").json()
+        self.assertEqual((summary["total"], summary["best_overall"], summary["last_completed"]), (0, None, None))
         self.assertEqual(self.client.get("/api/interviews/progress/").json()["total_completed"], 0)
 
 

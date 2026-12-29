@@ -203,9 +203,18 @@ function ApplicantsContent() {
     organizations.openings.get(openingId).then(setOpening).catch((err) =>
       setError(err instanceof ApiError && err.status === 404 ? "This opening doesn't exist (archived postings are deleted after 15 days)." : "Couldn't load this opening."));
   }, [openingId]);
+  const latestLoad = useRef(0);
   const loadPage = useCallback(() => {
+    const load = ++latestLoad.current; // a slower, older response must not replace a newer page
     organizations.openings.applications(openingId, { status, sort, q: query.trim(), page: pageNo })
-      .then((p) => { setPage(p); setPicked(new Set()); }).catch(() => setPage({ results: [], count: 0, page: 1, page_size: 20 }));
+      .then((p) => {
+        if (load !== latestLoad.current) return;
+        // Inviting everyone on the last page of a tab leaves that page empty: step back.
+        if (!p.results.length && p.count > 0) { setPageNo(Math.ceil(p.count / p.page_size)); return; }
+        setPage(p);
+        setPicked(new Set());
+      })
+      .catch(() => { if (load === latestLoad.current) setPage({ results: [], count: 0, page: 1, page_size: 20 }); });
   }, [openingId, status, sort, query, pageNo]);
 
   useEffect(loadOpening, [loadOpening]);
@@ -252,7 +261,7 @@ function ApplicantsContent() {
           <input aria-label="Search applicants" value={query} onChange={(e) => { setQuery(e.target.value); setPageNo(1); }}
             placeholder="Search by name or headline…" className="min-w-[200px] flex-1 rounded-full px-4 py-2 text-sm outline-none"
             style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)", color: "var(--ink)" }} />
-          <select aria-label="Sort applicants" value={sort} onChange={(e) => setSort(e.target.value as "match" | "recent")}
+          <select aria-label="Sort applicants" value={sort} onChange={(e) => { setSort(e.target.value as "match" | "recent"); setPageNo(1); }}
             className="rounded-full border-2 px-3 py-2 text-sm" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
             <option value="match">Best match first</option>
             <option value="recent">Newest first</option>

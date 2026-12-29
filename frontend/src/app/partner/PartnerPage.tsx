@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import AppShell from "@/components/AppShell";
 import MarketingFooter from "@/components/MarketingFooter";
 import MarketingNav from "@/components/MarketingNav";
+import PaginationControls from "@/components/PaginationControls";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { ApiError, partnerReferrals, type PartnerDashboard } from "@/lib/api";
+import { ApiError, partnerReferrals, type Paged, type PartnerDashboard } from "@/lib/api";
+import { useServerPage } from "@/hooks/useServerPage";
 import { useAuth } from "@/context/AuthContext";
 import { useCurrency, formatPrice, type DisplayCurrency } from "@/lib/currency";
 
@@ -168,6 +170,30 @@ function PartnerPendingCard() {
         </p>
       </div>
     </div>
+  );
+}
+
+function PartnerList<T>({ title, empty, fetchPage, children }: {
+  title: string;
+  empty: string;
+  fetchPage: (page: number) => Promise<Paged<T>>;
+  children: (row: T) => ReactNode;
+}) {
+  const { data, error, pager } = useServerPage(fetchPage);
+  return (
+    <section className="rounded-2xl border p-5" style={{ borderColor: "var(--border)", background: "var(--surface)" }}>
+      <h2 className="font-display text-lg font-semibold mb-4" style={{ color: "var(--ink)" }}>{title}</h2>
+      {error ? (
+        <p role="alert" className="text-sm" style={{ color: "var(--danger)" }}>Couldn&apos;t load this list.</p>
+      ) : !data?.count ? (
+        <p className="text-sm" style={{ color: "var(--ink-dim)" }}>{data ? empty : "Loading…"}</p>
+      ) : (
+        <>
+          <ul className="space-y-3">{data.results.map(children)}</ul>
+          <PaginationControls {...pager} />
+        </>
+      )}
+    </section>
   );
 }
 
@@ -358,90 +384,63 @@ function PartnerDashboardContent() {
             </div>
 
             <div className="grid lg:grid-cols-3 gap-6">
-              <section className="rounded-2xl border p-5" style={{ borderColor: "var(--border)", background: "var(--surface)" }}>
-                <h2 className="font-display text-lg font-semibold mb-4" style={{ color: "var(--ink)" }}>
-                  Open leads
-                </h2>
-                {(data.recent_leads ?? []).length === 0 ? (
-                  <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No open leads — referred signups convert automatically.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {data.recent_leads.map((lead) => (
-                      <li
-                        key={lead.id}
-                        className="rounded-xl px-4 py-3"
-                        style={{ background: "var(--page)" }}
-                      >
-                        <div className="font-medium" style={{ color: "var(--ink)" }}>{lead.company_name}</div>
-                        <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
-                          {lead.contact_email} · {lead.seats_needed} interviews · {lead.status}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+              <PartnerList title="Open leads" empty="No open leads — referred signups convert automatically." fetchPage={partnerReferrals.leads}>
+                {(lead) => (
+                  <li
+                    key={lead.id}
+                    className="rounded-xl px-4 py-3"
+                    style={{ background: "var(--page)" }}
+                  >
+                    <div className="font-medium" style={{ color: "var(--ink)" }}>{lead.company_name}</div>
+                    <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                      {lead.contact_email} · {lead.seats_needed} interviews · {lead.status}
+                    </div>
+                  </li>
                 )}
-              </section>
+              </PartnerList>
 
-              <section className="rounded-2xl border p-5" style={{ borderColor: "var(--border)", background: "var(--surface)" }}>
-                <h2 className="font-display text-lg font-semibold mb-4" style={{ color: "var(--ink)" }}>
-                  Referred organizations
-                </h2>
-                {data.referred_organizations.length === 0 ? (
-                  <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No attributed organizations yet.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {data.referred_organizations.map((org) => (
-                      <li
-                        key={org.organization_id}
-                        className="rounded-xl px-4 py-3"
-                        style={{ background: "var(--page)" }}
-                      >
-                        <div className="font-medium" style={{ color: "var(--ink)" }}>{org.organization_name}</div>
-                        <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
-                          Attributed {new Date(org.attributed_at).toLocaleDateString()} ·
-                          commission until {new Date(org.expires_at).toLocaleDateString()}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+              <PartnerList title="Referred organizations" empty="No attributed organizations yet." fetchPage={partnerReferrals.organizations}>
+                {(org) => (
+                  <li
+                    key={org.organization_id}
+                    className="rounded-xl px-4 py-3"
+                    style={{ background: "var(--page)" }}
+                  >
+                    <div className="font-medium" style={{ color: "var(--ink)" }}>{org.organization_name}</div>
+                    <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                      Attributed {new Date(org.attributed_at).toLocaleDateString()} ·
+                      commission until {new Date(org.expires_at).toLocaleDateString()}
+                    </div>
+                  </li>
                 )}
-              </section>
+              </PartnerList>
 
-              <section className="rounded-2xl border p-5" style={{ borderColor: "var(--border)", background: "var(--surface)" }}>
-                <h2 className="font-display text-lg font-semibold mb-4" style={{ color: "var(--ink)" }}>
-                  Recent commissions
-                </h2>
-                {data.recent_commissions.length === 0 ? (
-                  <p className="text-sm" style={{ color: "var(--ink-dim)" }}>No commission entries yet.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {data.recent_commissions.map((row) => (
-                      <li
-                        key={row.id}
-                        className="rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-                        style={{ background: "var(--page)" }}
-                      >
-                        <div>
-                          <div className="font-medium" style={{ color: "var(--ink)" }}>
-                            {row.organization_name || "Enterprise payment"}
-                          </div>
-                          <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
-                            {new Date(row.created_at).toLocaleDateString()} · {statusLabel(row.status)}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
-                            {moneyFromPaise(row.commission_amount_paise, currency)}
-                          </div>
-                          <div className="text-xs" style={{ color: "var(--ink-dim)" }}>
-                            on {moneyFromPaise(row.gross_amount_paise, currency)}
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+              <PartnerList title="Commissions" empty="No commission entries yet." fetchPage={partnerReferrals.commissions}>
+                {(row) => (
+                  <li
+                    key={row.id}
+                    className="rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+                    style={{ background: "var(--page)" }}
+                  >
+                    <div>
+                      <div className="font-medium" style={{ color: "var(--ink)" }}>
+                        {row.organization_name || "Enterprise payment"}
+                      </div>
+                      <div className="text-xs mt-1" style={{ color: "var(--ink-dim)" }}>
+                        {new Date(row.created_at).toLocaleDateString()} · {statusLabel(row.status)}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
+                        {moneyFromPaise(row.commission_amount_paise, currency)}
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--ink-dim)" }}>
+                        on {moneyFromPaise(row.gross_amount_paise, currency)}
+                      </div>
+                    </div>
+                  </li>
                 )}
-              </section>
+              </PartnerList>
             </div>
           </>
         )}

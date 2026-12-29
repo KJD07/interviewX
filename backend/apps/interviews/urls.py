@@ -6,6 +6,7 @@ from .views import (
     EndInterviewView,
     InterviewSessionDetailView,
     InterviewSessionListCreateView,
+    InterviewSummaryView,
     InterviewStatusView,
     ProgressView,
     RealInterviewReportListCreateView,
@@ -27,5 +28,6 @@ urlpatterns = [
     path("<int:session_id>/chat/", ChatView.as_view(), name="interview-chat"),
     path("<int:session_id>/end/", EndInterviewView.as_view(), name="interview-end"),
     # Real-interview-report form (paid plans submit; own reports listable by anyone)
+    path("summary/", InterviewSummaryView.as_view(), name="interview-summary"),
     path("real-reports/", RealInterviewReportListCreateView.as_view(), name="interview-real-reports"),
 ]

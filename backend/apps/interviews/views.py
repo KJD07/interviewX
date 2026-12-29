@@ -9,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 from django.contrib.auth import get_user_model
 from django.core.exceptions import RequestDataTooBig
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import CharField, Exists, OuterRef, Value
+from django.db.models.functions import Cast, Concat
 from rest_framework import status
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
@@ -23,6 +24,7 @@ from apps.subscriptions.plans import (
     has_insights,
     plan_limit_message,
 )
+from core.paging import paginate, requested_page_size
 from core.openrouter_client import (
     FALLBACK_GRADING_MODEL,
     GRADING_TIMEOUT,
@@ -107,21 +109,77 @@ def _seconds_remaining(session: InterviewSession) -> float:
 
 # ── existing CRUD views (unchanged) ──────────────────────────────────────────
 
+def _own_practice_sessions(user):
+    """The user's practice sessions, newest first; recruiter interviews are never listed to candidates."""
+    return InterviewSession.objects.filter(
+        user=user, round__role__company__organization__isnull=True, org_invite__isnull=True,
+    ).select_related(
+        "round", "round__role", "round__role__company"
+    ).defer("transcript", "feedback", "insights").order_by("-started_at", "-pk")
+
+
+def _session_row(session):
+    return InterviewSessionListSerializer(session).data
+
+
 class InterviewSessionListCreateView(APIView):
     """
-    GET  /api/interviews/  — list the authenticated user's sessions (flat).
+    GET  /api/interviews/?page=&page_size=&status=&q=  — one page of the user's
+         sessions (flat). `q` matches company, role or "Session #<id>".
+         Totals over every session come from InterviewSummaryView.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        sessions = InterviewSession.objects.filter(
-            user=request.user, round__role__company__organization__isnull=True, org_invite__isnull=True,
-        ).select_related(
-            "round", "round__role", "round__role__company"
-        ).defer("transcript", "feedback", "insights").order_by("-started_at")
-        serializer = InterviewSessionListSerializer(sessions, many=True)
-        return Response(serializer.data)
+        params = request.query_params
+        sessions = _own_practice_sessions(request.user)
+        if params.get("status") in InterviewSession.Status.values:
+            sessions = sessions.filter(status=params["status"])
+        query = params.get("q", "").strip()[:100]
+        if query:
+            sessions = sessions.annotate(search_text=Concat(
+                "round__role__company__name", Value(" "), "round__role__title", Value(" Session #"),
+                Cast("pk", CharField()), output_field=CharField(),
+            )).filter(search_text__icontains=query)
+        return Response(paginate(params, sessions, _session_row, page_size=requested_page_size(params, 5)))
+
+
+class InterviewSummaryView(APIView):
+    """
+    GET /api/interviews/summary/ — the dashboard's numbers over all of the
+    user's sessions, plus the one to resume and the latest completed one.
+    """
+
+    TREND_LENGTH = 12
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        sessions = _own_practice_sessions(request.user)
+        completed = sessions.filter(status=InterviewSession.Status.COMPLETED)
+        ongoing = sessions.filter(status=InterviewSession.Status.IN_PROGRESS).first()
+        last_completed = completed.first()
+        scores = list(completed.values_list("scores", flat=True))  # newest first
+
+        def values(key):
+            return [s[key] for s in scores if s and isinstance(s.get(key), (int, float))]
+
+        def average(key):
+            found = values(key)
+            return math.floor(sum(found) / len(found) * 10 + 0.5) / 10 if found else None
+
+        overall = values("overall")
+        return Response({
+            "total": sessions.count(),
+            "completed": len(scores),
+            "average_overall": average("overall"),
+            "average_communication": average("communication"),
+            "average_technical": average("technical"),
+            "best_overall": max(overall, default=None),
+            "overall_trend": overall[:self.TREND_LENGTH][::-1],  # oldest to newest
+            "ongoing": _session_row(ongoing) if ongoing else None,
+            "last_completed": _session_row(last_completed) if last_completed else None,
+        })
 
 
 class InterviewSessionDetailView(APIView):
@@ -1406,7 +1464,7 @@ def _company_rollups(history):
 
 class RealInterviewReportListCreateView(APIView):
     """
-    GET  /api/interviews/real-reports/ — list the authenticated user's own
+    GET  /api/interviews/real-reports/?page= — list the authenticated user's own
          submitted real-interview reports (any plan — so a user who's since
          downgraded can still see the status of past submissions).
     POST /api/interviews/real-reports/ — submit a new report. Available to
@@ -1428,9 +1486,9 @@ class RealInterviewReportListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        reports = RealInterviewReport.objects.filter(user=request.user)
-        serializer = RealInterviewReportSerializer(reports, many=True)
-        return Response(serializer.data)
+        reports = RealInterviewReport.objects.filter(user=request.user).order_by("-created_at", "-pk")
+        return Response(paginate(request.query_params, reports, lambda r: RealInterviewReportSerializer(r).data,
+                                 page_size=5))
 
     def post(self, request):
         if not has_insights(effective_plan(request.user)):

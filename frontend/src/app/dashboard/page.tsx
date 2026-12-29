@@ -1,18 +1,19 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import TopupModal from "@/components/TopupModal";
 import { interviews, ApiError } from "@/lib/api";
-import type { InterviewSession } from "@/lib/api";
+import type { InterviewSession, InterviewSummary } from "@/lib/api";
 import { planOf, isPaidPlan, isPlatformFree, ATS_UNLIMITED_LABEL } from "@/lib/plans";
 import PaginationControls from "@/components/PaginationControls";
 import RealInterviewReportsCard from "@/components/RealInterviewReportsCard";
 import RealInterviewReportModal from "@/components/RealInterviewReportModal";
 import LineChart from "@/components/LineChart";
-import { PAGE_SIZE_OPTIONS, useSearchAndPaginate } from "@/hooks/useSearchAndPaginate";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "@/hooks/useSearchAndPaginate";
+import { useServerPage } from "@/hooks/useServerPage";
 import { Skeleton, SkeletonTable } from "@/components/Skeleton";
 import {
   PageContainer, PageHeader, Card, StatTile, EmptyState, Notice, Segmented, SearchField, HeroPanel, Sticker,
@@ -54,9 +55,180 @@ function formatDate(iso: string) {
   });
 }
 
-function avg(nums: (number | undefined)[]) {
-  const xs = nums.filter((v): v is number => v !== undefined);
-  return xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : undefined;
+/** The candidate's sessions: searched, filtered and paged by the server. */
+function SessionsTable({ onOpen }: { onOpen: (s: InterviewSession) => void }) {
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState(""); // `query` once typing pauses
+  const [status, setStatus] = useState<"all" | "completed" | "in_progress">("all");
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const fetchPage = useCallback((page: number) => interviews.list({
+    page, page_size: pageSize, q: search, status: status === "all" ? undefined : status,
+  }), [pageSize, search, status]);
+  const { data, error, pager } = useServerPage(fetchPage);
+  const setPage = pager.onChange;
+
+  useEffect(() => {
+    if (query.trim() === search) return;
+    const timer = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 250);
+    return () => clearTimeout(timer);
+  }, [query, search, setPage]);
+
+  const errorNotice = !!error && (
+    <Notice tone="error" className="mb-6">{error instanceof ApiError ? error.detail : "Could not load sessions."}</Notice>
+  );
+  if (!data) return errorNotice || <div className="fade-up"><SkeletonTable /></div>;
+
+  return (
+    <>
+    {errorNotice}
+    <Card padded={false} className="overflow-hidden mb-6">
+      <div
+        className="px-5 sm:px-6 pt-5 pb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b-2"
+        style={{ borderColor: "var(--ink)" }}
+      >
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
+            Sessions
+          </h2>
+          <span className="rounded-full px-2.5 py-0.5 text-[12px] font-bold tabular-nums" style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}>
+            {data.count} {data.count === 1 ? "session" : "sessions"}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Search by company or role…"
+            className="!h-10 sm:w-[260px]"
+          />
+          <Segmented
+            value={status}
+            onChange={(next) => { setStatus(next); setPage(1); }}
+            options={[
+              { id: "all", label: "All" },
+              { id: "completed", label: "Completed" },
+              { id: "in_progress", label: "In progress" },
+            ]}
+          />
+        </div>
+      </div>
+
+      {data.results.length === 0 ? (
+        <p className="px-6 py-12 text-center text-sm" style={{ color: "var(--ink-dim)" }}>
+          {search
+            ? `No sessions match "${search}".`
+            : "No sessions match this filter."}
+        </p>
+      ) : (
+        <>
+          {/* Mobile: stacked rows */}
+          <ul className="sm:hidden divide-y" style={{ borderColor: "var(--border)" }}>
+            {data.results.map((s) => (
+              <li
+                key={s.id}
+                onClick={() => onOpen(s)}
+                className="dash-row px-5 py-4 cursor-pointer"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold truncate" style={{ color: "var(--ink)" }}>
+                      {s.company_name ?? `Session #${s.id}`}
+                    </p>
+                    <p className="text-xs mt-0.5 truncate" style={{ color: "var(--ink-faint)" }}>
+                      {[s.role_title, formatDate(s.started_at)].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <StatusBadge status={s.status} />
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {[
+                    { label: "Comm", value: s.scores?.communication },
+                    { label: "Tech", value: s.scores?.technical },
+                    { label: "Overall", value: s.scores?.overall, overall: true },
+                  ].map((x) => (
+                    <div key={x.label} className="rounded-xl px-3 py-2" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
+                      <p className="text-[11px] font-bold" style={{ color: "var(--ink-faint)" }}>
+                        {x.label}
+                      </p>
+                      <div className="mt-1">
+                        <ScorePill value={x.value} variant={x.overall ? "overall" : "default"} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop: table */}
+          <div className="hidden sm:block overflow-x-auto">
+            <div
+              className="grid text-[12.5px] font-bold px-6 py-3"
+              style={{
+                gridTemplateColumns: "minmax(220px,1fr) 130px 70px 70px 80px 110px",
+                columnGap: "24px",
+                background: "var(--ink)",
+                color: "var(--c-lime)",
+                minWidth: "820px",
+              }}
+            >
+              <span>Session</span>
+              <span>Status</span>
+              <span>Comm.</span>
+              <span>Tech.</span>
+              <span>Overall</span>
+              <span>Date</span>
+            </div>
+
+            {data.results.map((s, i) => (
+              <div
+                key={s.id}
+                onClick={() => onOpen(s)}
+                className="dash-row grid items-center px-6 py-3.5 cursor-pointer transition-colors"
+                style={{
+                  gridTemplateColumns: "minmax(220px,1fr) 130px 70px 70px 80px 110px",
+                  columnGap: "24px",
+                  borderBottom: i < data.results.length - 1 ? "1px solid var(--border)" : "none",
+                  minWidth: "820px",
+                }}
+              >
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold truncate" style={{ color: "var(--ink)" }}>
+                    {s.company_name ?? `Session #${s.id}`}
+                  </span>
+                  {s.role_title && (
+                    <span className="block text-[13px] truncate" style={{ color: "var(--ink-faint)" }}>
+                      {s.role_title}
+                    </span>
+                  )}
+                </span>
+                <StatusBadge status={s.status} />
+                <ScorePill value={s.scores?.communication} />
+                <ScorePill value={s.scores?.technical} />
+                <ScorePill value={s.scores?.overall} variant="overall" />
+                <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
+                  {formatDate(s.started_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {data.count > PAGE_SIZE_OPTIONS[0] && (
+        <div className="pb-5 px-6 border-t" style={{ borderColor: "var(--border)" }}>
+          <PaginationControls
+            {...pager}
+            pageSize={pageSize}
+            onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+            totalItems={data.count}
+          />
+        </div>
+      )}
+    </Card>
+    </>
+  );
 }
 
 // One equal-size tile in the dashboard's quick-actions row.
@@ -107,11 +279,10 @@ function ActionTile({
 export default function DashboardPage() {
   const { user, logout, refreshUser } = useAuth();
   const router = useRouter();
-  const [sessions, setSessions] = useState<InterviewSession[]>([]);
+  const [summary, setSummary] = useState<InterviewSummary | null>(null);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [fetchError, setFetchError] = useState("");
   const [showTopup, setShowTopup] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "in_progress">("all");
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportsVersion, setReportsVersion] = useState(0);
 
@@ -121,9 +292,9 @@ export default function DashboardPage() {
     // update state on a component React has discarded.
     let cancelled = false;
     refreshUser().catch(() => { });
-    interviews.list()
+    interviews.summary()
       .then((data) => {
-        if (!cancelled) setSessions(data);
+        if (!cancelled) setSummary(data);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -153,36 +324,11 @@ export default function DashboardPage() {
   // Plan quota used up AND no purchased top-up credits left — bonus credits
   // let a user keep going past their monthly limit without upgrading.
   const limitReached = monthlyLimit !== null && monthlyUsed >= monthlyLimit && bonusInterviews <= 0;
-  const ongoing = sessions.find((s) => s.status === "in_progress");
-  const lastCompleted = sessions.find((s) => s.status === "completed");
-
-  // Snapshot stats always cover every completed session — the table's status
-  // filter below narrows the list, not the summary.
-  const completedSessions = sessions.filter((s) => s.status === "completed");
-  const avgOverall = avg(completedSessions.map((s) => s.scores?.overall));
-  const avgComm = avg(completedSessions.map((s) => s.scores?.communication));
-  const avgTech = avg(completedSessions.map((s) => s.scores?.technical));
-  const bestOverall = completedSessions.reduce<number | undefined>((best, s) => {
-    const v = s.scores?.overall;
-    return v !== undefined && (best === undefined || v > best) ? v : best;
-  }, undefined);
-  // Oldest → newest overall scores for the readiness sparkline.
-  const overallTrend = [...completedSessions]
-    .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime())
-    .map((s) => s.scores?.overall)
-    .filter((v): v is number => v !== undefined)
-    .slice(-12);
+  const ongoing = summary?.ongoing;
+  const lastCompleted = summary?.last_completed;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-
-  const statusFilteredSessions =
-    statusFilter === "all" ? sessions : sessions.filter((s) => s.status === statusFilter);
-
-  const sessionSearch = useSearchAndPaginate(
-    statusFilteredSessions,
-    (s) => `${s.company_name ?? ""} ${s.role_title ?? ""} Session #${s.id}`
-  );
 
   const openSession = (s: InterviewSession) =>
     router.push(s.status === "completed" ? `/interview/${s.id}/results` : `/interview/${s.id}`);
@@ -332,23 +478,23 @@ export default function DashboardPage() {
             />
           )}
 
-          {hasInsights && !loadingSessions && !fetchError && sessions.length > 0 && (
+          {hasInsights && !loadingSessions && !fetchError && summary && summary.total > 0 && (
             <>
               <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                <StatTile tone="lime" label="Interviews" value={completedSessions.length} hint={`${sessions.length} started`} />
-                <StatTile tone="sky" label="Best score" value={bestOverall ?? "—"} suffix={bestOverall !== undefined ? "/10" : undefined} />
-                <StatTile tone="sun" label="Communication" value={avgComm ?? "—"} suffix={avgComm !== undefined ? "/10" : undefined} hint="Average" />
-                <StatTile tone="mint" label="Technical" value={avgTech ?? "—"} suffix={avgTech !== undefined ? "/10" : undefined} hint="Average" />
+                <StatTile tone="lime" label="Interviews" value={summary.completed} hint={`${summary.total} started`} />
+                <StatTile tone="sky" label="Best score" value={summary.best_overall ?? "—"} suffix={summary.best_overall !== null ? "/10" : undefined} />
+                <StatTile tone="sun" label="Communication" value={summary.average_communication ?? "—"} suffix={summary.average_communication !== null ? "/10" : undefined} hint="Average" />
+                <StatTile tone="mint" label="Technical" value={summary.average_technical ?? "—"} suffix={summary.average_technical !== null ? "/10" : undefined} hint="Average" />
               </div>
               <button onClick={() => router.push("/progress")}
                 className="ui-card card-hover mb-6 flex w-full flex-wrap items-center justify-between gap-5 p-5 text-left">
                 <span>
                   <span className="block text-sm text-[var(--ink-dim)]">Average overall score</span>
-                  <strong className="ui-figure text-[44px] tabular-nums">{avgOverall ?? "—"}<small className="font-display not-italic text-base font-bold"> / 10</small></strong>
+                  <strong className="ui-figure text-[44px] tabular-nums">{summary.average_overall ?? "—"}<small className="font-display not-italic text-base font-bold"> / 10</small></strong>
                 </span>
-                {overallTrend.length > 1 && (
+                {summary.overall_trend.length > 1 && (
                   <span className="min-w-[100px] max-w-md flex-1">
-                    <LineChart data={overallTrend} color="var(--success)" fill="var(--success-bg)" height={56} endDot />
+                    <LineChart data={summary.overall_trend} color="var(--success)" fill="var(--success-bg)" height={56} endDot />
                   </span>
                 )}
                 <span className="text-sm font-bold underline decoration-[3px] underline-offset-4" style={{ textDecorationColor: "var(--c-lime)" }}>View full progress</span>
@@ -388,169 +534,14 @@ export default function DashboardPage() {
               noSessionsEmpty
             )
           ) : /* Paid plans: full history table with score columns */
-          loadingSessions ? (
-            <div className="fade-up">
-              <div className="flex items-center justify-between mb-3">
-                <Skeleton className="h-3 w-20 rounded" />
-                <Skeleton className="h-8 w-48 rounded-full" />
-              </div>
-              <SkeletonTable />
-            </div>
-          ) : fetchError ? null : sessions.length === 0 ? (
+          fetchError ? null : summary?.total === 0 ? (
             noSessionsEmpty
           ) : (
-            <Card padded={false} className="overflow-hidden mb-6">
-              <div
-                className="px-5 sm:px-6 pt-5 pb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b-2"
-                style={{ borderColor: "var(--ink)" }}
-              >
-                <div className="flex items-baseline gap-2.5">
-                  <h2 className="font-display text-[21px] font-bold tracking-[-0.03em]" style={{ color: "var(--ink)" }}>
-                    Sessions
-                  </h2>
-                  <span className="rounded-full px-2.5 py-0.5 text-[12px] font-bold tabular-nums" style={{ background: "var(--color-paper-2)", color: "var(--ink)" }}>
-                    {sessionSearch.matchCount} {sessionSearch.matchCount === 1 ? "session" : "sessions"}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                  <SearchField
-                    value={sessionSearch.query}
-                    onChange={sessionSearch.setQuery}
-                    placeholder="Search by company or role…"
-                    className="!h-10 sm:w-[260px]"
-                  />
-                  <Segmented
-                    value={statusFilter}
-                    onChange={setStatusFilter}
-                    options={[
-                      { id: "all", label: "All" },
-                      { id: "completed", label: "Completed" },
-                      { id: "in_progress", label: "In progress" },
-                    ]}
-                  />
-                </div>
-              </div>
-
-              {sessionSearch.results.length === 0 ? (
-                <p className="px-6 py-12 text-center text-sm" style={{ color: "var(--ink-dim)" }}>
-                  {sessionSearch.isSearching
-                    ? `No sessions match "${sessionSearch.query}".`
-                    : "No sessions match this filter."}
-                </p>
-              ) : (
-                <>
-                  {/* Mobile: stacked rows */}
-                  <ul className="sm:hidden divide-y" style={{ borderColor: "var(--border)" }}>
-                    {sessionSearch.results.map((s) => (
-                      <li
-                        key={s.id}
-                        onClick={() => openSession(s)}
-                        className="dash-row px-5 py-4 cursor-pointer"
-                        style={{ borderColor: "var(--border)" }}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold truncate" style={{ color: "var(--ink)" }}>
-                              {s.company_name ?? `Session #${s.id}`}
-                            </p>
-                            <p className="text-xs mt-0.5 truncate" style={{ color: "var(--ink-faint)" }}>
-                              {[s.role_title, formatDate(s.started_at)].filter(Boolean).join(" · ")}
-                            </p>
-                          </div>
-                          <StatusBadge status={s.status} />
-                        </div>
-                        <div className="mt-3 grid grid-cols-3 gap-2">
-                          {[
-                            { label: "Comm", value: s.scores?.communication },
-                            { label: "Tech", value: s.scores?.technical },
-                            { label: "Overall", value: s.scores?.overall, overall: true },
-                          ].map((x) => (
-                            <div key={x.label} className="rounded-xl px-3 py-2" style={{ background: "var(--color-paper-2)", border: "2px solid var(--ink)" }}>
-                              <p className="text-[11px] font-bold" style={{ color: "var(--ink-faint)" }}>
-                                {x.label}
-                              </p>
-                              <div className="mt-1">
-                                <ScorePill value={x.value} variant={x.overall ? "overall" : "default"} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {/* Desktop: table */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <div
-                      className="grid text-[12.5px] font-bold px-6 py-3"
-                      style={{
-                        gridTemplateColumns: "minmax(220px,1fr) 130px 70px 70px 80px 110px",
-                        columnGap: "24px",
-                        background: "var(--ink)",
-                        color: "var(--c-lime)",
-                        minWidth: "820px",
-                      }}
-                    >
-                      <span>Session</span>
-                      <span>Status</span>
-                      <span>Comm.</span>
-                      <span>Tech.</span>
-                      <span>Overall</span>
-                      <span>Date</span>
-                    </div>
-
-                    {sessionSearch.results.map((s, i) => (
-                      <div
-                        key={s.id}
-                        onClick={() => openSession(s)}
-                        className="dash-row grid items-center px-6 py-3.5 cursor-pointer transition-colors"
-                        style={{
-                          gridTemplateColumns: "minmax(220px,1fr) 130px 70px 70px 80px 110px",
-                          columnGap: "24px",
-                          borderBottom: i < sessionSearch.results.length - 1 ? "1px solid var(--border)" : "none",
-                          minWidth: "820px",
-                        }}
-                      >
-                        <span className="min-w-0">
-                          <span className="block text-[15px] font-semibold truncate" style={{ color: "var(--ink)" }}>
-                            {s.company_name ?? `Session #${s.id}`}
-                          </span>
-                          {s.role_title && (
-                            <span className="block text-[13px] truncate" style={{ color: "var(--ink-faint)" }}>
-                              {s.role_title}
-                            </span>
-                          )}
-                        </span>
-                        <StatusBadge status={s.status} />
-                        <ScorePill value={s.scores?.communication} />
-                        <ScorePill value={s.scores?.technical} />
-                        <ScorePill value={s.scores?.overall} variant="overall" />
-                        <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
-                          {formatDate(s.started_at)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {!sessionSearch.isSearching && sessionSearch.matchCount > PAGE_SIZE_OPTIONS[0] && (
-                <div className="pb-5 px-6 border-t" style={{ borderColor: "var(--border)" }}>
-                  <PaginationControls
-                    page={sessionSearch.page}
-                    totalPages={sessionSearch.totalPages}
-                    onChange={sessionSearch.setPage}
-                    pageSize={sessionSearch.pageSize}
-                    onPageSizeChange={sessionSearch.setPageSize}
-                    totalItems={sessionSearch.matchCount}
-                  />
-                </div>
-              )}
-            </Card>
+            <SessionsTable onOpen={openSession} />
           )}
 
           {hasInsights && !loadingSessions && (
-            <RealInterviewReportsCard reloadKey={reportsVersion} onNew={() => setShowReportModal(true)} />
+            <RealInterviewReportsCard key={reportsVersion} onNew={() => setShowReportModal(true)} />
           )}
         </PageContainer>
       </div>

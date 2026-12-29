@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.paging import paginate
+
 from .models import CommissionLedger, EnterpriseLead, ReferralAttribution, ReferralPartner
 from .referrals import (
     COMMISSION_PAYOUT_DAYS,
@@ -14,6 +16,63 @@ from .referrals import (
     sync_partner_commission_payouts,
 )
 from .serializers import EnterpriseLeadCreateSerializer, PartnerRegisterSerializer
+
+
+def _partner_organizations(partner):
+    return (ReferralAttribution.objects.filter(partner=partner)
+            .select_related("organization").order_by("-attributed_at", "-pk"))
+
+
+def _partner_leads(partner):
+    """Leads that haven't become a customer yet."""
+    return (EnterpriseLead.objects.filter(referral_partner=partner)
+            .exclude(status=EnterpriseLead.Status.CONVERTED).order_by("-created_at", "-pk"))
+
+
+def _partner_commissions(partner):
+    return (CommissionLedger.objects.filter(partner=partner)
+            .select_related("enterprise_payment__organization").order_by("-created_at", "-pk"))
+
+
+def _organization_row(row):
+    return {
+        "organization_id": row.organization_id,
+        "organization_name": row.organization.name,
+        "attributed_at": row.attributed_at.isoformat(),
+        "expires_at": row.expires_at.isoformat(),
+        "source": row.source,
+    }
+
+
+def _lead_row(row):
+    return {
+        "id": row.id,
+        "company_name": row.company_name,
+        "contact_email": row.contact_email,
+        "seats_needed": row.seats_needed,
+        "status": row.status,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+def _commission_row(row):
+    return {
+        "id": row.id,
+        "organization_name": row.enterprise_payment.organization.name if row.enterprise_payment else None,
+        "gross_amount_paise": row.gross_amount_paise,
+        "commission_amount_paise": row.commission_amount_paise,
+        "commission_rate": str(row.commission_rate),
+        "status": row.status,
+        "created_at": row.created_at.isoformat(),
+        "paid_at": row.paid_at.isoformat() if row.paid_at else None,
+    }
+
+
+PARTNER_LISTS = {
+    "organizations": (_partner_organizations, _organization_row),
+    "leads": (_partner_leads, _lead_row),
+    "commissions": (_partner_commissions, _commission_row),
+}
 
 
 def _partner_dashboard_payload(partner):
@@ -34,56 +93,6 @@ def _partner_dashboard_payload(partner):
         or 0
     )
 
-    attributions = (
-        ReferralAttribution.objects.filter(partner=partner)
-        .select_related("organization")
-        .order_by("-attributed_at")
-    )
-    referred_orgs = [
-        {
-            "organization_id": row.organization_id,
-            "organization_name": row.organization.name,
-            "attributed_at": row.attributed_at.isoformat(),
-            "expires_at": row.expires_at.isoformat(),
-            "source": row.source,
-        }
-        for row in attributions
-    ]
-
-    recent_commissions = [
-        {
-            "id": row.id,
-            "organization_name": row.enterprise_payment.organization.name
-            if row.enterprise_payment
-            else None,
-            "gross_amount_paise": row.gross_amount_paise,
-            "commission_amount_paise": row.commission_amount_paise,
-            "commission_rate": str(row.commission_rate),
-            "status": row.status,
-            "created_at": row.created_at.isoformat(),
-            "paid_at": row.paid_at.isoformat() if row.paid_at else None,
-        }
-        for row in commissions.select_related(
-            "enterprise_payment__organization"
-        ).order_by("-created_at")[:20]
-    ]
-
-    open_leads_qs = EnterpriseLead.objects.filter(referral_partner=partner).exclude(
-        status=EnterpriseLead.Status.CONVERTED
-    )
-    open_leads = open_leads_qs.order_by("-created_at")[:20]
-    recent_leads = [
-        {
-            "id": row.id,
-            "company_name": row.company_name,
-            "contact_email": row.contact_email,
-            "seats_needed": row.seats_needed,
-            "status": row.status,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in open_leads
-    ]
-
     return {
         "partner": {
             "name": partner.name,
@@ -92,15 +101,12 @@ def _partner_dashboard_payload(partner):
             "payout_days": COMMISSION_PAYOUT_DAYS,
         },
         "summary": {
-            "referred_organizations": attributions.count(),
-            "open_leads": open_leads_qs.count(),
+            "referred_organizations": _partner_organizations(partner).count(),
+            "open_leads": _partner_leads(partner).count(),
             "earned_paise": earned_paise,
             "pending_paise": pending_paise,
             "paid_paise": paid_paise,
         },
-        "referred_organizations": referred_orgs,
-        "recent_leads": recent_leads,
-        "recent_commissions": recent_commissions,
     }
 
 
@@ -211,24 +217,44 @@ class PartnerRegisterView(APIView):
         )
 
 
+def _active_partner_or_error(user):
+    partner = get_partner_for_user(user)
+    if partner is None:
+        return None, Response({"detail": "Not a referral partner."}, status=404)
+    if partner.status == ReferralPartner.Status.PENDING:
+        return None, Response(
+            {
+                "detail": "Your partner access request is pending admin approval.",
+                "status": partner.status,
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if partner.status != ReferralPartner.Status.ACTIVE:
+        return None, Response({"detail": "Partner account is not active."}, status=404)
+    return partner, None
+
+
 class PartnerDashboardView(APIView):
-    """GET /api/enterprise/partner/dashboard/ — partner commission summary."""
+    """GET /api/enterprise/partner/dashboard/ — partner commission summary.
+    The lists behind the totals are paged by PartnerListView."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        partner = get_partner_for_user(request.user)
-        if partner is None:
-            return Response({"detail": "Not a referral partner."}, status=404)
-        if partner.status == ReferralPartner.Status.PENDING:
-            return Response(
-                {
-                    "detail": "Your partner access request is pending admin approval.",
-                    "status": partner.status,
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        if partner.status != ReferralPartner.Status.ACTIVE:
-            return Response({"detail": "Partner account is not active."}, status=404)
+        partner, error = _active_partner_or_error(request.user)
+        return error or Response(_partner_dashboard_payload(partner))
 
-        return Response(_partner_dashboard_payload(partner))
+
+class PartnerListView(APIView):
+    """GET /api/enterprise/partner/lists/<organizations|leads|commissions>/?page="""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, kind):
+        partner, error = _active_partner_or_error(request.user)
+        if error:
+            return error
+        if kind not in PARTNER_LISTS:
+            return Response({"detail": "Not found."}, status=404)
+        rows, serialize = PARTNER_LISTS[kind]
+        return Response(paginate(request.query_params, rows(partner), serialize))

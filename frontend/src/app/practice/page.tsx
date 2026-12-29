@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import { careers, ApiError } from "@/lib/api";
-import type { JobApplication, PracticeQuestion, RolePracticeSet } from "@/lib/api";
+import type { PracticeQuestion, RolePracticeSet } from "@/lib/api";
 import { Skeleton } from "@/components/Skeleton";
 import { PageContainer, PageHeader, Card, EmptyState, Notice, IconBriefcase, IconArrowRight } from "@/components/ui";
+import PaginationControls from "@/components/PaginationControls";
+import { useServerPage } from "@/hooks/useServerPage";
 import PracticeRunner from "@/components/practice/PracticeRunner";
 
 // The picker lists every tracked application; "general" is the old mixed bank.
@@ -41,18 +43,10 @@ function LoadingCard() {
 }
 
 function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
-  const [apps, setApps] = useState<JobApplication[] | null>(null);
-  const [error, setError] = useState("");
+  const { data, error, pager } = useServerPage(careers.applications);
 
-  useEffect(() => {
-    careers
-      .applications()
-      .then(setApps)
-      .catch((e) => setError(e instanceof ApiError ? e.detail : "Could not load your applications."));
-  }, []);
-
-  if (error) return <Notice tone="error">{error}</Notice>;
-  if (!apps) {
+  if (error) return <Notice tone="error">{error instanceof ApiError ? error.detail : "Could not load your applications."}</Notice>;
+  if (!data) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] w-full !rounded-[16px]" />)}
@@ -66,7 +60,7 @@ function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
     </button>
   );
 
-  if (!apps.length) {
+  if (!data.count) {
     return (
       <EmptyState
         icon={<IconBriefcase />}
@@ -86,7 +80,7 @@ function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
     <>
       <div className="font-label mb-3">Roles you&apos;ve applied for</div>
       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {apps.map((a) => (
+        {data.results.map((a) => (
           <li key={a.id}>
             <button
               onClick={() => onPick({ kind: "role", id: a.id })}
@@ -106,6 +100,7 @@ function RolePicker({ onPick }: { onPick: (s: Selection) => void }) {
           </li>
         ))}
       </ul>
+      <PaginationControls {...pager} />
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <span className="text-sm" style={{ color: "var(--ink-dim)" }}>Not preparing for a specific role?</span>
         {general}

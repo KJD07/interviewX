@@ -23,6 +23,7 @@ from apps.careers import feeds
 from apps.careers.models import CandidateProfile, Job, JobApplication, JobSnapshot
 from apps.careers.resume_parser import MAX_BYTES, ResumeParseError, extract_text
 from apps.companies.models import Round
+from core.paging import paginate
 from core.read_cache import invalidate_enterprise_dashboard_cache
 
 from . import openings
@@ -234,7 +235,9 @@ def _apply_edits(opening: JobOpening, data) -> str:
 
 
 class OrgOpeningListView(APIView):
-    """GET (?status=live|draft|archived) / POST /api/enterprise/openings/."""
+    """GET (?status=live|draft|archived&page=) / POST /api/enterprise/openings/.
+    GET ?picker=1 is for dropdowns: id, title and applicant count of every
+    opening that has applicants, not paged."""
 
     permission_classes = [IsAuthenticated]
 
@@ -245,13 +248,17 @@ class OrgOpeningListView(APIView):
         openings.run_retention_if_due()
         rows = (JobOpening.objects.filter(organization=membership.organization)
                 .select_related("organization").annotate(applicant_count=Count("applications")))
+        rows = rows.order_by("-created_at", "-pk")
+        if request.query_params.get("picker") == "1":
+            return Response({"results": list(
+                rows.filter(applicant_count__gt=0).values("id", "title", "applicant_count"))})
         wanted = request.query_params.get("status")
         if wanted in JobOpening.Status.values:
             rows = rows.filter(status=wanted)
         counts = dict(JobOpening.objects.filter(organization=membership.organization)
                       .values_list("status").annotate(n=Count("pk")).values_list("status", "n"))
         return Response({
-            "results": [_recruiter_opening(o) for o in rows],
+            **paginate(request.query_params, rows, _recruiter_opening),
             "status_counts": {s: counts.get(s, 0) for s in JobOpening.Status.values},
             "purge_days": openings.purge_days(), "max_live_days": openings.max_live_days(),
         })
@@ -361,9 +368,9 @@ class OrgOpeningApplicationsView(APIView):
         if query:
             rows = rows.filter(Q(profile__full_name__icontains=query) | Q(profile__headline__icontains=query))
         if request.query_params.get("sort") == "recent":
-            rows = rows.order_by("-created_at")
+            rows = rows.order_by("-created_at", "-pk")
         else:
-            rows = rows.order_by(F("match_score").desc(nulls_last=True), "-created_at")
+            rows = rows.order_by(F("match_score").desc(nulls_last=True), "-created_at", "-pk")
         try:
             page = max(1, int(request.query_params.get("page", 1)))
         except ValueError:

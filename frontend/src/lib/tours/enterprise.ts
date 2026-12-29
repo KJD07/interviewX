@@ -113,7 +113,7 @@ export const enterpriseTour: TourDef = {
       placement: "bottom",
       since: 7,
       title: "Invite applicants",
-      body: "Pick a job opening, tick its shortlisted applicants, choose a round and send. No emails to type: each invite goes to the address on the applicant's EvaluLabs account.",
+      body: "Pick a job opening, tick its shortlisted applicants (your ticks stay as you change pages), choose a round and send. No emails to type: each invite goes to the address on the applicant's EvaluLabs account.",
     },
     {
       id: "invite",

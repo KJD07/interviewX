@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 
 from apps.companies.models import InterviewQuestion
 from apps.subscriptions.plans import effective_plan, tailor_daily_limit
+from core.paging import paginate
 
 from . import feeds, latex_resume, search
 from .graphs import jobs_used_today, over_quota, quota, run_ats_check
@@ -30,6 +31,9 @@ from .serializers import (
 
 PAGE_SIZE = 20
 MIN_MATCH = 45     # "Best match" drops jobs scoring below this (title-word overlap alone isn't a match)
+# Many boards give only a posting date, so posted_at ties are common; the pk keeps the order
+# fixed, or a job could repeat on (or vanish between) pages.
+NEWEST = ("-posted_at", "-pk")
 MATCH_POOL = 2000  # newest candidate jobs scored in Python for "Best match"
 POSTED_WITHIN = {"1", "3", "7", "30"}
 # Postings of the same role at the same company (same title, usually many locations) are stacked
@@ -137,8 +141,8 @@ def _stack_key(job):
 def _stack_same_role(qs):
     """Newest posting of each (company, title), still newest-first overall."""
     ranked = qs.annotate(rn=Window(RowNumber(), partition_by=[F("company"), Lower("title")],
-                                   order_by=F("posted_at").desc()))
-    return qs.model.objects.filter(pk__in=ranked.filter(rn=1).values("pk")).defer("description")
+                                   order_by=[F("posted_at").desc(), F("pk").desc()]))
+    return qs.model.objects.filter(pk__in=ranked.filter(rn=1).values("pk")).defer("description").order_by(*NEWEST)
 
 
 def _stacked_counts(qs, rows):
@@ -176,7 +180,7 @@ class JobListView(APIView):
         qs, relaxed = _apply_search(qs, terms)
 
         if best_match or sort == "match":
-            pool = search.annotate_relevance(qs, terms).order_by("-relevance", "-posted_at")[:MATCH_POOL]
+            pool = search.annotate_relevance(qs, terms).order_by("-relevance", *NEWEST)[:MATCH_POOL]
             scored = [(match_score(j, sig), j) for j in pool]
             if best_match:
                 scored = [row for row in scored if row[0] >= MIN_MATCH]
@@ -199,9 +203,9 @@ class JobListView(APIView):
             total = len(scored)
             page_rows = scored[start:end]
         else:
-            listing = _stack_same_role(qs) if stacked else qs
+            listing = _stack_same_role(qs) if stacked else qs.order_by(*NEWEST)
             if terms:
-                listing = search.annotate_relevance(listing, terms).order_by("-relevance", "-posted_at")
+                listing = search.annotate_relevance(listing, terms).order_by("-relevance", *NEWEST)
             # Counting the ranked listing repeats the window sort and join for
             # every page. Count the same (company, lower(title)) keys directly.
             total = (qs.order_by().values("company", title_key=Lower("title")).distinct().count()
@@ -262,8 +266,8 @@ class SavedJobListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        rows = SavedJob.objects.filter(user=request.user).select_related("job")
-        return Response([tracked_dict(r) for r in rows])
+        rows = SavedJob.objects.filter(user=request.user).select_related("job").order_by("-created_at", "-pk")
+        return Response(paginate(request.query_params, rows, tracked_dict))
 
     def delete(self, request):
         """Remove a saved row by its own id (works after the posting closed)."""
@@ -272,14 +276,20 @@ class SavedJobListView(APIView):
 
 
 class ApplicationListView(APIView):
-    """GET: the candidate's tracker. POST {job_id} records applying to a live
+    """GET (?page=): the candidate's tracker, with a count per status over every
+    page. POST {job_id} records applying to a live
     job (idempotent); POST {title, company, ...} tracks a role found elsewhere."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        rows = JobApplication.objects.filter(user=request.user).select_related("job")
-        return Response([tracked_dict(r) for r in rows])
+        mine = JobApplication.objects.filter(user=request.user)
+        counts = dict(mine.order_by().values_list("status").annotate(n=Count("pk")))
+        rows = mine.select_related("job").order_by("-applied_at", "-pk")
+        return Response({
+            **paginate(request.query_params, rows, tracked_dict),
+            "status_counts": {s: counts.get(s, 0) for s in JobApplication.Status.values},
+        })
 
     def post(self, request):
         job_id = request.data.get("job_id")

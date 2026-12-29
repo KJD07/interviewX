@@ -159,7 +159,7 @@ class OrgDashboardActivityTests(TestCase):
         self._invite("unbegun@acme.test", session=unbegun, status=OrgCandidateInvite.Status.STARTED)
         self._invite("pending@acme.test")
 
-        rows = {row["candidate_email"]: row["duration_seconds"] for row in self.client.get("/api/enterprise/invites/").json()}
+        rows = {row["candidate_email"]: row["duration_seconds"] for row in self.client.get("/api/enterprise/invites/").json()["results"]}
         self.assertEqual(rows, {"done@acme.test": 2535, "live@acme.test": None, "unbegun@acme.test": None, "pending@acme.test": None})
 
     def test_dashboard_sends_interview_columns_with_live_view_only_when_enabled(self):
@@ -188,7 +188,7 @@ class OrgDashboardActivityTests(TestCase):
         self.assertNotIn("feedback", res.json())
         invite.refresh_from_db()
         self.assertEqual((invite.decision, invite.decided_by), ("selected", self.user))
-        self.assertEqual(self.client.get("/api/enterprise/invites/").json()[0]["decision"], "selected")
+        self.assertEqual(self.client.get("/api/enterprise/invites/").json()["results"][0]["decision"], "selected")
 
         self.assertEqual(self.client.patch(url, {"decision": ""}, format="json").status_code, 200)
         invite.refresh_from_db()
@@ -298,7 +298,7 @@ class OrgDashboardActivityTests(TestCase):
 
         res = self.client.get("/api/enterprise/invites/")
         self.assertEqual(res.status_code, 200)
-        self.assertEqual({row["candidate_email"]: (row["candidate_status"], row["end_reason"]) for row in res.json()}, {
+        self.assertEqual({row["candidate_email"]: (row["candidate_status"], row["end_reason"]) for row in res.json()["results"]}, {
             "pending@acme.test": ("pending", None),
             "expired@acme.test": ("expired", None),
             "live@acme.test": ("live", None),
@@ -329,7 +329,7 @@ class OrgDashboardActivityTests(TestCase):
             questions=[{"question": 0, "score": 8, "covered": "Redis with sorted sets.", "missed": "", "evidence_turns": [1, 3]}],
             feedback="Correct store and data structure.", topics=[], improvement_areas=[],
         ))
-        row, = self.client.get("/api/enterprise/invites/").json()
+        row, = self.client.get("/api/enterprise/invites/").json()["results"]
         self.assertEqual(row["session_status"], "completed")
         # A recruiter assessment counts the unreached question as 0: (8 + 0) / 2.
         self.assertEqual(row["scores"]["overall"], 4.0)
@@ -361,7 +361,7 @@ class OrgDashboardActivityTests(TestCase):
             question = {"question": 0, "score": 8, "covered": "TCP.", "missed": "", "evidence_turns": [reference]}
             grader.return_value = json.dumps({**grade, "questions": [question]})
             self.assertEqual(self.client.post(url).status_code, 202)
-            row, = self.client.get("/api/enterprise/invites/").json()
+            row, = self.client.get("/api/enterprise/invites/").json()["results"]
             self.assertEqual(row["session_status"], "completed")
             self.assertEqual(row["scoring_provisional"], provisional)
             self.assertEqual(row["scoring_error"], "")
@@ -396,7 +396,7 @@ class OrgDashboardActivityTests(TestCase):
             ]}),
             json.dumps({"questions": [fixed]}),
         ]
-        row, = self.client.get("/api/enterprise/invites/").json()
+        row, = self.client.get("/api/enterprise/invites/").json()["results"]
         # Question 1's grade is kept; only question 0 is asked again, told why.
         self.assertEqual(row["session_status"], "completed")
         self.assertFalse(row["scoring_provisional"])
@@ -453,7 +453,7 @@ class OrgDashboardActivityTests(TestCase):
             self.client.get("/api/enterprise/invites/export/").content.decode("utf-8").lstrip("\ufeff"),
         )))
         self.assertEqual(rows[1][2], "4.5 (provisional)")
-        row, = self.client.get("/api/enterprise/invites/").json()
+        row, = self.client.get("/api/enterprise/invites/").json()["results"]
         self.assertTrue(row["scoring_provisional"])
 
     @patch("apps.interviews.scoring.scoring_runs_inline", new=lambda: True)
@@ -466,7 +466,7 @@ class OrgDashboardActivityTests(TestCase):
         )
         invite = self._invite("candidate@example.test", session=session, status=OrgCandidateInvite.Status.STARTED)
         self.client.post(f"/api/enterprise/invites/{invite.pk}/retry-assessment/")
-        row, = self.client.get("/api/enterprise/invites/").json()
+        row, = self.client.get("/api/enterprise/invites/").json()["results"]
         self.assertEqual(row["scores"]["overall"], 0)
         grader.assert_not_called()
 
@@ -837,7 +837,7 @@ class UnbegunInviteStatusTests(TestCase):
         self.assertIsNone(session.deadline_at)
         invite = self._invite("cand@acme.test", status=OrgCandidateInvite.Status.STARTED, session=session)
         self.assertEqual(invite_dashboard_counts(self.org)["pending"], 1)
-        listed = self.client.get("/api/enterprise/invites/").json()
+        listed = self.client.get("/api/enterprise/invites/").json()["results"]
         self.assertEqual(listed[0]["candidate_status"], "pending")
 
         OrgCandidateInvite.objects.filter(pk=invite.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
@@ -845,7 +845,7 @@ class UnbegunInviteStatusTests(TestCase):
         session.save(update_fields=["status"])
         cache.clear()
         self.assertEqual(invite_dashboard_counts(self.org)["expired"], 1)
-        listed = self.client.get("/api/enterprise/invites/").json()
+        listed = self.client.get("/api/enterprise/invites/").json()["results"]
         self.assertEqual(listed[0]["candidate_status"], "expired")
 
 

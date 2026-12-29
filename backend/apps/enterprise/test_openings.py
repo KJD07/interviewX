@@ -209,6 +209,32 @@ class JobOpeningTests(TestCase):
         self.assertIn("Django", detail["resume_text"])
         self.assertEqual(self.rec.get(f"/api/enterprise/openings/applications/{app.pk}/resume/").status_code, 404)
 
+    def test_openings_are_paged_and_the_picker_lists_all_with_applicants(self):
+        rows = [self._opening(title=f"Role {i}") for i in range(12)]
+        for opening in (rows[0], rows[11]):  # oldest and newest: on different pages
+            JobOpeningApplication.objects.create(opening=opening, user=self.candidate, profile={})
+        first, second = (self.rec.get(f"/api/enterprise/openings/?status=draft&page={n}").json() for n in (1, 2))
+        self.assertEqual((first["count"], len(first["results"]), len(second["results"])), (12, 10, 2))
+        self.assertEqual([o["id"] for o in first["results"] + second["results"]], [o.pk for o in reversed(rows)])
+        self.assertEqual(second["status_counts"]["draft"], 12)
+        self.assertEqual(second["results"][1]["applicant_count"], 1)
+        self.assertEqual(self.rec.get("/api/enterprise/openings/?picker=1").json(), {"results": [
+            {"id": rows[11].pk, "title": "Role 11", "applicant_count": 1},
+            {"id": rows[0].pk, "title": "Role 0", "applicant_count": 1}]})
+
+    def test_applicants_are_paged_within_a_status(self):
+        opening = self._live()
+        for i in range(23):
+            user = User.objects.create_user(username=f"a{i}", email=f"a{i}@cand.test", password="pw12345!")
+            JobOpeningApplication.objects.create(
+                opening=opening, user=user, profile={"full_name": f"Applicant {i}"}, match_score=70,
+                status="shortlisted" if i < 21 else "new")
+        url = f"/api/enterprise/openings/{opening.pk}/applications/?status=shortlisted&sort=match"
+        first, second, past_end = (self.rec.get(f"{url}&page={n}").json() for n in (1, 2, 3))
+        self.assertEqual((first["count"], first["page_size"], len(first["results"])), (21, 20, 20))
+        self.assertEqual(len({a["id"] for a in first["results"] + second["results"]}), 21)
+        self.assertEqual((past_end["count"], past_end["results"]), (21, []))
+
     def test_redact_contacts(self):
         self.assertEqual(openings.redact_contacts("Mail a.b+c@x.co.in or call +91 98765 43210 / (080) 4123-4567. 2019-2023"),
                          "Mail [email hidden] or call [phone hidden] / [phone hidden]. 2019-2023")
