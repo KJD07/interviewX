@@ -2,7 +2,7 @@
 // Shared by the Interviews table (EnterprisePage) and the full-report side
 // panel (InterviewReportPanel, loaded on demand). Keep this file small: it is
 // in the Interviews tab's first download, the panel is not.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { organizations } from "@/lib/api";
 import type { InviteDecision, OrgCandidateInvite, QuestionResult } from "@/lib/api";
 import { ScoreBar } from "@/components/ui";
@@ -149,7 +149,21 @@ export function useInviteDetails(wanted: (number | null)[], invites: OrgCandidat
       return next;
     });
 
-  return { get: (id: number): InviteDetailEntry | undefined => details[id], retry };
+  /** Keep a cached copy in step with its row, whose page may have changed. A
+   *  newly finished grade drops the copy, so the new report is fetched. */
+  const patch = useCallback((row: Partial<OrgCandidateInvite> & { id: number }) =>
+    setDetails((current) => {
+      const entry = current[row.id];
+      if (typeof entry !== "object") return current;
+      if (row.session_status === "completed" && entry.session_status !== "completed") {
+        const next = { ...current };
+        delete next[row.id];
+        return next;
+      }
+      return { ...current, [row.id]: { ...entry, ...row, feedback: entry.feedback, insights: entry.insights } };
+    }), []);
+
+  return { get: (id: number): InviteDetailEntry | undefined => details[id], retry, patch };
 }
 
 /**
@@ -181,11 +195,11 @@ export function DecisionBadge({ decision }: { decision?: InviteDecision }) {
 /**
  * Select / Reject for a finished interview. Clicking the active choice clears
  * it. Shows the change at once and puts it back if saving fails; the saved
- * row from the server replaces it in the table (onChanged).
+ * row from the server replaces it in the table (onChanged with saved = true).
  */
 export function DecisionBar({ invite, onChanged, tour }: {
   invite: OrgCandidateInvite;
-  onChanged: (row: OrgCandidateInvite) => void;
+  onChanged: (row: OrgCandidateInvite, saved?: boolean) => void;
   tour?: string;
 }) {
   const [saving, setSaving] = useState(false);
@@ -199,7 +213,7 @@ export function DecisionBar({ invite, onChanged, tour }: {
     setError("");
     onChanged({ ...invite, decision: next });
     try {
-      onChanged(await organizations.invites.setDecision(invite.id, next));
+      onChanged(await organizations.invites.setDecision(invite.id, next), true);
     } catch {
       onChanged(before);
       setError("Couldn't save the decision. Try again.");

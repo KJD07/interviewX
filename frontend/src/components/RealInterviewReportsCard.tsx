@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
 import { interviews } from "@/lib/api";
 import type { RealInterviewReport } from "@/lib/api";
+import PaginationControls from "@/components/PaginationControls";
 import { Card, CardHeader } from "@/components/ui";
+import { useServerPage } from "@/hooks/useServerPage";
 
 function StatusPill({ status }: { status: RealInterviewReport["status"] }) {
   const map = {
@@ -22,28 +23,18 @@ function formatDate(iso: string) {
  * The user's submitted real-interview reports and their review status.
  * Renders nothing until there is at least one report — the "Report a real
  * interview" entry point itself is a dashboard quick action, which owns the
- * submission modal and bumps `reloadKey` after a submit.
+ * submission modal and remounts this card (by `key`) after a submit.
  */
-export default function RealInterviewReportsCard({
-  reloadKey = 0,
-  onNew,
-}: {
-  reloadKey?: number;
-  onNew: () => void;
-}) {
-  const [reports, setReports] = useState<RealInterviewReport[]>([]);
+export default function RealInterviewReportsCard({ onNew }: { onNew: () => void }) {
+  const { data, pager } = useServerPage(interviews.realReports);
 
-  useEffect(() => {
-    interviews.realReports().then(setReports).catch(() => {});
-  }, [reloadKey]);
-
-  if (reports.length === 0) return null;
+  if (!data?.count) return null;
 
   return (
     <Card>
       <CardHeader
         title="Your interview reports"
-        meta={`${reports.length} submitted`}
+        meta={`${data.count} submitted`}
         action={
           <button onClick={onNew} className="btn btn-secondary btn-sm">
             + New report
@@ -51,7 +42,7 @@ export default function RealInterviewReportsCard({
         }
       />
       <ul className="divide-y" style={{ borderColor: "var(--border)" }}>
-        {reports.map((r) => (
+        {data.results.map((r) => (
           <li key={r.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0" style={{ borderColor: "var(--border)" }}>
             <div className="min-w-0">
               <p className="text-sm font-medium truncate" style={{ color: "var(--ink)" }}>
@@ -67,6 +58,7 @@ export default function RealInterviewReportsCard({
           </li>
         ))}
       </ul>
+      <PaginationControls {...pager} />
     </Card>
   );
 }

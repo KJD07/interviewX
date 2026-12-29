@@ -3,6 +3,7 @@ from django.urls import path
 from .referral_views import (
     EnterpriseLeadCreateView,
     PartnerDashboardView,
+    PartnerListView,
     PartnerReferralCaptureView,
     PartnerRegisterView,
 )
@@ -61,4 +62,5 @@ urlpatterns = [
     path("leads/", EnterpriseLeadCreateView.as_view(), name="enterprise-lead-create"),
     path("partner/register/", PartnerRegisterView.as_view(), name="enterprise-partner-register"),
     path("partner/dashboard/", PartnerDashboardView.as_view(), name="enterprise-partner-dashboard"),
+    path("partner/lists/<str:kind>/", PartnerListView.as_view(), name="enterprise-partner-list"),
 ]

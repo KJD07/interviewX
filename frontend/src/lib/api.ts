@@ -250,6 +250,19 @@ export interface WorkspacePayload {
   draft?: boolean;
 }
 
+/** Dashboard numbers over every practice session (GET /api/interviews/summary/). */
+export interface InterviewSummary {
+  total: number;
+  completed: number;
+  average_overall: number | null;
+  average_communication: number | null;
+  average_technical: number | null;
+  best_overall: number | null;
+  overall_trend: number[]; // oldest to newest, latest 12
+  ongoing: InterviewSession | null;
+  last_completed: InterviewSession | null;
+}
+
 export interface InterviewSession {
   id: number;
   round: number;
@@ -810,7 +823,13 @@ export type ProgressResponse = ProgressResponseFree | ProgressResponseDetailed;
 export type BrowserInterviewEndReason = "fullscreen_exit" | "tab_hidden" | "camera_required" | "proctoring_limit";
 
 export const interviews = {
-  list: () => request<InterviewSession[]>("/api/interviews/"),
+  list: (params: { page: number; page_size: number; status?: InterviewSession["status"]; q?: string }) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, String(value)); });
+    return request<Paged<InterviewSession>>(`/api/interviews/?${query}`);
+  },
+
+  summary: () => request<InterviewSummary>("/api/interviews/summary/"),
   detail: (id: number) => request<InterviewSession>(`/api/interviews/${id}/`),
 
   start: (round_id: number) =>
@@ -868,7 +887,8 @@ export const interviews = {
 
   progress: () => request<ProgressResponse>("/api/interviews/progress/"),
 
-  realReports: () => request<RealInterviewReport[]>("/api/interviews/real-reports/"),
+  realReports: (page: number) =>
+    request<Paged<RealInterviewReport>>(`/api/interviews/real-reports/?page=${page}`),
 
   submitRealReport: (payload: RealInterviewReportPayload) =>
     request<RealInterviewReport>("/api/interviews/real-reports/", {
@@ -1071,8 +1091,20 @@ export interface OrgOpening extends PublicOpening {
   counts: ({ total: number } & Partial<Record<ApplicantStatus, number>>) | null;
 }
 
-export interface OrgOpeningList {
-  results: OrgOpening[];
+/** One page of a list the backend pages (core/paging.py). */
+export interface Paged<T> {
+  results: T[];
+  count: number; // rows on every page together
+  page: number;
+  page_size: number;
+}
+
+export interface OrgInviteList extends Paged<OrgCandidateInvite> {
+  total: number; // every invite the organization has sent, whatever the filters
+  shortlist_counts: Record<string, number>; // selected, finished candidates by round id
+}
+
+export interface OrgOpeningList extends Paged<OrgOpening> {
   status_counts: Record<OpeningStatus, number>;
   purge_days: number;
   max_live_days: number;
@@ -1093,12 +1125,7 @@ export interface ApplicantCard {
   applied_at: string;
 }
 
-export interface ApplicantPage {
-  results: ApplicantCard[];
-  count: number;
-  page: number;
-  page_size: number;
-}
+export type ApplicantPage = Paged<ApplicantCard>;
 
 export interface ApplicantDetail extends ApplicantCard {
   profile: Partial<ApplicantProfile>;
@@ -1214,8 +1241,11 @@ export const organizations = {
 
   // The organization's own job postings and their applicants.
   openings: {
-    list: (status?: OpeningStatus) =>
-      request<OrgOpeningList>(`/api/enterprise/openings/${status ? `?status=${status}` : ""}`),
+    list: (status: OpeningStatus, page: number) =>
+      request<OrgOpeningList>(`/api/enterprise/openings/?status=${status}&page=${page}`),
+    // Every opening that has applicants, for a dropdown.
+    withApplicants: () =>
+      request<{ results: { id: number; title: string; applicant_count: number }[] }>("/api/enterprise/openings/?picker=1"),
     get: (id: number) => request<OrgOpening>(`/api/enterprise/openings/${id}/`),
     create: (body: OpeningInput) =>
       request<OrgOpening>("/api/enterprise/openings/", { method: "POST", body: JSON.stringify(body) }),
@@ -1273,13 +1303,17 @@ export const organizations = {
   },
 
   invites: {
-    // `ids` limits the list to those invites (at most 200), for polling the
-    // rows that are still live or being scored.
-    list: ({ ids, signal }: { ids?: number[]; signal?: AbortSignal } = {}) =>
-      request<OrgCandidateInvite[]>(
-        ids ? `/api/enterprise/invites/?ids=${ids.join(",")}` : "/api/enterprise/invites/",
-        { signal }
-      ),
+    // One page of the Interviews table. `sort` is "<column>-asc|desc".
+    list: (params: { page: number; page_size: number; stage: string; decision: string; q: string; sort: string }) => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([key, value]) => { if (value && value !== "all") query.set(key, String(value)); });
+      return request<OrgInviteList>(`/api/enterprise/invites/?${query}`);
+    },
+
+    // Just these invites (at most 200), for polling the rows that are still
+    // live or being scored.
+    poll: (ids: number[], signal?: AbortSignal) =>
+      request<OrgCandidateInvite[]>(`/api/enterprise/invites/?ids=${ids.join(",")}`, { signal }),
 
     // One invite with its AI feedback and insights.
     detail: (id: number) => request<OrgCandidateInvite>(`/api/enterprise/invites/${id}/`),
@@ -1344,31 +1378,34 @@ export interface PartnerDashboard {
     pending_paise: number;
     paid_paise: number;
   };
-  referred_organizations: {
-    organization_id: number;
-    organization_name: string;
-    attributed_at: string;
-    expires_at: string;
-    source: string;
-  }[];
-  recent_leads: {
-    id: number;
-    company_name: string;
-    contact_email: string;
-    seats_needed: number;
-    status: string;
-    created_at: string;
-  }[];
-  recent_commissions: {
-    id: number;
-    organization_name: string | null;
-    gross_amount_paise: number;
-    commission_amount_paise: number;
-    commission_rate: string;
-    status: "pending" | "approved" | "paid" | "void";
-    created_at: string;
-    paid_at: string | null;
-  }[];
+}
+
+export interface PartnerOrganization {
+  organization_id: number;
+  organization_name: string;
+  attributed_at: string;
+  expires_at: string;
+  source: string;
+}
+
+export interface PartnerLead {
+  id: number;
+  company_name: string;
+  contact_email: string;
+  seats_needed: number;
+  status: string;
+  created_at: string;
+}
+
+export interface PartnerCommission {
+  id: number;
+  organization_name: string | null;
+  gross_amount_paise: number;
+  commission_amount_paise: number;
+  commission_rate: string;
+  status: "pending" | "approved" | "paid" | "void";
+  created_at: string;
+  paid_at: string | null;
 }
 
 export const partnerReferrals = {
@@ -1419,6 +1456,11 @@ export const partnerReferrals = {
     }),
 
   dashboard: () => request<PartnerDashboard>("/api/enterprise/partner/dashboard/"),
+  organizations: (page: number) =>
+    request<Paged<PartnerOrganization>>(`/api/enterprise/partner/lists/organizations/?page=${page}`),
+  leads: (page: number) => request<Paged<PartnerLead>>(`/api/enterprise/partner/lists/leads/?page=${page}`),
+  commissions: (page: number) =>
+    request<Paged<PartnerCommission>>(`/api/enterprise/partner/lists/commissions/?page=${page}`),
 };
 
 // ── Review endpoints ────────────────────────────────────────────────────────
@@ -1633,6 +1675,10 @@ export interface JobApplication extends TrackedJob {
   updated_at: string;
 }
 
+export interface ApplicationList extends Paged<JobApplication> {
+  status_counts: Record<ApplicationStatus, number>; // over every page
+}
+
 export interface AtsKeyword {
   skill: string; // canonical id ("postgresql", or "java or python" for an either-or requirement)
   label: string; // display name ("PostgreSQL")
@@ -1749,9 +1795,9 @@ export const careers = {
   job: (jobId: number) => request<Job>(`/api/careers/jobs/${jobId}/`),
   saveJob: (jobId: number) => request<{ saved: boolean }>(`/api/careers/jobs/${jobId}/save/`, { method: "POST" }),
   unsaveJob: (jobId: number) => request<{ saved: boolean }>(`/api/careers/jobs/${jobId}/save/`, { method: "DELETE" }),
-  savedJobs: () => request<SavedJob[]>("/api/careers/saved/"),
+  savedJobs: (page: number) => request<Paged<SavedJob>>(`/api/careers/saved/?page=${page}`),
   removeSaved: (savedId: number) => request<void>(`/api/careers/saved/?id=${savedId}`, { method: "DELETE" }),
-  applications: () => request<JobApplication[]>("/api/careers/applications/"),
+  applications: (page: number) => request<ApplicationList>(`/api/careers/applications/?page=${page}`),
   markApplied: (jobId: number) =>
     request<JobApplication>("/api/careers/applications/", { method: "POST", body: JSON.stringify({ job_id: jobId }) }),
   addApplication: (a: { title: string; company: string; location?: string; url?: string; status?: ApplicationStatus; notes?: string }) =>

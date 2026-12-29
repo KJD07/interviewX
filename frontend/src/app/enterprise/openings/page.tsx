@@ -1,10 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
+import PaginationControls from "@/components/PaginationControls";
+import { useServerPage } from "@/hooks/useServerPage";
 import { useTourReady } from "@/context/TourContext";
-import { ApiError, organizations, type OpeningStatus, type OrgOpening, type OrgOpeningList } from "@/lib/api";
+import { ApiError, organizations, type OpeningStatus, type OrgOpening } from "@/lib/api";
 import { openingFacts, openingPath } from "@/lib/openings";
 import OpeningEditor from "./OpeningEditor";
 
@@ -100,15 +102,10 @@ function OpeningRow({ opening, onChanged, onEdit }: { opening: OrgOpening; onCha
 
 function OpeningsContent() {
   const [tab, setTab] = useState<OpeningStatus>("live");
-  const [data, setData] = useState<OrgOpeningList | null>(null);
-  const [error, setError] = useState("");
   const [editing, setEditing] = useState<OrgOpening | "new" | null>(null);
 
-  const load = useCallback(() => {
-    organizations.openings.list(tab).then(setData).catch((err) =>
-      setError(err instanceof ApiError ? err.detail : "Couldn't load job openings."));
-  }, [tab]);
-  useEffect(load, [load]);
+  const fetchPage = useCallback((page: number) => organizations.openings.list(tab, page), [tab]);
+  const { data, error, reload, goToFirst, pager } = useServerPage(fetchPage);
   useTourReady("enterprise", !!data);
 
   return (
@@ -136,7 +133,7 @@ function OpeningsContent() {
           <OpeningEditor
             opening={editing === "new" ? undefined : editing}
             onCancel={() => setEditing(null)}
-            onSaved={(saved) => { setEditing(null); setTab(saved.status); load(); }}
+            onSaved={(saved) => { setEditing(null); setTab(saved.status); goToFirst(); }}
           />
         </div>
       )}
@@ -144,14 +141,14 @@ function OpeningsContent() {
       <section className="ui-card p-5 sm:p-6" data-tour="ent-openings">
         <div role="tablist" className="segmented mb-2">
           {TABS.map(({ status, label }) => (
-            <button key={status} role="tab" type="button" aria-selected={tab === status} onClick={() => setTab(status)}
+            <button key={status} role="tab" type="button" aria-selected={tab === status} onClick={() => { setTab(status); pager.onChange(1); }}
               className="rounded-full px-3.5 py-1.5 text-sm font-semibold"
               style={tab === status ? { background: "var(--ink)", color: "var(--page)" } : { color: "var(--ink-dim)" }}>
               {label}{data ? ` (${data.status_counts[status]})` : ""}
             </button>
           ))}
         </div>
-        {error && <p role="alert" className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>}
+        {!!error && <p role="alert" className="text-sm" style={{ color: "var(--danger)" }}>{error instanceof ApiError ? error.detail : "Couldn't load job openings."}</p>}
         {!data ? (
           <p className="py-6 text-sm" style={{ color: "var(--ink-faint)" }}>Loading…</p>
         ) : data.results.length === 0 ? (
@@ -161,10 +158,11 @@ function OpeningsContent() {
         ) : (
           <ul>
             {data.results.map((opening) => (
-              <OpeningRow key={opening.id} opening={opening} onChanged={load} onEdit={() => setEditing(opening)} />
+              <OpeningRow key={opening.id} opening={opening} onChanged={reload} onEdit={() => setEditing(opening)} />
             ))}
           </ul>
         )}
+        <PaginationControls {...pager} />
       </section>
     </>
   );

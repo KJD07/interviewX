@@ -121,7 +121,7 @@ export default function InterviewReportPanel({ invite, entry, onClose, onRetry, 
   onClose: () => void;
   onRetry: () => void;
   /** A Select / Reject made here; updates the table row underneath. */
-  onInviteChanged: (row: OrgCandidateInvite) => void;
+  onInviteChanged: (row: OrgCandidateInvite, saved?: boolean) => void;
   /** A Retry made here; the row shows "Scoring…" until the new grade lands. */
   onQueued: (id: number) => void;
 }) {

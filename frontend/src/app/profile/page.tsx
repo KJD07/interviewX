@@ -6,6 +6,8 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import { Skeleton } from "@/components/Skeleton";
 import { PageContainer, PageHeader, EmptyState, Notice, Segmented, StatTile, IconBriefcase, IconDoc } from "@/components/ui";
+import PaginationControls from "@/components/PaginationControls";
+import { useServerPage } from "@/hooks/useServerPage";
 import { careers, ApiError } from "@/lib/api";
 import { trackEvent } from "@/lib/posthog";
 import type {
@@ -528,27 +530,30 @@ function PreferencesTab({ profile, onProfile }: { profile: CandidateProfile; onP
 }
 
 function ApplicationsTab() {
-  const [apps, setApps] = useState<JobApplication[] | null>(null);
+  const { data, setData, error, reload, goToFirst, pager } = useServerPage(careers.applications);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ title: "", company: "", url: "" });
 
-  useEffect(() => { careers.applications().then(setApps).catch((e) => setErr(errText(e, "Could not load applications."))); }, []);
-
   const patch = async (a: JobApplication, p: { status?: ApplicationStatus; notes?: string }) => {
-    setApps((xs) => xs?.map((x) => (x.id === a.id ? { ...x, ...p } : x)) ?? null);
-    try { await careers.updateApplication(a.id, p); } catch (e) { setErr(errText(e, "Could not update.")); }
+    setData((d) => {
+      if (!d) return d;
+      const status_counts = { ...d.status_counts };
+      if (p.status) { status_counts[a.status] -= 1; status_counts[p.status] += 1; }
+      return { ...d, status_counts, results: d.results.map((x) => (x.id === a.id ? { ...x, ...p } : x)) };
+    });
+    try { await careers.updateApplication(a.id, p); } catch (e) { setErr(errText(e, "Could not update.")); reload(); }
   };
   const remove = async (a: JobApplication) => {
     if (!window.confirm(`Remove ${a.title} from your applications?`)) return;
     await careers.deleteApplication(a.id);
-    setApps((xs) => xs?.filter((x) => x.id !== a.id) ?? null);
+    reload();
   };
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const a = await careers.addApplication({ title: form.title, company: form.company, url: form.url || undefined });
-      setApps((xs) => [a, ...(xs ?? [])]);
+      await careers.addApplication({ title: form.title, company: form.company, url: form.url || undefined });
+      goToFirst(); // newest first
       trackEvent("application_tracked");
       setForm({ title: "", company: "", url: "" });
       setAdding(false);
@@ -557,8 +562,9 @@ function ApplicationsTab() {
     }
   };
 
-  if (!apps) return err ? <Notice tone="error">{err}</Notice> : <ListSkeleton />;
-  const counts = STATUSES.map((s) => ({ ...s, n: apps.filter((a) => a.status === s.id).length }));
+  const loadError = error ? errText(error, "Could not load applications.") : "";
+  if (!data) return loadError ? <Notice tone="error">{loadError}</Notice> : <ListSkeleton />;
+  const counts = STATUSES.map((s) => ({ ...s, n: data.status_counts[s.id] }));
 
   return (
     <div className="space-y-4">
@@ -581,8 +587,8 @@ function ApplicationsTab() {
           <button className="btn btn-primary sm:col-span-3 sm:justify-self-start">Add application</button>
         </form>
       )}
-      {err && <Notice tone="error">{err}</Notice>}
-      {apps.length === 0 ? (
+      {(err || loadError) && <Notice tone="error">{err || loadError}</Notice>}
+      {data.count === 0 ? (
         <EmptyState
           icon={<IconBriefcase />}
           title="No applications yet"
@@ -591,7 +597,7 @@ function ApplicationsTab() {
         />
       ) : (
         <ul className="space-y-3">
-          {apps.map((a) => (
+          {data.results.map((a) => (
             <li key={a.id} className={card}>
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -623,22 +629,22 @@ function ApplicationsTab() {
           ))}
         </ul>
       )}
+      <PaginationControls {...pager} />
     </div>
   );
 }
 
 function SavedTab() {
-  const [saved, setSaved] = useState<SavedJob[] | null>(null);
-  const [err, setErr] = useState("");
-  useEffect(() => { careers.savedJobs().then(setSaved).catch((e) => setErr(errText(e, "Could not load saved jobs."))); }, []);
+  const { data, setData, error, reload, pager } = useServerPage(careers.savedJobs);
 
   const remove = async (s: SavedJob) => {
-    setSaved((xs) => xs?.filter((x) => x.id !== s.id) ?? null);
+    setData((d) => d && { ...d, results: d.results.filter((x) => x.id !== s.id) });
     await careers.removeSaved(s.id).catch(() => {});
+    reload(); // fills the gap from the next page
   };
 
-  if (!saved) return err ? <Notice tone="error">{err}</Notice> : <ListSkeleton />;
-  if (saved.length === 0) {
+  if (!data) return error ? <Notice tone="error">{errText(error, "Could not load saved jobs.")}</Notice> : <ListSkeleton />;
+  if (data.count === 0) {
     return (
       <EmptyState
         icon={<IconBriefcase />}
@@ -649,8 +655,9 @@ function SavedTab() {
     );
   }
   return (
+    <>
     <ul className="space-y-3">
-      {saved.map((s) => (
+      {data.results.map((s) => (
         <li key={s.id} className={card}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
@@ -676,6 +683,8 @@ function SavedTab() {
         </li>
       ))}
     </ul>
+    <PaginationControls {...pager} />
+    </>
   );
 }
 

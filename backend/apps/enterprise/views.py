@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from django import forms
 from django.db import transaction
-from django.db.models import F, FloatField, Q
+from django.db.models import Count, F, FloatField, Q
 from django.db.models.fields.json import KeyTextTransform, KeyTransform
 from django.db.models.functions import Cast, Lower
 from django.http import HttpResponse
@@ -35,6 +35,7 @@ from apps.interviews.views import (
     _get_round_with_context,
     _now_iso,
 )
+from core.paging import paginate, requested_page_size
 from core.read_cache import (
     get_cached_enterprise_dashboard_aggregates,
     invalidate_enterprise_dashboard_cache,
@@ -44,6 +45,7 @@ from core.read_cache import (
 from .dashboard import interview_table_columns, invite_dashboard_counts, invite_series, recent_activity
 from .emails import send_candidate_invite_email
 from .imports import OrgImportError, get_or_create_org_company, import_org_questions
+from .invite_list import filter_and_sort
 from .models import Organization, OrgCandidateInvite, OrganizationMember, ProctoringEvent
 from .serializers import (
     OrganizationSerializer,
@@ -257,10 +259,13 @@ class OrgQuestionUploadView(APIView):
 
 class OrgCandidateInviteListCreateView(APIView):
     """
-    GET /api/enterprise/invites/ — list this org's candidate invites, without
-    feedback/insights (see OrgCandidateInviteDetailView). ?ids=1,2,3 limits the
-    list to those invites, so a page polling the few rows that are still live
-    or being scored doesn't download the whole table each time.
+    GET /api/enterprise/invites/?page=&page_size=&stage=&decision=&q=&sort= —
+    one page of this org's candidate invites, without feedback/insights (see
+    OrgCandidateInviteDetailView); filters and sorts are in invite_list.py.
+    `total` and `shortlist_counts` (selected, finished candidates per round)
+    cover the whole organization, whatever the filters.
+    ?ids=1,2,3 instead returns just those invites as a bare list, for polling
+    the few rows that are still live or being scored.
     POST /api/enterprise/invites/ — create one, body {round, candidate_email, expires_at}.
     """
 
@@ -290,7 +295,18 @@ class OrgCandidateInviteListCreateView(APIView):
         ).order_by("session__scoring_available_at", "pk").values_list("session_id", flat=True).first()
         if overdue is not None:
             rescue_stalled_scoring(overdue)
-        return Response(OrgCandidateInviteListSerializer(invites, many=True).data)
+        if ids is not None:
+            return Response(OrgCandidateInviteListSerializer(invites, many=True).data)
+        params = request.query_params
+        shortlist = org_invites.filter(
+            decision=OrgCandidateInvite.Decision.SELECTED, session__status=InterviewSession.Status.COMPLETED,
+        )
+        return Response({
+            **paginate(params, filter_and_sort(invites, params), lambda i: OrgCandidateInviteListSerializer(i).data,
+                       page_size=requested_page_size(params, 25)),
+            "total": org_invites.count(),
+            "shortlist_counts": dict(shortlist.order_by().values_list("round_id").annotate(n=Count("pk"))),
+        })
 
     def post(self, request):
         membership = _get_membership(request.user)

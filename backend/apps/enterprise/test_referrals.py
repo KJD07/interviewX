@@ -101,6 +101,25 @@ class ReferralSystemTests(TestCase):
         res = client.get("/api/enterprise/partner/dashboard/")
         self.assertEqual(res.status_code, 404)
 
+    def test_partner_lists_are_paged_and_private(self):
+        attribute_organization(self.partner, self.org, ReferralAttribution.Source.LINK)
+        for i in range(21):  # the page used to stop at the latest 20
+            record_enterprise_payment(self.org, amount_paise=100000 + i)
+            EnterpriseLead.objects.create(company_name=f"Lead {i}", contact_email="l@x.test", referral_partner=self.partner)
+        client = APIClient()
+        client.force_authenticate(self.partner_user)
+        base = "/api/enterprise/partner/lists"
+        for kind in ("commissions", "leads"):
+            pages = [client.get(f"{base}/{kind}/?page={n}").json() for n in (1, 2, 3)]
+            self.assertEqual([(p["count"], len(p["results"])) for p in pages], [(21, 10), (21, 10), (21, 1)])
+            self.assertEqual(len({r["id"] for p in pages for r in p["results"]}), 21)
+        self.assertEqual(client.get(f"{base}/organizations/").json()["results"][0]["organization_id"], self.org.pk)
+        self.assertEqual(client.get(f"{base}/payouts/").status_code, 404)
+
+        outsider = APIClient()
+        outsider.force_authenticate(User.objects.create_user(username="out", email="out@test.com", password="pw12345!"))
+        self.assertEqual(outsider.get(f"{base}/leads/").status_code, 404)
+
     def test_partner_dashboard_returns_summary(self):
         attribute_organization(
             self.partner,

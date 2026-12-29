@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ApiError, organizations, type ApplicantCard, type OrgDashboard, type OrgOpening } from "@/lib/api";
+import { ApiError, organizations, type ApplicantPage, type OrgDashboard } from "@/lib/api";
+import PaginationControls from "@/components/PaginationControls";
 import { trackEvent } from "@/lib/posthog";
 
 // The sidebar's candidate-quota card listens for this (same as other invite forms).
@@ -70,33 +71,44 @@ export function SendApplicantInvites({ ids, rounds, onSent }: {
 
 /** "Invite applicants" card on the Invite candidates page: pick an opening, tick applicants, send. */
 export default function InviteApplicantsCard({ dashboard }: { dashboard: OrgDashboard }) {
-  const [openings, setOpenings] = useState<OrgOpening[] | null>(null);
+  const [openings, setOpenings] = useState<{ id: number; title: string; applicant_count: number }[] | null>(null);
   const [openingId, setOpeningId] = useState<number | "">("");
   const [filter, setFilter] = useState<"shortlisted" | "new">("shortlisted");
-  const [applicants, setApplicants] = useState<ApplicantCard[] | null>(null);
+  const [pageNo, setPageNo] = useState(1);
+  const [page, setPage] = useState<ApplicantPage | null>(null);
+  // Ticks are kept while paging, so one send can cover several pages.
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [reload, setReload] = useState(0);
   const rounds = roundsOf(dashboard);
+  const applicants = page?.results ?? null;
+  const allPicked = !!applicants?.length && applicants.every((a) => picked.has(a.id));
+  const startOver = () => { setPageNo(1); setPicked(new Set()); };
 
   useEffect(() => {
-    organizations.openings.list().then((data) => {
-      const usable = data.results.filter((o) => (o.applicant_count ?? 0) > 0);
-      setOpenings(usable);
-      if (usable.length) setOpeningId(usable[0].id);
+    organizations.openings.withApplicants().then(({ results }) => {
+      setOpenings(results);
+      if (results.length) setOpeningId(results[0].id);
     }).catch(() => setOpenings([]));
   }, []);
 
   useEffect(() => {
     if (openingId === "") return;
-    setApplicants(null);
-    setPicked(new Set());
-    organizations.openings.applications(openingId, { status: filter, sort: "match" })
-      .then((page) => setApplicants(page.results)).catch(() => setApplicants([]));
-  }, [openingId, filter, reload]);
+    let alive = true;
+    setPage(null);
+    organizations.openings.applications(openingId, { status: filter, sort: "match", page: pageNo })
+      .then((p) => alive && setPage(p))
+      .catch(() => alive && setPage({ results: [], count: 0, page: 1, page_size: 20 }));
+    return () => { alive = false; };
+  }, [openingId, filter, pageNo, reload]);
 
   const toggle = (id: number) => setPicked((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const togglePage = () => setPicked((current) => {
+    const next = new Set(current);
+    applicants?.forEach((a) => { if (allPicked) next.delete(a.id); else next.add(a.id); });
     return next;
   });
 
@@ -115,11 +127,11 @@ export default function InviteApplicantsCard({ dashboard }: { dashboard: OrgDash
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-            <select aria-label="Job opening" value={openingId} onChange={(e) => setOpeningId(Number(e.target.value))}
+            <select aria-label="Job opening" value={openingId} onChange={(e) => { setOpeningId(Number(e.target.value)); startOver(); }}
               className="max-w-[320px] rounded-full border-2 px-3 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
               {openings.map((o) => <option key={o.id} value={o.id}>{o.title} ({o.applicant_count})</option>)}
             </select>
-            <select aria-label="Which applicants" value={filter} onChange={(e) => setFilter(e.target.value as "shortlisted" | "new")}
+            <select aria-label="Which applicants" value={filter} onChange={(e) => { setFilter(e.target.value as "shortlisted" | "new"); startOver(); }}
               className="rounded-full border-2 px-3 py-1.5" style={{ background: "var(--surface)", borderColor: "var(--ink)", color: "var(--ink)" }}>
               <option value="shortlisted">Shortlisted</option>
               <option value="new">New (not reviewed)</option>
@@ -147,12 +159,15 @@ export default function InviteApplicantsCard({ dashboard }: { dashboard: OrgDash
           </ul>
           {applicants && applicants.length > 0 && (
             <button type="button" className="mt-2 text-xs underline" style={{ color: "var(--ink-dim)" }}
-              onClick={() => setPicked(picked.size === applicants.length ? new Set() : new Set(applicants.map((a) => a.id)))}>
-              {picked.size === applicants.length ? "Clear selection" : "Select all"}
+              onClick={togglePage}>
+              {allPicked ? "Clear this page" : "Select all on this page"}
             </button>
           )}
+          {page && (
+            <PaginationControls page={pageNo} totalPages={Math.ceil(page.count / page.page_size)} onChange={setPageNo} />
+          )}
           <div className="mt-4">
-            <SendApplicantInvites ids={[...picked]} rounds={rounds} onSent={() => setReload((n) => n + 1)} />
+            <SendApplicantInvites ids={[...picked]} rounds={rounds} onSent={() => { startOver(); setReload((n) => n + 1); }} />
           </div>
         </>
       )}
